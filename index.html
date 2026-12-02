@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MediaList</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+
+  <!-- STICKY MODERN TOPBAR -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <button type="button" class="topbar-brand" onclick="switchPage('home')" title="Go to Home">
+        <img id="topbar-avatar" class="topbar-avatar" src="https://placehold.co/120x120/121215/52525b?text=+" alt="">
+        <span id="topbar-name" class="topbar-name">Archive</span>
+      </button>
+
+      <div class="topbar-actions">
+        <button type="button" id="btn-add-entry" class="btn btn-primary btn-sm" style="display:none;" onclick="openModal()">
+          <i data-lucide="plus"></i>
+          <span>Entry</span>
+        </button>
+
+        <div class="nav-menu-wrap">
+          <button type="button" id="btn-nav-toggle" class="icon-menu-btn" onclick="toggleNavMenu()" aria-label="Open menu" title="Menu">
+            <i data-lucide="menu"></i>
+          </button>
+
+          <nav id="nav-drawer" class="nav-drawer" aria-label="Main Navigation">
+            <button type="button" class="nav-drawer-item active" data-page="home" onclick="switchPage('home')">
+              <i data-lucide="home"></i>
+              <span>Home</span>
+            </button>
+            <button type="button" class="nav-drawer-item" data-page="list" onclick="switchPage('list')">
+              <i data-lucide="layers"></i>
+              <span>List</span>
+              <span id="total-badge" class="nav-count">0</span>
+            </button>
+            <button type="button" class="nav-drawer-item" data-page="stats" onclick="switchPage('stats')">
+              <i data-lucide="bar-chart-3"></i>
+              <span>Stats</span>
+            </button>
+            <button type="button" class="nav-drawer-item" data-page="notes" onclick="switchPage('notes')">
+              <i data-lucide="file-text"></i>
+              <span>Notes</span>
+            </button>
+            <div class="nav-drawer-divider"></div>
+            <button type="button" class="nav-drawer-item" data-page="settings" onclick="switchPage('settings')">
+              <i data-lucide="settings"></i>
+              <span>Settings</span>
+            </button>
+          </nav>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- PROFILE HEADER -->
+    <section class="profile-header">
+      <div id="prof-banner-wrap" class="profile-banner-wrap" style="display:none;">
+        <img id="prof-banner" class="profile-banner" alt="">
+      </div>
+      <div class="profile-body">
+        <img id="prof-avatar" class="profile-avatar" src="https://placehold.co/120x120/121215/52525b?text=+" alt="">
+        <div class="profile-meta">
+          <div class="profile-title-row">
+            <h1 id="prof-name" class="profile-name">Archive</h1>
+            <span id="prof-handle" class="profile-handle"></span>
+          </div>
+          <p id="prof-bio" class="profile-bio" style="display:none;"></p>
+          <div id="prof-socials" class="profile-socials" style="display:none;"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PAGE 1: HOME (MAIN PAGE) -->
+    <section id="page-home" class="page active">
+      <div class="home-stack">
+
+        <!-- Compact Stats Overview -->
+        <div class="home-block">
+          <div class="section-header-row">
+            <h2 class="section-title">Overview</h2>
+            <button type="button" class="link-action-btn" onclick="switchPage('stats')">
+              <span>Full stats</span>
+              <i data-lucide="arrow-right"></i>
+            </button>
+          </div>
+          <div id="home-stats-grid" class="home-stats-grid"></div>
+        </div>
+
+        <!-- Ongoing & Planned Media -->
+        <div class="home-block">
+          <div class="section-header-row">
+            <div>
+              <h2 class="section-title">Up Next &amp; In Progress</h2>
+              <p class="muted">Active and planned titles in rotation</p>
+            </div>
+            <button type="button" class="link-action-btn" onclick="switchPage('list')">
+              <span>View all</span>
+              <i data-lucide="arrow-right"></i>
+            </button>
+          </div>
+          <div id="home-media-list" class="home-media-grid"></div>
+        </div>
+
+        <!-- Recent Notes -->
+        <div class="home-block">
+          <div class="section-header-row">
+            <div>
+              <h2 class="section-title">Recent Notes</h2>
+              <p class="muted">Latest thoughts &amp; logs</p>
+            </div>
+            <button type="button" class="link-action-btn" onclick="switchPage('notes')">
+              <span>All notes</span>
+              <i data-lucide="arrow-right"></i>
+            </button>
+          </div>
+          <div id="home-notes-list" class="home-notes-stack"></div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- PAGE 2: MEDIA LIST -->
+    <section id="page-list" class="page">
+      <div class="filter-bar-single">
+        <div class="search-wrap">
+          <i data-lucide="search" class="input-icon"></i>
+          <input type="text" id="search-input" class="input" placeholder="Search titles..." oninput="renderList()">
+        </div>
+
+        <!-- Category Icon Filter -->
+        <div class="c-select icon-only" data-cselect="catFilter">
+          <input type="hidden" id="cat-filter" value="all">
+          <button type="button" class="c-trigger icon-btn" onclick="toggleCSelect('catFilter')" title="Filter by Category" aria-label="Filter by Category">
+            <i data-lucide="layers"></i>
+          </button>
+          <div class="c-menu right-align scrollable">
+            <div class="c-opt active" data-val="all" onclick="pickCSelect('catFilter','all',renderList)">All Categories</div>
+            <div class="c-opt" data-val="anime" onclick="pickCSelect('catFilter','anime',renderList)">Anime</div>
+            <div class="c-opt" data-val="donghua" onclick="pickCSelect('catFilter','donghua',renderList)">Donghua</div>
+            <div class="c-opt" data-val="ova" onclick="pickCSelect('catFilter','ova',renderList)">OVA / Special</div>
+            <div class="c-opt" data-val="movie" onclick="pickCSelect('catFilter','movie',renderList)">Movie</div>
+            <div class="c-opt" data-val="tv" onclick="pickCSelect('catFilter','tv',renderList)">TV Show</div>
+            <div class="c-opt" data-val="drama" onclick="pickCSelect('catFilter','drama',renderList)">Drama</div>
+            <div class="c-opt" data-val="manga" onclick="pickCSelect('catFilter','manga',renderList)">Manga</div>
+            <div class="c-opt" data-val="manhwa" onclick="pickCSelect('catFilter','manhwa',renderList)">Manhwa</div>
+            <div class="c-opt" data-val="manhua" onclick="pickCSelect('catFilter','manhua',renderList)">Manhua</div>
+            <div class="c-opt" data-val="webtoon" onclick="pickCSelect('catFilter','webtoon',renderList)">Webtoon</div>
+            <div class="c-opt" data-val="comic" onclick="pickCSelect('catFilter','comic',renderList)">Comic</div>
+            <div class="c-opt" data-val="light_novel" onclick="pickCSelect('catFilter','light_novel',renderList)">Light Novel</div>
+            <div class="c-opt" data-val="web_novel" onclick="pickCSelect('catFilter','web_novel',renderList)">Web Novel</div>
+            <div class="c-opt" data-val="novel" onclick="pickCSelect('catFilter','novel',renderList)">Novel</div>
+            <div class="c-opt" data-val="book" onclick="pickCSelect('catFilter','book',renderList)">Book</div>
+            <div class="c-opt" data-val="game" onclick="pickCSelect('catFilter','game',renderList)">Game</div>
+            <div class="c-opt" data-val="vn" onclick="pickCSelect('catFilter','vn',renderList)">Visual Novel</div>
+            <div class="c-opt" data-val="audiobook" onclick="pickCSelect('catFilter','audiobook',renderList)">Audiobook</div>
+            <div class="c-opt" data-val="podcast" onclick="pickCSelect('catFilter','podcast',renderList)">Podcast</div>
+          </div>
+        </div>
+
+        <!-- Status Icon Filter -->
+        <div class="c-select icon-only" data-cselect="statusFilter">
+          <input type="hidden" id="status-filter" value="all">
+          <button type="button" class="c-trigger icon-btn" onclick="toggleCSelect('statusFilter')" title="Filter by Status" aria-label="Filter by Status">
+            <i data-lucide="list-filter"></i>
+          </button>
+          <div class="c-menu right-align">
+            <div class="c-opt active" data-val="all" onclick="pickCSelect('statusFilter','all',renderList)">All Status</div>
+            <div class="c-opt" data-val="ongoing" onclick="pickCSelect('statusFilter','ongoing',renderList)">In Progress</div>
+            <div class="c-opt" data-val="completed" onclick="pickCSelect('statusFilter','completed',renderList)">Completed</div>
+            <div class="c-opt" data-val="planned" onclick="pickCSelect('statusFilter','planned',renderList)">Planned</div>
+            <div class="c-opt" data-val="on_hold" onclick="pickCSelect('statusFilter','on_hold',renderList)">On Hold</div>
+            <div class="c-opt" data-val="dropped" onclick="pickCSelect('statusFilter','dropped',renderList)">Dropped</div>
+          </div>
+        </div>
+
+        <!-- Sort Icon Filter -->
+        <div class="c-select icon-only" data-cselect="sortFilter">
+          <input type="hidden" id="sort-filter" value="rating">
+          <button type="button" class="c-trigger icon-btn" onclick="toggleCSelect('sortFilter')" title="Sort Entries" aria-label="Sort Entries">
+            <i data-lucide="arrow-up-down"></i>
+          </button>
+          <div class="c-menu right-align">
+            <div class="c-opt active" data-val="rating" onclick="pickCSelect('sortFilter','rating',renderList)">Highest Rating</div>
+            <div class="c-opt" data-val="updated" onclick="pickCSelect('sortFilter','updated',renderList)">Recently Updated</div>
+            <div class="c-opt" data-val="title" onclick="pickCSelect('sortFilter','title',renderList)">Title A–Z</div>
+          </div>
+        </div>
+
+        <!-- View Switch -->
+        <div class="view-toggle">
+          <button type="button" id="btn-view-grid" class="active" onclick="setView('grid')" title="Grid View" aria-label="Grid View">
+            <i data-lucide="layout-grid"></i>
+          </button>
+          <button type="button" id="btn-view-list" onclick="setView('list')" title="Compact List View" aria-label="Compact List View">
+            <i data-lucide="list"></i>
+          </button>
+        </div>
+      </div>
+
+      <div id="media-container" class="media-grid"></div>
+    </section>
+
+    <!-- PAGE 3: FULL STATS -->
+    <section id="page-stats" class="page">
+      <div id="stats-container" class="stats-layout"></div>
+    </section>
+
+    <!-- PAGE 4: NOTES (TEXT-ONLY) -->
+    <section id="page-notes" class="page">
+      <div class="filter-bar-single">
+        <div class="search-wrap">
+          <i data-lucide="search" class="input-icon"></i>
+          <input type="text" id="note-search" class="input" placeholder="Search notes..." oninput="renderNotes()">
+        </div>
+        <button type="button" id="btn-new-note" class="btn btn-primary btn-sm" style="display:none;" onclick="openNoteModal()">
+          <i data-lucide="plus"></i>
+          <span>Note</span>
+        </button>
+      </div>
+      <div id="notes-container" class="posts-feed"></div>
+    </section>
+
+    <!-- PAGE 5: SETTINGS -->
+    <section id="page-settings" class="page">
+      <div class="settings-layout">
+
+        <!-- Admin-Only Section 1: Profile & Social Links -->
+        <div id="admin-profile-section" class="settings-section" style="display:none;">
+          <div class="settings-section-head">
+            <h3>Profile</h3>
+            <p class="muted">Manage your public identity, avatar, and header banner.</p>
+          </div>
+
+          <form onsubmit="saveProfile(event)" class="stack-md">
+            <div class="profile-media-editors">
+              <div class="media-preview-item">
+                <div class="square-preview-box">
+                  <img id="preview-set-avatar" class="square-preview-img" src="https://placehold.co/120x120/121215/52525b?text=+" alt="Avatar preview">
+                </div>
+                <div class="media-preview-meta">
+                  <span class="field-label">Avatar</span>
+                  <div class="btn-row">
+                    <label class="btn btn-ghost btn-xs upload-btn">
+                      <i data-lucide="upload"></i>
+                      <span>Upload</span>
+                      <input type="file" accept="image/*" hidden onchange="uploadImageFile(this, 'set-avatar', 'avatars', 'preview-set-avatar')">
+                    </label>
+                    <button type="button" class="btn btn-ghost btn-xs" onclick="openUrlModal('set-avatar', 'preview-set-avatar', 'Avatar Image URL')">URL</button>
+                    <button type="button" class="btn btn-ghost btn-xs" onclick="clearAvatarPreview()">Remove</button>
+                  </div>
+                </div>
+                <input type="hidden" id="set-avatar">
+              </div>
+
+              <div class="media-preview-item">
+                <div class="square-preview-box">
+                  <img id="preview-set-banner" class="square-preview-img" style="display:none;" alt="Banner preview">
+                  <span id="banner-empty-label" class="muted">None</span>
+                </div>
+                <div class="media-preview-meta">
+                  <span class="field-label">Banner</span>
+                  <div class="btn-row">
+                    <label class="btn btn-ghost btn-xs upload-btn">
+                      <i data-lucide="upload"></i>
+                      <span>Upload</span>
+                      <input type="file" accept="image/*" hidden onchange="uploadImageFile(this, 'set-banner', 'banners', 'preview-set-banner')">
+                    </label>
+                    <button type="button" class="btn btn-ghost btn-xs" onclick="openUrlModal('set-banner', 'preview-set-banner', 'Banner Image URL')">URL</button>
+                    <button type="button" class="btn btn-ghost btn-xs" onclick="clearBannerPreview()">Remove</button>
+                  </div>
+                </div>
+                <input type="hidden" id="set-banner">
+              </div>
+            </div>
+
+            <div class="grid-2">
+              <div class="field">
+                <label>Display Name</label>
+                <input type="text" id="set-name" class="input" placeholder="Archive">
+              </div>
+              <div class="field">
+                <label>Handle</label>
+                <input type="text" id="set-handle" class="input" placeholder="@username">
+              </div>
+            </div>
+
+            <div class="field">
+              <label>Bio</label>
+              <input type="text" id="set-bio" class="input" placeholder="A short description...">
+            </div>
+
+            <div class="settings-subsection">
+              <div class="row-between">
+                <div>
+                  <h4>Social Links</h4>
+                  <p class="muted">External links displayed beneath your profile bio.</p>
+                </div>
+                <button type="button" class="btn btn-ghost btn-xs" onclick="addSocialRow()">
+                  <i data-lucide="plus"></i>
+                  <span>Add Link</span>
+                </button>
+              </div>
+              <div id="socials-editor" class="stack-sm"></div>
+            </div>
+
+            <div class="section-actions">
+              <button type="submit" class="btn btn-primary btn-sm">Save Profile &amp; Links</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Account Section -->
+        <div class="settings-section">
+          <div class="settings-section-head row-between">
+            <div>
+              <h3>Account</h3>
+              <p class="muted">Admin authentication required to manage profile, entries, and notes.</p>
+            </div>
+            <span id="auth-status-text" class="status-pill">Guest</span>
+          </div>
+
+          <form id="login-form" onsubmit="handleLogin(event)" class="grid-3">
+            <input type="email" id="admin-email" class="input" placeholder="Admin email" required autocomplete="username">
+            <input type="password" id="admin-password" class="input" placeholder="Password" required autocomplete="current-password">
+            <button type="submit" class="btn btn-primary">Sign In</button>
+          </form>
+
+          <div id="logged-panel" style="display:none;" class="row-between account-logged-row">
+            <div class="row-gap-sm">
+              <i data-lucide="shield-check" class="icon-muted"></i>
+              <span id="admin-email-display" class="text-sm"></span>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="handleLogout()">
+              <i data-lucide="log-out"></i>
+              <span>Sign Out</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Admin-Only Section 2: Data Management -->
+        <div id="admin-data-section" class="settings-section" style="display:none;">
+          <div class="settings-section-head">
+            <h3>Data Management</h3>
+            <p class="muted">Export a full JSON snapshot or restore entries and notes from a backup file.</p>
+          </div>
+
+          <div class="btn-row">
+            <button type="button" class="btn btn-ghost btn-sm" onclick="exportBackup()">
+              <i data-lucide="download"></i>
+              <span>Export JSON</span>
+            </button>
+            <label class="btn btn-ghost btn-sm upload-btn">
+              <i data-lucide="upload"></i>
+              <span>Import JSON</span>
+              <input type="file" accept="application/json,.json" hidden onchange="importBackup(this)">
+            </label>
+          </div>
+        </div>
+
+      </div>
+    </section>
+  </main>
+
+  <!-- BACK TO TOP FLOATING BUTTON -->
+  <button type="button" id="btn-back-to-top" class="back-to-top-btn" onclick="scrollToTop()" aria-label="Back to top" title="Back to top">
+    <i data-lucide="arrow-up"></i>
+  </button>
+
+  <!-- MODAL 1: ENTRY DETAILS -->
+  <div id="detail-modal" class="modal-overlay" onclick="if(event.target===this) closeDetailModal()">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>Entry Details</h3>
+        <button type="button" class="icon-close-btn" onclick="closeDetailModal()" aria-label="Close">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <div id="detail-body" class="modal-body"></div>
+      <div id="detail-footer" class="modal-sticky-foot" style="display:none;"></div>
+    </div>
+  </div>
+
+  <!-- MODAL 2: ADD / EDIT ENTRY -->
+  <div id="entry-modal" class="modal-overlay" onclick="if(event.target===this) closeModal()">
+    <div class="modal-card modal-lg">
+      <div class="modal-head">
+        <h3 id="modal-title">Add Entry</h3>
+        <div class="modal-head-actions">
+          <div id="entry-context-wrap" class="context-menu-wrap" style="display:none;">
+            <button type="button" class="icon-close-btn" onclick="toggleEntryContextMenu()" title="More options" aria-label="More options">
+              <i data-lucide="more-horizontal"></i>
+            </button>
+            <div id="entry-context-menu" class="context-dropdown">
+              <button type="button" class="context-item danger" onclick="handleDelete()">
+                <i data-lucide="trash-2"></i>
+                <span>Delete Entry</span>
+              </button>
+            </div>
+          </div>
+
+          <button type="button" class="icon-close-btn" onclick="closeModal()" aria-label="Close">
+            <i data-lucide="x"></i>
+          </button>
+        </div>
+      </div>
+
+      <form id="entry-form" onsubmit="handleSave(event)" class="modal-form-shell">
+        <div class="modal-body">
+          <input type="hidden" id="edit-id">
+          <input type="hidden" id="f-cover">
+
+          <!-- Compact Single-Row Search Bar -->
+          <div class="compact-search-bar">
+            <div class="c-select compact-source" data-cselect="apiSource">
+              <input type="hidden" id="api-source" value="anilist_anime">
+              <button type="button" class="c-trigger borderless-trigger" onclick="toggleCSelect('apiSource')">
+                <span id="label-apiSource">AniList Anime</span>
+                <i data-lucide="chevron-down"></i>
+              </button>
+              <div class="c-menu">
+                <div class="c-opt active" data-val="anilist_anime" onclick="pickCSelect('apiSource','anilist_anime',null,'AniList Anime')">AniList Anime</div>
+                <div class="c-opt" data-val="anilist_manga" onclick="pickCSelect('apiSource','anilist_manga',null,'AniList Manga')">AniList Manga</div>
+                <div class="c-opt" data-val="tvmaze" onclick="pickCSelect('apiSource','tvmaze',null,'TV / Movie')">TV / Movie</div>
+                <div class="c-opt" data-val="openlibrary" onclick="pickCSelect('apiSource','openlibrary',null,'Book / Novel')">Book / Novel</div>
+                <div class="c-opt" data-val="vndb" onclick="pickCSelect('apiSource','vndb',null,'Visual Novel')">Visual Novel</div>
+              </div>
+            </div>
+
+            <span class="bar-divider"></span>
+
+            <input type="text" id="api-query" class="compact-search-input" placeholder="Search metadata..." onkeydown="if(event.key==='Enter'){event.preventDefault();quickSearch();}">
+
+            <button type="button" id="btn-api-search" class="compact-search-btn" onclick="quickSearch()" title="Search">
+              <i data-lucide="search"></i>
+            </button>
+          </div>
+          <div id="api-results" class="search-dropdown" style="display:none;"></div>
+
+          <!-- Top Identity Section -->
+          <div class="entry-top-grid">
+            <div class="cover-editor-col">
+              <div class="cover-preview-frame square-cover-frame">
+                <img id="f-cover-preview" src="https://placehold.co/240x240/121215/52525b?text=No+Cover" alt="Cover preview">
+              </div>
+              <div class="cover-editor-actions">
+                <label class="btn btn-ghost btn-xs upload-btn" style="width:100%;">
+                  <i data-lucide="image"></i>
+                  <span>Change Image</span>
+                  <input type="file" accept="image/*" hidden onchange="uploadImageFile(this, 'f-cover', 'covers', 'f-cover-preview')">
+                </label>
+                <div class="cover-btn-pair">
+                  <button type="button" class="btn btn-ghost btn-xs" onclick="openUrlModal('f-cover', 'f-cover-preview', 'Cover Image URL')">
+                    <i data-lucide="link"></i>
+                    <span>URL</span>
+                  </button>
+                  <button type="button" class="btn btn-ghost btn-xs" onclick="clearCoverPreview()">
+                    <i data-lucide="trash-2"></i>
+                    <span>Remove</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="entry-fields-col">
+              <div class="title-rating-row">
+                <div class="field">
+                  <label>Title *</label>
+                  <input type="text" id="f-title" class="input" placeholder="Enter title..." required>
+                </div>
+                <div class="field">
+                  <label>Rating (0–10)</label>
+                  <input type="number" id="f-rating" class="input" step="0.1" min="0" max="10" placeholder="8.5">
+                </div>
+              </div>
+
+              <!-- Multi-Category Tracking Rows -->
+              <div class="field">
+                <div class="row-between" style="margin-bottom:4px;">
+                  <label>Tracking Categories</label>
+                  <button type="button" class="btn btn-ghost btn-xs" onclick="addTrackRow()">
+                    <i data-lucide="plus"></i>
+                    <span>Add Category</span>
+                  </button>
+                </div>
+                <div id="tracks-container" class="tracks-stack"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="modal-sticky-foot">
+          <button type="button" class="btn btn-ghost" onclick="closeModal()">Cancel</button>
+          <button type="submit" id="btn-save" class="btn btn-primary">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 3: NOTE EDITOR (TEXT-ONLY) -->
+  <div id="note-modal" class="modal-overlay" onclick="if(event.target===this) closeNoteModal()">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="note-modal-title">New Note</h3>
+        <button type="button" class="icon-close-btn" onclick="closeNoteModal()" aria-label="Close">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <form onsubmit="saveNote(event)" class="modal-form-shell">
+        <div class="modal-body">
+          <input type="hidden" id="note-id">
+          <div class="field">
+            <label>Content *</label>
+            <textarea id="note-content" class="textarea" rows="6" placeholder="Write a note..." required></textarea>
+          </div>
+        </div>
+
+        <div class="modal-sticky-foot">
+          <button type="button" id="btn-delete-note" class="btn btn-ghost" style="display:none; margin-right:auto;" onclick="deleteNote()">Delete</button>
+          <button type="button" class="btn btn-ghost" onclick="closeNoteModal()">Cancel</button>
+          <button type="submit" id="btn-publish-note" class="btn btn-primary">Publish</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 4: CUSTOM PASTE URL MODAL -->
+  <div id="url-modal" class="modal-overlay" onclick="if(event.target===this) closeUrlModal()">
+    <div class="modal-card modal-sm">
+      <div class="modal-head">
+        <h3 id="url-modal-title">Paste Image URL</h3>
+        <button type="button" class="icon-close-btn" onclick="closeUrlModal()" aria-label="Close">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <form onsubmit="submitUrlModal(event)" class="modal-form-shell">
+        <div class="modal-body">
+          <div class="field">
+            <label>Image Address (HTTPS)</label>
+            <div class="url-input-wrap">
+              <i data-lucide="link" class="input-icon"></i>
+              <input type="url" id="custom-url-input" class="input" placeholder="https://example.com/image.jpg" required>
+            </div>
+          </div>
+          <div id="url-live-preview-box" class="url-live-preview-box" style="display:none;">
+            <img id="url-live-preview-img" alt="URL preview">
+          </div>
+        </div>
+        <div class="modal-sticky-foot">
+          <button type="button" class="btn btn-ghost" onclick="closeUrlModal()">Cancel</button>
+          <button type="submit" class="btn btn-primary">Apply Image</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATION CONTAINER -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
