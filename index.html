@@ -6,17 +6,17 @@
   <title>MediaList</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
   <script src="https://unpkg.com/lucide@latest"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
 
-  <!-- STICKY MODERN TOPBAR -->
+  <!-- STICKY TOPBAR -->
   <header class="topbar">
     <div class="topbar-inner">
-      <button type="button" class="topbar-brand" onclick="switchPage('home')" title="Go to Home">
+      <button type="button" class="topbar-brand" onclick="switchPage('home')" title="Home">
         <img id="topbar-avatar" class="topbar-avatar" src="https://placehold.co/120x120/121215/52525b?text=+" alt="">
         <span id="topbar-name" class="topbar-name">Archive</span>
       </button>
@@ -28,11 +28,11 @@
         </button>
 
         <div class="nav-menu-wrap">
-          <button type="button" id="btn-nav-toggle" class="icon-menu-btn" onclick="toggleNavMenu()" aria-label="Open menu" title="Menu">
+          <button type="button" id="btn-nav-toggle" class="icon-menu-btn" onclick="toggleNavMenu(event)" aria-label="Menu" title="Menu">
             <i data-lucide="menu"></i>
           </button>
 
-          <nav id="nav-drawer" class="nav-drawer" aria-label="Main Navigation">
+          <nav id="nav-drawer" class="nav-drawer" aria-label="Navigation">
             <button type="button" class="nav-drawer-item active" data-page="home" onclick="switchPage('home')">
               <i data-lucide="home"></i>
               <span>Home</span>
@@ -80,28 +80,26 @@
       </div>
     </section>
 
-    <!-- PAGE 1: HOME (MAIN PAGE) -->
+    <!-- PAGE 1: HOME -->
     <section id="page-home" class="page active">
       <div class="home-stack">
 
-        <!-- Compact Stats Overview -->
         <div class="home-block">
           <div class="section-header-row">
             <h2 class="section-title">Overview</h2>
             <button type="button" class="link-action-btn" onclick="switchPage('stats')">
-              <span>Full stats</span>
+              <span>Stats</span>
               <i data-lucide="arrow-right"></i>
             </button>
           </div>
           <div id="home-stats-grid" class="home-stats-grid"></div>
         </div>
 
-        <!-- Ongoing & Planned Media -->
         <div class="home-block">
           <div class="section-header-row">
             <div>
-              <h2 class="section-title">Up Next &amp; In Progress</h2>
-              <p class="muted">Active and planned titles in rotation</p>
+              <h2 class="section-title">In Progress &amp; Planned</h2>
+              <p class="muted">Active rotation</p>
             </div>
             <button type="button" class="link-action-btn" onclick="switchPage('list')">
               <span>View all</span>
@@ -111,12 +109,11 @@
           <div id="home-media-list" class="home-media-grid"></div>
         </div>
 
-        <!-- Recent Notes -->
         <div class="home-block">
           <div class="section-header-row">
             <div>
               <h2 class="section-title">Recent Notes</h2>
-              <p class="muted">Latest thoughts &amp; logs</p>
+              <p class="muted">Latest logs</p>
             </div>
             <button type="button" class="link-action-btn" onclick="switchPage('notes')">
               <span>All notes</span>
@@ -134,74 +131,62 @@
       <div class="filter-bar-single">
         <div class="search-wrap">
           <i data-lucide="search" class="input-icon"></i>
-          <input type="text" id="search-input" class="input" placeholder="Search titles..." oninput="renderList()">
+          <input type="text" id="search-input" class="input" placeholder="Search..." oninput="renderList()">
         </div>
 
-        <!-- Category Icon Filter -->
-        <div class="c-select icon-only" data-cselect="catFilter">
-          <input type="hidden" id="cat-filter" value="all">
-          <button type="button" class="c-trigger icon-btn" onclick="toggleCSelect('catFilter')" title="Filter by Category" aria-label="Filter by Category">
-            <i data-lucide="layers"></i>
+        <!-- NON-MODAL CASCADING FILTER POPOVER -->
+        <div id="cascading-filter-wrap" class="cascade-wrap">
+          <button type="button" id="btn-open-filters" class="btn btn-ghost filter-trigger-btn" onclick="toggleFilterPopover(event)" title="Filter">
+            <i data-lucide="sliders-horizontal"></i>
+            <span>Filter</span>
+            <span id="filter-active-badge" class="filter-badge" style="display:none;">0</span>
           </button>
-          <div class="c-menu right-align scrollable">
-            <div class="c-opt active" data-val="all" onclick="pickCSelect('catFilter','all',renderList)">All Categories</div>
-            <div class="c-opt" data-val="anime" onclick="pickCSelect('catFilter','anime',renderList)">Anime</div>
-            <div class="c-opt" data-val="donghua" onclick="pickCSelect('catFilter','donghua',renderList)">Donghua</div>
-            <div class="c-opt" data-val="ova" onclick="pickCSelect('catFilter','ova',renderList)">OVA / Special</div>
-            <div class="c-opt" data-val="movie" onclick="pickCSelect('catFilter','movie',renderList)">Movie</div>
-            <div class="c-opt" data-val="tv" onclick="pickCSelect('catFilter','tv',renderList)">TV Show</div>
-            <div class="c-opt" data-val="drama" onclick="pickCSelect('catFilter','drama',renderList)">Drama</div>
-            <div class="c-opt" data-val="manga" onclick="pickCSelect('catFilter','manga',renderList)">Manga</div>
-            <div class="c-opt" data-val="manhwa" onclick="pickCSelect('catFilter','manhwa',renderList)">Manhwa</div>
-            <div class="c-opt" data-val="manhua" onclick="pickCSelect('catFilter','manhua',renderList)">Manhua</div>
-            <div class="c-opt" data-val="webtoon" onclick="pickCSelect('catFilter','webtoon',renderList)">Webtoon</div>
-            <div class="c-opt" data-val="comic" onclick="pickCSelect('catFilter','comic',renderList)">Comic</div>
-            <div class="c-opt" data-val="light_novel" onclick="pickCSelect('catFilter','light_novel',renderList)">Light Novel</div>
-            <div class="c-opt" data-val="web_novel" onclick="pickCSelect('catFilter','web_novel',renderList)">Web Novel</div>
-            <div class="c-opt" data-val="novel" onclick="pickCSelect('catFilter','novel',renderList)">Novel</div>
-            <div class="c-opt" data-val="book" onclick="pickCSelect('catFilter','book',renderList)">Book</div>
-            <div class="c-opt" data-val="game" onclick="pickCSelect('catFilter','game',renderList)">Game</div>
-            <div class="c-opt" data-val="vn" onclick="pickCSelect('catFilter','vn',renderList)">Visual Novel</div>
-            <div class="c-opt" data-val="audiobook" onclick="pickCSelect('catFilter','audiobook',renderList)">Audiobook</div>
-            <div class="c-opt" data-val="podcast" onclick="pickCSelect('catFilter','podcast',renderList)">Podcast</div>
+
+          <div id="filter-popover-shell" class="cascade-shell right-anchor" onclick="event.stopPropagation()">
+            <div class="cascade-panel level-1">
+              <div class="cascade-head">
+                <span>Filter By</span>
+                <button type="button" class="cascade-clear-btn" onclick="resetAllFilters(event)">Reset</button>
+              </div>
+              <div id="filter-l1-list" class="cascade-list"></div>
+            </div>
+
+            <div id="filter-l2-panel" class="cascade-panel level-2" style="display:none;">
+              <div class="cascade-head">
+                <span id="filter-l2-title">Options</span>
+              </div>
+              <div id="filter-l2-body" class="cascade-list scrollable"></div>
+            </div>
           </div>
         </div>
 
-        <!-- Status Icon Filter -->
-        <div class="c-select icon-only" data-cselect="statusFilter">
-          <input type="hidden" id="status-filter" value="all">
-          <button type="button" class="c-trigger icon-btn" onclick="toggleCSelect('statusFilter')" title="Filter by Status" aria-label="Filter by Status">
-            <i data-lucide="list-filter"></i>
+        <!-- NON-MODAL SORT POPOVER -->
+        <div id="sort-popover-wrap" class="cascade-wrap">
+          <button type="button" id="btn-open-sort" class="btn btn-ghost filter-trigger-btn" onclick="toggleSortPopover(event)" title="Sort">
+            <i id="sort-dir-icon" data-lucide="arrow-down-wide-narrow"></i>
+            <span id="sort-btn-label">Rating</span>
           </button>
-          <div class="c-menu right-align">
-            <div class="c-opt active" data-val="all" onclick="pickCSelect('statusFilter','all',renderList)">All Status</div>
-            <div class="c-opt" data-val="ongoing" onclick="pickCSelect('statusFilter','ongoing',renderList)">In Progress</div>
-            <div class="c-opt" data-val="completed" onclick="pickCSelect('statusFilter','completed',renderList)">Completed</div>
-            <div class="c-opt" data-val="planned" onclick="pickCSelect('statusFilter','planned',renderList)">Planned</div>
-            <div class="c-opt" data-val="on_hold" onclick="pickCSelect('statusFilter','on_hold',renderList)">On Hold</div>
-            <div class="c-opt" data-val="dropped" onclick="pickCSelect('statusFilter','dropped',renderList)">Dropped</div>
-          </div>
-        </div>
 
-        <!-- Sort Icon Filter -->
-        <div class="c-select icon-only" data-cselect="sortFilter">
-          <input type="hidden" id="sort-filter" value="rating">
-          <button type="button" class="c-trigger icon-btn" onclick="toggleCSelect('sortFilter')" title="Sort Entries" aria-label="Sort Entries">
-            <i data-lucide="arrow-up-down"></i>
-          </button>
-          <div class="c-menu right-align">
-            <div class="c-opt active" data-val="rating" onclick="pickCSelect('sortFilter','rating',renderList)">Highest Rating</div>
-            <div class="c-opt" data-val="updated" onclick="pickCSelect('sortFilter','updated',renderList)">Recently Updated</div>
-            <div class="c-opt" data-val="title" onclick="pickCSelect('sortFilter','title',renderList)">Title A–Z</div>
+          <div id="sort-popover-shell" class="cascade-shell right-anchor single-panel" onclick="event.stopPropagation()">
+            <div class="cascade-panel level-1">
+              <div class="cascade-head">
+                <span>Sort By</span>
+                <button type="button" id="btn-toggle-sort-dir" class="cascade-dir-btn" onclick="toggleSortDirection(event)" title="Switch Direction">
+                  <i id="sort-menu-dir-icon" data-lucide="arrow-down"></i>
+                  <span id="sort-menu-dir-text">Highest</span>
+                </button>
+              </div>
+              <div id="sort-options-list" class="cascade-list"></div>
+            </div>
           </div>
         </div>
 
         <!-- View Switch -->
         <div class="view-toggle">
-          <button type="button" id="btn-view-grid" class="active" onclick="setView('grid')" title="Grid View" aria-label="Grid View">
+          <button type="button" id="btn-view-grid" class="active" onclick="setView('grid')" title="Grid" aria-label="Grid">
             <i data-lucide="layout-grid"></i>
           </button>
-          <button type="button" id="btn-view-list" onclick="setView('list')" title="Compact List View" aria-label="Compact List View">
+          <button type="button" id="btn-view-list" onclick="setView('list')" title="List" aria-label="List">
             <i data-lucide="list"></i>
           </button>
         </div>
@@ -210,17 +195,17 @@
       <div id="media-container" class="media-grid"></div>
     </section>
 
-    <!-- PAGE 3: FULL STATS -->
+    <!-- PAGE 3: STATS -->
     <section id="page-stats" class="page">
       <div id="stats-container" class="stats-layout"></div>
     </section>
 
-    <!-- PAGE 4: NOTES (TEXT-ONLY) -->
+    <!-- PAGE 4: NOTES -->
     <section id="page-notes" class="page">
       <div class="filter-bar-single">
         <div class="search-wrap">
           <i data-lucide="search" class="input-icon"></i>
-          <input type="text" id="note-search" class="input" placeholder="Search notes..." oninput="renderNotes()">
+          <input type="text" id="note-search" class="input" placeholder="Search..." oninput="renderNotes()">
         </div>
         <button type="button" id="btn-new-note" class="btn btn-primary btn-sm" style="display:none;" onclick="openNoteModal()">
           <i data-lucide="plus"></i>
@@ -233,19 +218,70 @@
     <!-- PAGE 5: SETTINGS -->
     <section id="page-settings" class="page">
       <div class="settings-layout">
+        <div class="settings-tabs-bar">
+          <button type="button" class="settings-tab-btn active" data-settab="account" onclick="switchSettingsTab('account')">
+            <i data-lucide="shield"></i>
+            <span>Account</span>
+          </button>
+          <button type="button" id="tab-btn-profile" class="settings-tab-btn" style="display:none;" data-settab="profile" onclick="switchSettingsTab('profile')">
+            <i data-lucide="user"></i>
+            <span>Profile</span>
+          </button>
+          <button type="button" id="tab-btn-prefs" class="settings-tab-btn" style="display:none;" data-settab="prefs" onclick="switchSettingsTab('prefs')">
+            <i data-lucide="sliders"></i>
+            <span>Preferences</span>
+          </button>
+          <button type="button" id="tab-btn-data" class="settings-tab-btn" style="display:none;" data-settab="data" onclick="switchSettingsTab('data')">
+            <i data-lucide="database"></i>
+            <span>Data</span>
+          </button>
+        </div>
 
-        <!-- Admin-Only Section 1: Profile & Social Links -->
-        <div id="admin-profile-section" class="settings-section" style="display:none;">
-          <div class="settings-section-head">
-            <h3>Profile</h3>
-            <p class="muted">Manage your public identity, avatar, and header banner.</p>
+        <!-- TAB 1: ACCOUNT -->
+        <div id="settings-panel-account" class="settings-panel active">
+          <div class="settings-card">
+            <div class="row-between">
+              <div>
+                <h3>Account</h3>
+                <p class="muted">Admin authentication</p>
+              </div>
+              <span id="auth-status-text" class="status-pill">Guest</span>
+            </div>
+
+            <form id="login-form" onsubmit="handleLogin(event)" class="grid-3">
+              <input type="email" id="admin-email" class="input" placeholder="Email" required autocomplete="username">
+              <input type="password" id="admin-password" class="input" placeholder="Password" required autocomplete="current-password">
+              <button type="submit" class="btn btn-primary">Sign In</button>
+            </form>
+
+            <div id="logged-panel" style="display:none;" class="row-between account-logged-row">
+              <div class="row-gap-sm">
+                <i data-lucide="shield-check" class="icon-muted"></i>
+                <span id="admin-email-display" class="text-sm"></span>
+              </div>
+              <button type="button" class="btn btn-ghost btn-sm" onclick="handleLogout()">
+                <i data-lucide="log-out"></i>
+                <span>Sign Out</span>
+              </button>
+            </div>
           </div>
+        </div>
 
-          <form onsubmit="saveProfile(event)" class="stack-md">
+        <!-- TAB 2: PROFILE -->
+        <div id="settings-panel-profile" class="settings-panel">
+          <form onsubmit="saveProfile(event)" class="settings-card">
+            <div class="row-between">
+              <div>
+                <h3>Profile</h3>
+                <p class="muted">Public identity &amp; links</p>
+              </div>
+              <button type="submit" class="btn btn-primary btn-sm">Save</button>
+            </div>
+
             <div class="profile-media-editors">
               <div class="media-preview-item">
                 <div class="square-preview-box">
-                  <img id="preview-set-avatar" class="square-preview-img" src="https://placehold.co/120x120/121215/52525b?text=+" alt="Avatar preview">
+                  <img id="preview-set-avatar" class="square-preview-img" src="https://placehold.co/120x120/121215/52525b?text=+" alt="Avatar">
                 </div>
                 <div class="media-preview-meta">
                   <span class="field-label">Avatar</span>
@@ -255,7 +291,7 @@
                       <span>Upload</span>
                       <input type="file" accept="image/*" hidden onchange="uploadImageFile(this, 'set-avatar', 'avatars', 'preview-set-avatar')">
                     </label>
-                    <button type="button" class="btn btn-ghost btn-xs" onclick="openUrlModal('set-avatar', 'preview-set-avatar', 'Avatar Image URL')">URL</button>
+                    <button type="button" class="btn btn-ghost btn-xs" onclick="openUrlModal('set-avatar', 'preview-set-avatar', 'Avatar URL')">URL</button>
                     <button type="button" class="btn btn-ghost btn-xs" onclick="clearAvatarPreview()">Remove</button>
                   </div>
                 </div>
@@ -264,7 +300,7 @@
 
               <div class="media-preview-item">
                 <div class="square-preview-box">
-                  <img id="preview-set-banner" class="square-preview-img" style="display:none;" alt="Banner preview">
+                  <img id="preview-set-banner" class="square-preview-img" style="display:none;" alt="Banner">
                   <span id="banner-empty-label" class="muted">None</span>
                 </div>
                 <div class="media-preview-meta">
@@ -275,7 +311,7 @@
                       <span>Upload</span>
                       <input type="file" accept="image/*" hidden onchange="uploadImageFile(this, 'set-banner', 'banners', 'preview-set-banner')">
                     </label>
-                    <button type="button" class="btn btn-ghost btn-xs" onclick="openUrlModal('set-banner', 'preview-set-banner', 'Banner Image URL')">URL</button>
+                    <button type="button" class="btn btn-ghost btn-xs" onclick="openUrlModal('set-banner', 'preview-set-banner', 'Banner URL')">URL</button>
                     <button type="button" class="btn btn-ghost btn-xs" onclick="clearBannerPreview()">Remove</button>
                   </div>
                 </div>
@@ -285,7 +321,7 @@
 
             <div class="grid-2">
               <div class="field">
-                <label>Display Name</label>
+                <label>Name</label>
                 <input type="text" id="set-name" class="input" placeholder="Archive">
               </div>
               <div class="field">
@@ -296,74 +332,73 @@
 
             <div class="field">
               <label>Bio</label>
-              <input type="text" id="set-bio" class="input" placeholder="A short description...">
+              <input type="text" id="set-bio" class="input" placeholder="Short bio">
             </div>
 
             <div class="settings-subsection">
               <div class="row-between">
-                <div>
-                  <h4>Social Links</h4>
-                  <p class="muted">External links displayed beneath your profile bio.</p>
-                </div>
+                <h4>Links</h4>
                 <button type="button" class="btn btn-ghost btn-xs" onclick="addSocialRow()">
                   <i data-lucide="plus"></i>
-                  <span>Add Link</span>
+                  <span>Add</span>
                 </button>
               </div>
               <div id="socials-editor" class="stack-sm"></div>
             </div>
+          </form>
+        </div>
 
-            <div class="section-actions">
-              <button type="submit" class="btn btn-primary btn-sm">Save Profile &amp; Links</button>
+        <!-- TAB 3: PREFERENCES -->
+        <div id="settings-panel-prefs" class="settings-panel">
+          <form onsubmit="savePreferences(event)" class="settings-card">
+            <div class="row-between">
+              <div>
+                <h3>Preferences</h3>
+                <p class="muted">Graph colors &amp; format durations</p>
+              </div>
+              <button type="submit" class="btn btn-primary btn-sm">Save</button>
+            </div>
+
+            <div class="settings-subsection" style="border-top:none; padding-top:0; margin-top:0;">
+              <div class="row-between">
+                <h4>Graph Colors</h4>
+                <div class="btn-row">
+                  <button type="button" class="btn btn-ghost btn-xs" onclick="applyGraphPreset('seriesgraph')">SeriesGraph</button>
+                  <button type="button" class="btn btn-ghost btn-xs" onclick="applyGraphPreset('mono')">Monochrome</button>
+                </div>
+              </div>
+              <div id="graph-colors-editor" class="graph-colors-grid"></div>
+            </div>
+
+            <div class="settings-subsection">
+              <div class="row-between">
+                <h4>Unit Duration (Minutes)</h4>
+                <button type="button" class="btn btn-ghost btn-xs" onclick="resetFormatDurations()">Reset</button>
+              </div>
+              <div id="format-durations-editor" class="durations-grid"></div>
             </div>
           </form>
         </div>
 
-        <!-- Account Section -->
-        <div class="settings-section">
-          <div class="settings-section-head row-between">
+        <!-- TAB 4: DATA -->
+        <div id="settings-panel-data" class="settings-panel">
+          <div class="settings-card">
             <div>
-              <h3>Account</h3>
-              <p class="muted">Admin authentication required to manage profile, entries, and notes.</p>
+              <h3>Backup</h3>
+              <p class="muted">Export or restore archive JSON</p>
             </div>
-            <span id="auth-status-text" class="status-pill">Guest</span>
-          </div>
 
-          <form id="login-form" onsubmit="handleLogin(event)" class="grid-3">
-            <input type="email" id="admin-email" class="input" placeholder="Admin email" required autocomplete="username">
-            <input type="password" id="admin-password" class="input" placeholder="Password" required autocomplete="current-password">
-            <button type="submit" class="btn btn-primary">Sign In</button>
-          </form>
-
-          <div id="logged-panel" style="display:none;" class="row-between account-logged-row">
-            <div class="row-gap-sm">
-              <i data-lucide="shield-check" class="icon-muted"></i>
-              <span id="admin-email-display" class="text-sm"></span>
+            <div class="btn-row">
+              <button type="button" class="btn btn-ghost btn-sm" onclick="exportBackup()">
+                <i data-lucide="download"></i>
+                <span>Export JSON</span>
+              </button>
+              <label class="btn btn-ghost btn-sm upload-btn">
+                <i data-lucide="upload"></i>
+                <span>Import JSON</span>
+                <input type="file" accept="application/json,.json" hidden onchange="importBackup(this)">
+              </label>
             </div>
-            <button type="button" class="btn btn-ghost btn-sm" onclick="handleLogout()">
-              <i data-lucide="log-out"></i>
-              <span>Sign Out</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- Admin-Only Section 2: Data Management -->
-        <div id="admin-data-section" class="settings-section" style="display:none;">
-          <div class="settings-section-head">
-            <h3>Data Management</h3>
-            <p class="muted">Export a full JSON snapshot or restore entries and notes from a backup file.</p>
-          </div>
-
-          <div class="btn-row">
-            <button type="button" class="btn btn-ghost btn-sm" onclick="exportBackup()">
-              <i data-lucide="download"></i>
-              <span>Export JSON</span>
-            </button>
-            <label class="btn btn-ghost btn-sm upload-btn">
-              <i data-lucide="upload"></i>
-              <span>Import JSON</span>
-              <input type="file" accept="application/json,.json" hidden onchange="importBackup(this)">
-            </label>
           </div>
         </div>
 
@@ -371,16 +406,16 @@
     </section>
   </main>
 
-  <!-- BACK TO TOP FLOATING BUTTON -->
-  <button type="button" id="btn-back-to-top" class="back-to-top-btn" onclick="scrollToTop()" aria-label="Back to top" title="Back to top">
+  <!-- BACK TO TOP -->
+  <button type="button" id="btn-back-to-top" class="back-to-top-btn" onclick="scrollToTop()" aria-label="Top" title="Top">
     <i data-lucide="arrow-up"></i>
   </button>
 
   <!-- MODAL 1: ENTRY DETAILS -->
   <div id="detail-modal" class="modal-overlay" onclick="if(event.target===this) closeDetailModal()">
-    <div class="modal-card">
+    <div class="modal-card modal-lg">
       <div class="modal-head">
-        <h3>Entry Details</h3>
+        <h3>Details</h3>
         <button type="button" class="icon-close-btn" onclick="closeDetailModal()" aria-label="Close">
           <i data-lucide="x"></i>
         </button>
@@ -394,17 +429,36 @@
   <div id="entry-modal" class="modal-overlay" onclick="if(event.target===this) closeModal()">
     <div class="modal-card modal-lg">
       <div class="modal-head">
-        <h3 id="modal-title">Add Entry</h3>
+        <h3 id="modal-title">New Entry</h3>
         <div class="modal-head-actions">
           <div id="entry-context-wrap" class="context-menu-wrap" style="display:none;">
-            <button type="button" class="icon-close-btn" onclick="toggleEntryContextMenu()" title="More options" aria-label="More options">
+            <button type="button" class="icon-close-btn" onclick="toggleEntryContextMenu(event)" title="Options" aria-label="Options">
               <i data-lucide="more-horizontal"></i>
             </button>
-            <div id="entry-context-menu" class="context-dropdown">
-              <button type="button" class="context-item danger" onclick="handleDelete()">
-                <i data-lucide="trash-2"></i>
-                <span>Delete Entry</span>
-              </button>
+            <div id="entry-context-shell" class="cascade-shell right-anchor" onclick="event.stopPropagation()">
+              <div class="cascade-panel level-1" style="width:154px;">
+                <div class="cascade-list">
+                  <button type="button" id="btn-ctx-delete-step1" class="cascade-item danger-text" onclick="openDeleteConfirmLevel(event)">
+                    <span class="cascade-item-left">
+                      <i data-lucide="trash-2"></i>
+                      <span>Delete</span>
+                    </span>
+                    <i data-lucide="chevron-right"></i>
+                  </button>
+                </div>
+              </div>
+              <div id="entry-delete-l2" class="cascade-panel level-2" style="width:205px; display:none;">
+                <div class="cascade-head">
+                  <span>Confirm Delete</span>
+                </div>
+                <div class="cascade-confirm-body">
+                  <p class="cascade-confirm-text">Delete this entry permanently?</p>
+                  <div class="cascade-confirm-actions">
+                    <button type="button" class="btn btn-ghost btn-xs" onclick="closeDeleteConfirmLevel(event)">Cancel</button>
+                    <button type="button" id="btn-confirm-delete-entry" class="btn btn-danger btn-xs" onclick="handleDelete()">Yes, Delete</button>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -419,15 +473,15 @@
           <input type="hidden" id="edit-id">
           <input type="hidden" id="f-cover">
 
-          <!-- Compact Single-Row Search Bar -->
+          <!-- Metadata Search -->
           <div class="compact-search-bar">
             <div class="c-select compact-source" data-cselect="apiSource">
               <input type="hidden" id="api-source" value="anilist_anime">
-              <button type="button" class="c-trigger borderless-trigger" onclick="toggleCSelect('apiSource')">
+              <button type="button" class="c-trigger borderless-trigger" onclick="toggleCSelect('apiSource', event)">
                 <span id="label-apiSource">AniList Anime</span>
                 <i data-lucide="chevron-down"></i>
               </button>
-              <div class="c-menu">
+              <div class="c-menu" onclick="event.stopPropagation()">
                 <div class="c-opt active" data-val="anilist_anime" onclick="pickCSelect('apiSource','anilist_anime',null,'AniList Anime')">AniList Anime</div>
                 <div class="c-opt" data-val="anilist_manga" onclick="pickCSelect('apiSource','anilist_manga',null,'AniList Manga')">AniList Manga</div>
                 <div class="c-opt" data-val="tvmaze" onclick="pickCSelect('apiSource','tvmaze',null,'TV / Movie')">TV / Movie</div>
@@ -446,67 +500,95 @@
           </div>
           <div id="api-results" class="search-dropdown" style="display:none;"></div>
 
-          <!-- Top Identity Section -->
-          <div class="entry-top-grid">
-            <div class="cover-editor-col">
-              <div class="cover-preview-frame square-cover-frame">
-                <img id="f-cover-preview" src="https://placehold.co/240x240/121215/52525b?text=No+Cover" alt="Cover preview">
-              </div>
-              <div class="cover-editor-actions">
-                <label class="btn btn-ghost btn-xs upload-btn" style="width:100%;">
-                  <i data-lucide="image"></i>
-                  <span>Change Image</span>
-                  <input type="file" accept="image/*" hidden onchange="uploadImageFile(this, 'f-cover', 'covers', 'f-cover-preview')">
-                </label>
-                <div class="cover-btn-pair">
-                  <button type="button" class="btn btn-ghost btn-xs" onclick="openUrlModal('f-cover', 'f-cover-preview', 'Cover Image URL')">
-                    <i data-lucide="link"></i>
-                    <span>URL</span>
-                  </button>
-                  <button type="button" class="btn btn-ghost btn-xs" onclick="clearCoverPreview()">
-                    <i data-lucide="trash-2"></i>
-                    <span>Remove</span>
-                  </button>
-                </div>
-              </div>
+          <!-- Uniform Identity Card -->
+          <div class="edit-identity-box">
+            <div class="edit-cover-thumb-wrap">
+              <img id="f-cover-preview" src="https://placehold.co/180x250/121215/52525b?text=Cover" alt="Cover">
             </div>
 
-            <div class="entry-fields-col">
+            <div class="edit-identity-fields">
               <div class="title-rating-row">
                 <div class="field">
-                  <label>Title *</label>
-                  <input type="text" id="f-title" class="input" placeholder="Enter title..." required>
+                  <label>Title</label>
+                  <input type="text" id="f-title" class="input" placeholder="Title" required>
                 </div>
                 <div class="field">
-                  <label>Rating (0–10)</label>
+                  <div class="row-between">
+                    <label>Rating</label>
+                    <button type="button" class="mini-text-btn" onclick="autoCalcRatingFromGraph()" title="Average from Graph">Auto</button>
+                  </div>
                   <input type="number" id="f-rating" class="input" step="0.1" min="0" max="10" placeholder="8.5">
+                </div>
+                <div class="field">
+                  <label>Rewatch</label>
+                  <input type="number" id="f-rewatch" class="input" step="1" min="0" placeholder="0" title="Jumlah rewatch (1 = total unit x2)">
                 </div>
               </div>
 
-              <!-- Multi-Category Tracking Rows -->
-              <div class="field">
-                <div class="row-between" style="margin-bottom:4px;">
-                  <label>Tracking Categories</label>
-                  <button type="button" class="btn btn-ghost btn-xs" onclick="addTrackRow()">
-                    <i data-lucide="plus"></i>
-                    <span>Add Category</span>
-                  </button>
-                </div>
-                <div id="tracks-container" class="tracks-stack"></div>
+              <div class="cover-actions-grid">
+                <label class="btn btn-ghost btn-xs upload-btn">
+                  <i data-lucide="upload"></i>
+                  <span>Upload</span>
+                  <input type="file" accept="image/*" hidden onchange="uploadImageFile(this, 'f-cover', 'covers', 'f-cover-preview')">
+                </label>
+                <button type="button" class="btn btn-ghost btn-xs" onclick="openUrlModal('f-cover', 'f-cover-preview', 'Cover URL')">
+                  <i data-lucide="link"></i>
+                  <span>URL</span>
+                </button>
+                <button type="button" class="btn btn-ghost btn-xs" onclick="clearCoverPreview()">
+                  <i data-lucide="trash-2"></i>
+                  <span>Remove</span>
+                </button>
               </div>
             </div>
+          </div>
+
+          <!-- Sub-Menu Switcher: Entries vs Graph -->
+          <div class="sub-tabs-bar">
+            <button type="button" class="sub-tab-btn active" data-edittab="tracks" onclick="switchEditSubTab('tracks')">
+              <i data-lucide="layers"></i>
+              <span>Entries</span>
+            </button>
+            <button type="button" class="sub-tab-btn" data-edittab="ratings" onclick="switchEditSubTab('ratings')">
+              <i data-lucide="grid"></i>
+              <span>Graph</span>
+            </button>
+          </div>
+
+          <!-- Sub-Tab 1: Entries -->
+          <div id="edit-panel-tracks" class="field">
+            <div class="row-between">
+              <label>Categories &amp; Timeline</label>
+              <button type="button" class="btn btn-ghost btn-xs" onclick="addTrackRow()">
+                <i data-lucide="plus"></i>
+                <span>Add Category</span>
+              </button>
+            </div>
+            <div id="tracks-container" class="tracks-stack"></div>
+          </div>
+
+          <!-- Sub-Tab 2: Graph -->
+          <div id="edit-panel-ratings" class="field" style="display:none;">
+            <div class="row-between">
+              <label>Episode / Chapter Groups</label>
+              <button type="button" class="btn btn-ghost btn-xs" onclick="addRatingGroup()">
+                <i data-lucide="plus"></i>
+                <span>Add Group</span>
+              </button>
+            </div>
+            <div id="rating-groups-container" class="tracks-stack"></div>
           </div>
         </div>
 
         <div class="modal-sticky-foot">
           <button type="button" class="btn btn-ghost" onclick="closeModal()">Cancel</button>
-          <button type="submit" id="btn-save" class="btn btn-primary">Save Changes</button>
+          <button type="submit" id="btn-save" class="btn btn-primary">Save</button>
         </div>
       </form>
     </div>
   </div>
 
-  <!-- MODAL 3: NOTE EDITOR (TEXT-ONLY) -->
+  <!-- MODAL 3: NOTE EDITOR -->
   <div id="note-modal" class="modal-overlay" onclick="if(event.target===this) closeNoteModal()">
     <div class="modal-card">
       <div class="modal-head">
@@ -519,25 +601,25 @@
         <div class="modal-body">
           <input type="hidden" id="note-id">
           <div class="field">
-            <label>Content *</label>
-            <textarea id="note-content" class="textarea" rows="6" placeholder="Write a note..." required></textarea>
+            <label>Content</label>
+            <textarea id="note-content" class="textarea" rows="6" placeholder="Write..." required></textarea>
           </div>
         </div>
 
         <div class="modal-sticky-foot">
           <button type="button" id="btn-delete-note" class="btn btn-ghost" style="display:none; margin-right:auto;" onclick="deleteNote()">Delete</button>
           <button type="button" class="btn btn-ghost" onclick="closeNoteModal()">Cancel</button>
-          <button type="submit" id="btn-publish-note" class="btn btn-primary">Publish</button>
+          <button type="submit" id="btn-publish-note" class="btn btn-primary">Save</button>
         </div>
       </form>
     </div>
   </div>
 
-  <!-- MODAL 4: CUSTOM PASTE URL MODAL -->
+  <!-- MODAL 4: PASTE URL -->
   <div id="url-modal" class="modal-overlay" onclick="if(event.target===this) closeUrlModal()">
     <div class="modal-card modal-sm">
       <div class="modal-head">
-        <h3 id="url-modal-title">Paste Image URL</h3>
+        <h3 id="url-modal-title">Image URL</h3>
         <button type="button" class="icon-close-btn" onclick="closeUrlModal()" aria-label="Close">
           <i data-lucide="x"></i>
         </button>
@@ -545,25 +627,25 @@
       <form onsubmit="submitUrlModal(event)" class="modal-form-shell">
         <div class="modal-body">
           <div class="field">
-            <label>Image Address (HTTPS)</label>
+            <label>URL</label>
             <div class="url-input-wrap">
               <i data-lucide="link" class="input-icon"></i>
-              <input type="url" id="custom-url-input" class="input" placeholder="https://example.com/image.jpg" required>
+              <input type="url" id="custom-url-input" class="input" placeholder="https://..." required>
             </div>
           </div>
           <div id="url-live-preview-box" class="url-live-preview-box" style="display:none;">
-            <img id="url-live-preview-img" alt="URL preview">
+            <img id="url-live-preview-img" alt="Preview">
           </div>
         </div>
         <div class="modal-sticky-foot">
           <button type="button" class="btn btn-ghost" onclick="closeUrlModal()">Cancel</button>
-          <button type="submit" class="btn btn-primary">Apply Image</button>
+          <button type="submit" class="btn btn-primary">Apply</button>
         </div>
       </form>
     </div>
   </div>
 
-  <!-- TOAST NOTIFICATION CONTAINER -->
+  <!-- TOAST -->
   <div id="toast-container" class="toast-container"></div>
 
   <script src="app.js"></script>
