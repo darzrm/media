@@ -15,9 +15,10 @@ let hasLoadedItemsOnce = false;
 let viewMode = 'grid';
 let isAdmin = false;
 let quickResults = [];
-let urlModalContext = { targetInputId: null, previewId: null };
+let urlModalContext = { targetInputId: null, previewId: null, mode: 'input' };
 let currentDetailItemId = null;
 let currentDetailTab = 'tracks';
+let currentGraphViewMode = 'seasons'; // 'seasons' | 'wrapped'
 
 // Batch Edit State
 let batchMode = false;
@@ -25,7 +26,7 @@ let selectedBatchIds = new Set();
 let pendingBatchPlan = null;
 let batchDeleteEnabled = false;
 
-// Groq Chat Models (Priority Fallback Order for Auto Mode)
+// Groq Chat Models (Priority Fallback Order)
 const GROQ_CHAT_MODELS = [
   'openai/gpt-oss-120b',
   'qwen/qwen3.8-27b',
@@ -33,7 +34,6 @@ const GROQ_CHAT_MODELS = [
   'allam-2-7b'
 ];
 
-// AI Chat State
 let aiChatHistory = [];
 let aiPendingActions = {};
 
@@ -98,14 +98,6 @@ const STATUS_LABELS = {
   dropped: 'Dropped'
 };
 
-const STATUS_ICONS = {
-  ongoing: 'play-circle',
-  completed: 'check-circle-2',
-  planned: 'clock',
-  on_hold: 'pause-circle',
-  dropped: 'x-circle'
-};
-
 const DEFAULT_UNITS = {
   anime: 'Episode',
   donghua: 'Episode',
@@ -158,7 +150,7 @@ const GRAPH_PRESETS = {
     { key: '7.0', label: '7.0 – 7.9', min: 7.0, bg: '#707070', fg: '#FFFFFF' },
     { key: '6.0', label: '6.0 – 6.9', min: 6.0, bg: '#505050', fg: '#FFFFFF' },
     { key: '5.0', label: '5.0 – 5.9', min: 5.0, bg: '#383838', fg: '#F4F4F5' },
-    { key: '0.0', label: '0.0 – 4.9', min: 0.0, bg: '#252525', fg: '#F4F4F5' }
+    { key: '0.0', label: '0 – 4.9', min: 0.0, bg: '#252525', fg: '#F4F4F5' }
   ],
   seriesgraph: [
     { key: '9.7', label: '9.7 – 10', min: 9.7, bg: '#29B6F6', fg: '#070708' },
@@ -167,7 +159,7 @@ const GRAPH_PRESETS = {
     { key: '7.0', label: '7.0 – 7.9', min: 7.0, bg: '#E6D645', fg: '#070708' },
     { key: '6.0', label: '6.0 – 6.9', min: 6.0, bg: '#E58E26', fg: '#070708' },
     { key: '5.0', label: '5.0 – 5.9', min: 5.0, bg: '#D64545', fg: '#FFFFFF' },
-    { key: '0.0', label: '0.0 – 4.9', min: 0.0, bg: '#8E44AD', fg: '#FFFFFF' }
+    { key: '0.0', label: '0 – 4.9', min: 0.0, bg: '#8E44AD', fg: '#FFFFFF' }
   ]
 };
 
@@ -202,6 +194,15 @@ const BASE_CAT_MAP = {
   book: 'book', audiobook: 'book', podcast: 'tv',
   game: 'game', vn: 'vn'
 };
+
+// Rating formatter: 10 -> "10", 0 -> "0", 8.0 -> "8.0", 9.0 -> "9.0"
+function formatRatingDisplay(val) {
+  if (val === null || val === undefined || val === '' || isNaN(Number(val))) return '—';
+  const num = Number(val);
+  if (Math.abs(num - 10) < 0.001) return '10';
+  if (Math.abs(num) < 0.001) return '0';
+  return num.toFixed(1);
+}
 
 function getRatingTier(score) {
   if (score === null || score === undefined || score === '' || isNaN(Number(score))) {
@@ -257,6 +258,17 @@ function refreshIcons() {
   }
 }
 
+window.formatDecimalInput = function (el) {
+  if (!el) return;
+  const raw = el.value.trim().replace(',', '.');
+  if (raw === '') return;
+  const num = Number(raw);
+  if (!isNaN(num)) {
+    const clamped = Math.min(10, Math.max(0, num));
+    el.value = formatRatingDisplay(clamped);
+  }
+};
+
 function formatPostDate(iso) {
   if (!iso) return 'Just now';
   const d = new Date(iso);
@@ -298,7 +310,6 @@ window.scrollToTop = function () {
 
 function handleWindowScroll() {
   const scrollPos = window.scrollY || document.documentElement.scrollTop || 0;
-
   const btn = document.getElementById('btn-back-to-top');
   if (btn) btn.classList.toggle('visible', scrollPos > 280);
 
@@ -329,7 +340,7 @@ window.showToast = function (message, iconName = 'check') {
   setTimeout(() => {
     toast.classList.add('hide');
     toast.addEventListener('animationend', () => toast.remove(), { once: true });
-  }, 2600);
+  }, 2500);
 };
 
 // ==============================================================================
@@ -367,6 +378,7 @@ function closeAllNonModals() {
   document.getElementById('filter-popover-shell')?.classList.remove('open');
   document.getElementById('sort-popover-shell')?.classList.remove('open');
   document.getElementById('wrapped-popover-shell')?.classList.remove('open');
+  closeBatchPopover();
   closeEntryContextCascade();
   document.querySelectorAll('.c-select.open').forEach(el => {
     el.classList.remove('open', 'open-up');
@@ -378,6 +390,11 @@ document.addEventListener('click', (e) => {
   if (!e.target.closest('#cascading-filter-wrap')) document.getElementById('filter-popover-shell')?.classList.remove('open');
   if (!e.target.closest('#sort-popover-wrap')) document.getElementById('sort-popover-shell')?.classList.remove('open');
   if (!e.target.closest('#wrapped-cascade-wrap')) document.getElementById('wrapped-popover-shell')?.classList.remove('open');
+  if (!e.target.closest('#batch-floating-bar')) closeBatchPopover();
+  if (!e.target.closest('#note-mention-menu') && !e.target.closest('.note-tag-trigger')) {
+    const mMenu = document.getElementById('note-mention-menu');
+    if (mMenu) mMenu.style.display = 'none';
+  }
   if (!e.target.closest('.c-select')) {
     document.querySelectorAll('.c-select.open').forEach(el => el.classList.remove('open', 'open-up'));
   }
@@ -428,7 +445,7 @@ window.toggleCSelect = function (id, e) {
     const trigger = target.querySelector('.c-trigger');
     const rect = trigger.getBoundingClientRect();
     const spaceBelow = window.innerHeight - rect.bottom;
-    const isBottomHalf = rect.top > window.innerHeight * 0.5 || spaceBelow < 210;
+    const isBottomHalf = trigger.classList.contains('open-up-force') || rect.top > window.innerHeight * 0.5 || spaceBelow < 210;
 
     target.classList.toggle('open-up', isBottomHalf);
     target.classList.add('open');
@@ -454,14 +471,14 @@ window.pickCSelect = function (id, val, callback = null, labelText = null) {
 };
 
 // ==============================================================================
-// 5. CASCADING NON-MODAL FILTER POPOVER
+// 5. CASCADING NON-MODAL FILTER & SORT POPOVERS
 // ==============================================================================
 const FILTER_DIMENSIONS = [
   { key: 'status', label: 'Status' },
   { key: 'rating', label: 'Rating' },
   { key: 'cat', label: 'Category' },
   { key: 'graph', label: 'Graph' },
-  { key: 'units', label: 'Units Range' }
+  { key: 'units', label: 'Units' }
 ];
 
 window.toggleFilterPopover = function (e) {
@@ -513,9 +530,7 @@ function renderFilterPopover() {
     const isFocused = filterActiveL1 === d.key;
     return `
       <button type="button" class="cascade-item ${isFocused ? 'focused' : ''} ${tag ? 'has-selection' : ''}" onclick="selectFilterDimension('${d.key}', event)">
-        <span class="cascade-item-left">
-          <span>${esc(d.label)}</span>
-        </span>
+        <span class="cascade-item-left"><span>${esc(d.label)}</span></span>
         <span class="cascade-item-right">
           ${tag ? `<span class="cascade-val-tag">${esc(tag)}</span>` : ''}
           <i data-lucide="chevron-right"></i>
@@ -538,15 +553,15 @@ function renderFilterPopover() {
       <div class="cascade-range-box">
         <div class="cascade-range-row">
           <div class="field">
-            <label>Min Units</label>
+            <label>Min</label>
             <input type="number" id="pop-min-units" class="input" min="0" placeholder="0" value="${esc(filterState.minUnits)}" oninput="onFilterRangeChange()">
           </div>
           <div class="field">
-            <label>Max Units</label>
+            <label>Max</label>
             <input type="number" id="pop-max-units" class="input" min="0" placeholder="Any" value="${esc(filterState.maxUnits)}" oninput="onFilterRangeChange()">
           </div>
         </div>
-        <button type="button" class="btn btn-ghost btn-xs" onclick="clearUnitRangeFilter(event)">Clear Range</button>
+        <button type="button" class="btn btn-ghost btn-xs" onclick="clearUnitRangeFilter(event)">Clear</button>
       </div>
     `;
     return;
@@ -554,20 +569,20 @@ function renderFilterPopover() {
 
   let options = [];
   if (filterActiveL1 === 'status') {
-    options = [{ val: 'all', label: 'All Statuses' }, ...Object.entries(STATUS_LABELS).map(([k, v]) => ({ val: k, label: v }))];
+    options = [{ val: 'all', label: 'All' }, ...Object.entries(STATUS_LABELS).map(([k, v]) => ({ val: k, label: v }))];
   } else if (filterActiveL1 === 'rating') {
     options = [
-      { val: 'all', label: 'All Ratings' }, { val: '9', label: '9.0+' },
+      { val: 'all', label: 'All' }, { val: '9', label: '9.0+' },
       { val: '8', label: '8.0+' }, { val: '7', label: '7.0+' },
       { val: '6', label: '6.0+' }, { val: 'unrated', label: 'Unrated' }
     ];
   } else if (filterActiveL1 === 'cat') {
-    options = [{ val: 'all', label: 'All Categories' }, ...Object.entries(LABELS).map(([k, v]) => ({ val: k, label: v }))];
+    options = [{ val: 'all', label: 'All' }, ...Object.entries(LABELS).map(([k, v]) => ({ val: k, label: v }))];
   } else if (filterActiveL1 === 'graph') {
     options = [
-      { val: 'all', label: 'All Entries' }, { val: 'has', label: 'Has Graph' },
-      { val: 'completed', label: 'Completed Graph' }, { val: 'incomplete', label: 'Incomplete Graph' },
-      { val: 'none', label: 'No Graph' }
+      { val: 'all', label: 'All' }, { val: 'has', label: 'Has Graph' },
+      { val: 'completed', label: 'Completed' }, { val: 'incomplete', label: 'Incomplete' },
+      { val: 'none', label: 'None' }
     ];
   }
 
@@ -595,16 +610,6 @@ window.applyCascadingFilter = function (dimKey, val, e) {
 window.onFilterRangeChange = function () {
   filterState.minUnits = document.getElementById('pop-min-units')?.value.trim() || '';
   filterState.maxUnits = document.getElementById('pop-max-units')?.value.trim() || '';
-  const unitsBtn = document.querySelector('#filter-l1-list .cascade-item:last-child');
-  if (unitsBtn) {
-    const tag = getDimensionTag('units');
-    unitsBtn.classList.toggle('has-selection', Boolean(tag));
-    const rightSpan = unitsBtn.querySelector('.cascade-item-right');
-    if (rightSpan) {
-      rightSpan.innerHTML = `${tag ? `<span class="cascade-val-tag">${esc(tag)}</span>` : ''}<i data-lucide="chevron-right"></i>`;
-      refreshIcons();
-    }
-  }
   syncFilterIndicators();
   renderList();
 };
@@ -645,9 +650,6 @@ function syncFilterIndicators() {
   }
 }
 
-// ==============================================================================
-// 6. NON-MODAL SORT POPOVER
-// ==============================================================================
 const SORT_FIELDS = [
   { key: 'rating', label: 'Rating', descHint: 'Highest', ascHint: 'Lowest' },
   { key: 'units', label: 'Units', descHint: 'Most', ascHint: 'Least' },
@@ -724,7 +726,7 @@ function renderSortPopover() {
 }
 
 // ==============================================================================
-// 7. BATCH EDIT ENGINE (INSTANT STATE, CUSTOM CONTROLS & CONFIRMATION)
+// 6. NON-MODAL BATCH EDIT ENGINE
 // ==============================================================================
 window.toggleBatchMode = function (forceState = null, triggerEl = null) {
   if (!isAdmin) return showToast('Admin required', 'lock');
@@ -732,6 +734,7 @@ window.toggleBatchMode = function (forceState = null, triggerEl = null) {
 
   batchMode = forceState !== null ? Boolean(forceState) : !batchMode;
   selectedBatchIds.clear();
+  closeBatchPopover();
 
   const btn = document.getElementById('btn-batch-toggle');
   if (btn) {
@@ -765,6 +768,7 @@ window.selectAllFilteredBatch = function () {
 
 window.clearBatchSelection = function () {
   selectedBatchIds.clear();
+  closeBatchPopover();
   syncBatchBarUI();
   renderList();
   refreshIcons();
@@ -783,10 +787,19 @@ function syncBatchBarUI() {
   if (editBtn) editBtn.disabled = selectedBatchIds.size === 0;
 }
 
-window.openBatchModal = function () {
+window.toggleBatchPopover = function (e) {
+  if (e) e.stopPropagation();
   if (!isAdmin || selectedBatchIds.size === 0) return;
-  document.getElementById('batch-modal-title').textContent = `Batch Edit (${selectedBatchIds.size} items)`;
 
+  const pop = document.getElementById('batch-nonmodal-popover');
+  if (!pop) return;
+  const willOpen = pop.style.display === 'none' || !pop.style.display;
+  if (!willOpen) {
+    closeBatchPopover();
+    return;
+  }
+
+  document.getElementById('batch-pop-title').textContent = `Edit ${selectedBatchIds.size} Selected`;
   pickCSelect('batchStatus', 'keep', null, 'No Change');
   pickCSelect('batchRating', 'keep', null, 'No Change');
   document.getElementById('batch-rating-value').value = '';
@@ -803,15 +816,14 @@ window.openBatchModal = function () {
   onBatchFieldChange();
   backToBatchForm();
 
-  document.getElementById('batch-modal').classList.add('active');
-  syncScrollLock();
+  pop.style.display = 'block';
   refreshIcons();
 };
 
-window.closeBatchModal = function () {
-  document.getElementById('batch-modal').classList.remove('active');
+window.closeBatchPopover = function () {
+  const pop = document.getElementById('batch-nonmodal-popover');
+  if (pop) pop.style.display = 'none';
   pendingBatchPlan = null;
-  syncScrollLock();
 };
 
 window.onBatchRatingActionChange = function () {
@@ -884,17 +896,17 @@ window.goToBatchConfirm = function () {
 
   const summaryLines = [];
   if (batchDeleteEnabled) {
-    summaryLines.push(`Permanently delete ${targetItems.length} entries and their cover files.`);
+    summaryLines.push(`Delete ${targetItems.length} entries permanently.`);
   } else {
-    if (st !== 'keep') summaryLines.push(`Set status to: ${STATUS_LABELS[st] || st}`);
-    if (rAct === 'set') summaryLines.push(`Set rating to: ${Number(rVal).toFixed(1)}`);
-    if (rAct === 'auto_graph') summaryLines.push(`Auto-calculate rating from Graph scores`);
-    if (rAct === 'reset') summaryLines.push(`Reset rating (clear score)`);
-    if (rwAct === 'inc') summaryLines.push(`Increment rewatch count (+1)`);
-    if (rwAct === 'set') summaryLines.push(`Set rewatch count to: ${Math.max(0, Math.floor(Number(rwVal)))}x`);
-    if (rwAct === 'reset') summaryLines.push(`Reset rewatch count to 0`);
-    if (gAct === 'clear_scores') summaryLines.push(`Clear Graph scores (keep groups)`);
-    if (gAct === 'reset_all') summaryLines.push(`Delete all Graph groups and scores`);
+    if (st !== 'keep') summaryLines.push(`Status → ${STATUS_LABELS[st] || st}`);
+    if (rAct === 'set') summaryLines.push(`Rating → ${formatRatingDisplay(Number(rVal))}`);
+    if (rAct === 'auto_graph') summaryLines.push(`Rating → Auto from Graph`);
+    if (rAct === 'reset') summaryLines.push(`Rating → Cleared`);
+    if (rwAct === 'inc') summaryLines.push(`Rewatch → +1`);
+    if (rwAct === 'set') summaryLines.push(`Rewatch → ${Math.max(0, Math.floor(Number(rwVal)))}x`);
+    if (rwAct === 'reset') summaryLines.push(`Rewatch → 0`);
+    if (gAct === 'clear_scores') summaryLines.push(`Graph → Clear scores`);
+    if (gAct === 'reset_all') summaryLines.push(`Graph → Delete all`);
   }
 
   pendingBatchPlan = {
@@ -908,17 +920,16 @@ window.goToBatchConfirm = function () {
     graphAction: gAct
   };
 
-  document.getElementById('batch-confirm-subtitle').textContent = `${targetItems.length} entries will be modified:`;
+  document.getElementById('batch-confirm-subtitle').textContent = `Apply to ${targetItems.length} entries:`;
   document.getElementById('batch-confirm-summary-list').innerHTML = summaryLines.map(line => `<li>${esc(line)}</li>`).join('');
-  document.getElementById('batch-confirm-titles').innerHTML = `<strong>Selected:</strong> ${targetItems.map(it => esc(it.title)).join(', ')}`;
+  document.getElementById('batch-confirm-titles').textContent = targetItems.map(it => it.title).join(', ');
 
   const execBtn = document.getElementById('btn-batch-execute');
-  execBtn.className = batchDeleteEnabled ? 'btn btn-danger' : 'btn btn-primary';
-  execBtn.textContent = batchDeleteEnabled ? `Yes, Delete (${targetItems.length})` : `Confirm & Apply (${targetItems.length})`;
+  execBtn.className = batchDeleteEnabled ? 'btn btn-danger btn-xs' : 'btn btn-primary btn-xs';
+  execBtn.textContent = batchDeleteEnabled ? `Delete (${targetItems.length})` : `Apply (${targetItems.length})`;
 
   document.getElementById('batch-step-form').style.display = 'none';
   document.getElementById('batch-step-confirm').style.display = 'flex';
-  refreshIcons();
 };
 
 window.backToBatchForm = function () {
@@ -930,7 +941,7 @@ window.executeBatchEdit = async function () {
   if (!isAdmin || !pendingBatchPlan) return;
   const btn = document.getElementById('btn-batch-execute');
   btn.disabled = true;
-  btn.textContent = 'Applying...';
+  btn.textContent = '...';
 
   try {
     const plan = pendingBatchPlan;
@@ -941,7 +952,7 @@ window.executeBatchEdit = async function () {
       const { error } = await db.from('media_logs').delete().in('id', plan.ids);
       if (error) throw error;
       if (covers.length) await deleteStorageFilesByUrls(covers);
-      showToast(`Deleted ${targetItems.length} entries`, 'trash-2');
+      showToast(`Deleted ${targetItems.length}`, 'trash-2');
     } else {
       const now = new Date().toISOString();
       const updates = targetItems.map(item => {
@@ -1009,10 +1020,10 @@ window.executeBatchEdit = async function () {
       const firstErr = results.find(r => r.error)?.error;
       if (firstErr) throw firstErr;
 
-      showToast(`Updated ${targetItems.length} entries`, 'check');
+      showToast(`Updated ${targetItems.length}`, 'check');
     }
 
-    closeBatchModal();
+    closeBatchPopover();
     toggleBatchMode(false);
     await loadItems(true);
   } catch (err) {
@@ -1023,7 +1034,7 @@ window.executeBatchEdit = async function () {
 };
 
 // ==============================================================================
-// 8. STORAGE & IMAGE HELPERS
+// 7. STORAGE & IMAGE HELPERS
 // ==============================================================================
 function extractStoragePath(url) {
   if (!url || typeof url !== 'string') return null;
@@ -1042,13 +1053,13 @@ async function deleteStorageFilesByUrls(urls = []) {
   } catch {}
 }
 
-window.openUrlModal = function (targetInputId, previewId, title = 'Image URL') {
+window.openUrlModal = function (targetInputId, previewId, title = 'Image URL', mode = 'input') {
   if (!isAdmin) return showToast('Admin required', 'lock');
-  urlModalContext = { targetInputId, previewId };
+  urlModalContext = { targetInputId, previewId, mode };
   document.getElementById('url-modal-title').textContent = title;
 
   const input = document.getElementById('custom-url-input');
-  const currentVal = targetInputId ? (document.getElementById(targetInputId)?.value || '') : '';
+  const currentVal = (mode === 'input' && targetInputId) ? (document.getElementById(targetInputId)?.value || '') : '';
   input.value = currentVal;
 
   updateUrlLivePreview(currentVal);
@@ -1086,7 +1097,10 @@ window.submitUrlModal = function (e) {
   const url = document.getElementById('custom-url-input').value.trim();
   if (!url) return;
 
-  if (urlModalContext.targetInputId) {
+  if (urlModalContext.mode === 'note_image') {
+    insertImageIntoNoteEditor(url);
+    showToast('Image inserted', 'image');
+  } else if (urlModalContext.targetInputId) {
     document.getElementById(urlModalContext.targetInputId).value = url;
     if (urlModalContext.previewId) syncPreviewElement(urlModalContext.previewId, url);
     showToast('URL applied', 'link');
@@ -1169,25 +1183,22 @@ window.clearCoverPreview = function () {
   if (!isAdmin) return;
   document.getElementById('f-cover').value = '';
   syncPreviewElement('f-cover-preview', '');
-  showToast('Removed', 'trash-2');
 };
 
 window.clearAvatarPreview = function () {
   if (!isAdmin) return;
   document.getElementById('set-avatar').value = '';
   syncPreviewElement('preview-set-avatar', '');
-  showToast('Removed', 'trash-2');
 };
 
 window.clearBannerPreview = function () {
   if (!isAdmin) return;
   document.getElementById('set-banner').value = '';
   syncPreviewElement('preview-set-banner', '');
-  showToast('Removed', 'trash-2');
 };
 
 // ==============================================================================
-// 9. DATA HELPERS & AUTH GUARD
+// 8. DATA HELPERS, COMBINED PROGRESS FIX & AUTH GUARD
 // ==============================================================================
 function getSubtype(item) {
   const raw = (item.media_subtype || item.category || 'anime').toLowerCase();
@@ -1246,7 +1257,7 @@ function getRatingGroups(item) {
       return val !== null && val !== undefined && val !== '' && !isNaN(Number(val)) ? Number(val) : null;
     });
     const units = scores.map((score, uIdx) => ({
-      code: `${gIdx + 1}x${uIdx + 1}`,
+      code: `S${gIdx + 1}·${prefix}${uIdx + 1}`,
       short_code: `${prefix}${uIdx + 1}`,
       unit_name: `${unitType} ${uIdx + 1}`,
       group_index: gIdx + 1,
@@ -1257,22 +1268,41 @@ function getRatingGroups(item) {
   });
 }
 
-function getCombinedCompactUnits(tracks) {
+function getCombinedProgressMetrics(tracks) {
   let done = 0;
   let total = 0;
   let hasUnknownTotal = false;
 
+  if (tracks.length === 1 && tracks[0].unit_label === 'Percent') {
+    const p = Math.min(100, Math.max(0, Number(tracks[0].progress) || 0));
+    return { done: p, total: 100, compact: `${p}%`, pct: p, isUnknownTotal: false };
+  }
+
   tracks.forEach(t => {
-    done += (Number(t.progress) || 0);
-    if ((Number(t.total_units) || 0) <= 0) {
+    if (t.unit_label === 'Percent') return;
+    const p = Number(t.progress) || 0;
+    const tot = Number(t.total_units) || 0;
+    done += p;
+    if (tot <= 0) {
       hasUnknownTotal = true;
     } else {
-      total += (Number(t.total_units) || 0);
+      total += tot;
     }
   });
 
-  if (hasUnknownTotal) return `${done}/?`;
-  return `${done}/${total}`;
+  const compact = hasUnknownTotal ? `${done}/?` : `${done}/${total}`;
+  let pct = 0;
+  if (!hasUnknownTotal && total > 0) {
+    pct = Math.min(100, Math.max(0, Math.round((done / total) * 100)));
+  } else if (hasUnknownTotal && done > 0) {
+    pct = Math.min(85, Math.max(15, Math.round((done / (done + 12)) * 100)));
+  }
+
+  return { done, total, compact, pct, isUnknownTotal: hasUnknownTotal };
+}
+
+function getCombinedCompactUnits(tracks) {
+  return getCombinedProgressMetrics(tracks).compact;
 }
 
 function getSortableUnitsValue(tracks) {
@@ -1326,7 +1356,6 @@ async function checkAuth() {
     closeModal();
     closeNoteModal();
     closeUrlModal();
-    closeBatchModal();
     switchSettingsTab('account');
   }
 
@@ -1372,13 +1401,13 @@ window.handleLogout = async function () {
 };
 
 // ==============================================================================
-// 10. GROQ AI SETTINGS & SMART TOKEN-AWARE AUTO-MODEL ENGINE
+// 9. GROQ AI SETTINGS & SMART INTENT-AWARE ASSISTANT
 // ==============================================================================
 const GROQ_MODEL_LIMITS = {
-  'openai/gpt-oss-120b': { tpm: 8000, safeInputTokens: 5200 },
-  'qwen/qwen3.8-27b': { tpm: 8000, safeInputTokens: 5200 },
-  'openai/gpt-oss-20b': { tpm: 8000, safeInputTokens: 5200 },
-  'allam-2-7b': { tpm: 6000, safeInputTokens: 3800 }
+  'openai/gpt-oss-120b': { safeInputTokens: 5400 },
+  'qwen/qwen3.8-27b': { safeInputTokens: 5400 },
+  'openai/gpt-oss-20b': { safeInputTokens: 5400 },
+  'allam-2-7b': { safeInputTokens: 3800 }
 };
 
 function estimateTokens(text) {
@@ -1410,25 +1439,25 @@ function loadGroqSettingsUI() {
   if (statusPill) statusPill.textContent = cfg.apiKey ? 'Connected' : 'Not Set';
   if (subTitle) {
     const modelShort = cfg.model === 'auto' ? 'Auto · Smart Context' : cfg.model;
-    subTitle.textContent = `${modelShort} · ${cfg.apiKey ? 'Ready' : 'API Key Required'}`;
+    subTitle.textContent = `${modelShort} · ${cfg.apiKey ? 'Ready' : 'Key Required'}`;
   }
 }
 
 window.saveGroqSettings = function () {
   const key = document.getElementById('set-groq-key')?.value.trim() || '';
   const model = document.getElementById('set-groq-model')?.value || 'auto';
-  if (!key) return showToast('Enter your Groq API Key first', 'alert-circle');
+  if (!key) return showToast('Enter API Key first', 'alert-circle');
   localStorage.setItem('ml_groq_key', key);
   localStorage.setItem('ml_groq_model', model);
   loadGroqSettingsUI();
-  showToast('Groq AI settings saved', 'sparkles');
+  showToast('Key saved', 'sparkles');
 };
 
 window.clearGroqSettings = function () {
   localStorage.removeItem('ml_groq_key');
   localStorage.removeItem('ml_groq_model');
   loadGroqSettingsUI();
-  showToast('Groq API key removed', 'trash-2');
+  showToast('Key removed', 'trash-2');
 };
 
 function initAiChatWelcome() {
@@ -1439,12 +1468,10 @@ function initAiChatWelcome() {
   feed.innerHTML = `
     <div class="ai-msg assistant">
       <span class="ai-sender-tag">Assistant</span>
-      <div class="ai-bubble">Hello! I am your Archive AI Assistant. Ask me for recommendations, stats insights, or give direct commands such as:
-• "Set Frieren rating to 9.5 and mark it Completed"
-• "Reset the rating graph for Naruto"
-• "Create a new note: Finished Season 1 marathon today"
-
-Any database modification will ask for your confirmation before executing.</div>
+      <div class="ai-bubble">Halo! Gw AI Assistant buat archive lu. Bisa ngobrol santai soal fiksi, minta rekomendasi, analisis stats, atau langsung suruh update data kayak:
+• "Set rating Frieren jadi 9.5 dan tandai Completed"
+• "Reset graph untuk Naruto"
+• "Buatin note baru tentang maraton hari ini"</div>
     </div>
   `;
 }
@@ -1480,15 +1507,25 @@ window.handleAiKeydown = function (e) {
   }
 };
 
-function buildSmartArchiveContextForAi(userQuery = '', maxEntries = 40) {
+function buildSmartArchiveContextForAi(userQuery = '', maxEntries = 85) {
+  const qLower = (userQuery || '').toLowerCase();
   const stats = computeMediaStats('all');
-  const queryTokens = (userQuery || '')
-    .toLowerCase()
+
+  const needsFullArchive = /(archive|list|data|entry|entries|stats|statistik|rating|skor|score|streak|top|rekomendasi|recommend|mirip|set|ubah|update|hapus|delete|reset|tambah|add|buat|note|catatan|completed|ongoing|planned|watch|nonton|baca)/i.test(qLower)
+    || items.some(it => it.title && qLower.includes(it.title.toLowerCase().slice(0, 6)));
+
+  const topCats = stats.categoriesSorted.slice(0, 5).map(c => `${c.label}:${c.titleCount}`).join(', ');
+  const summaryHeader = `ADMIN:${isAdmin} | TOTAL:${stats.totalTitles} | DONE:${stats.statusCounts.completed} | IN_PROGRESS:${stats.statusCounts.ongoing} | PLANNED:${stats.statusCounts.planned} | AVG:${stats.avgRating.toFixed(2)} | HOURS:${Math.round(stats.totalMinutesSpent / 60)}h | STREAK_9+:${stats.maxStreak9} | FORMATS:[${topCats}]`;
+
+  if (!needsFullArchive) {
+    return `${summaryHeader}\n(User is chatting casually. Do NOT force mention their archive entries unless they ask.)`;
+  }
+
+  const queryTokens = qLower
     .replace(/[^a-z0-9\s]/g, ' ')
     .split(/\s+/)
     .filter(w => w.length >= 2);
 
-  // Score each entry by keyword match so mentioned titles are ALWAYS included first
   const scoredItems = items.map(it => {
     const titleLower = (it.title || '').toLowerCase();
     const subLower = getSubtype(it).toLowerCase();
@@ -1497,12 +1534,12 @@ function buildSmartArchiveContextForAi(userQuery = '', maxEntries = 40) {
 
     let score = 0;
     for (const tok of queryTokens) {
-      if (titleLower.includes(tok)) score += 10;
+      if (titleLower.includes(tok)) score += 12;
       if (subLower.includes(tok)) score += 4;
       if (st.includes(tok)) score += 3;
     }
     if (st === 'ongoing') score += 2;
-    if (st === 'planned') score += 1;
+    if (Number(it.rating) >= 9) score += 1;
 
     return { item: it, tracks, status: st, score };
   });
@@ -1511,37 +1548,23 @@ function buildSmartArchiveContextForAi(userQuery = '', maxEntries = 40) {
 
   const selectedMedia = scoredItems.slice(0, maxEntries).map(({ item, tracks, status }) => {
     const groups = getRatingGroups(item);
-    const prog = `${tracks[0]?.progress || 0}/${tracks[0]?.total_units || 0}`;
-    const r = item.rating ? Number(item.rating).toFixed(1) : '-';
+    const prog = getCombinedCompactUnits(tracks);
+    const r = (item.rating !== null && item.rating !== '') ? formatRatingDisplay(item.rating) : '-';
     const rw = getRewatchCount(item);
-    const gStr = groups.length ? `G:${groups.length}` : 'G:0';
-    return `${item.id}|${item.title}|${getSubtype(item)}|${status}|${prog}|R:${r}|RW:${rw}|${gStr}`;
+    return `${item.id}|${item.title}|${getSubtype(item)}|${status}|${prog}|R:${r}|RW:${rw}|G:${groups.length}`;
   });
 
-  const scoredNotes = notes.map(n => {
-    const cLower = (n.content || '').toLowerCase();
-    let score = 0;
-    for (const tok of queryTokens) {
-      if (cLower.includes(tok)) score += 5;
-    }
-    return { note: n, score };
+  const selectedNotes = notes.slice(0, 8).map(note => {
+    const plain = stripHtmlTags(note.content || '').replace(/\s+/g, ' ').slice(0, 100);
+    return `${note.id}|${plain}`;
   });
-  scoredNotes.sort((a, b) => b.score - a.score);
-
-  const selectedNotes = scoredNotes.slice(0, 8).map(({ note }) => {
-    const shortText = (note.content || '').replace(/\s+/g, ' ').slice(0, 140);
-    return `${note.id}|${shortText}`;
-  });
-
-  const topCats = stats.categoriesSorted.slice(0, 6).map(c => `${c.label}:${c.titleCount}`).join(', ');
 
   return [
-    `ADMIN:${isAdmin}`,
-    `SUMMARY: Total=${stats.totalTitles}, Completed=${stats.statusCounts.completed}, InProgress=${stats.statusCounts.ongoing}, Planned=${stats.statusCounts.planned}, OnHold=${stats.statusCounts.on_hold}, Dropped=${stats.statusCounts.dropped}, AvgScore=${stats.avgRating.toFixed(2)}, Hours=${Math.round(stats.totalMinutesSpent / 60)}h, Formats=[${topCats}]`,
-    `MEDIA (${selectedMedia.length}/${items.length}, format: id|title|type|status|prog|rating|rewatch|graph):`,
-    selectedMedia.length ? selectedMedia.join('\n') : '(none)',
-    `NOTES (${selectedNotes.length}/${notes.length}, format: id|snippet):`,
-    selectedNotes.length ? selectedNotes.join('\n') : '(none)'
+    summaryHeader,
+    `ALL_ENTRIES (${selectedMedia.length}/${items.length}):`,
+    selectedMedia.length ? selectedMedia.join('\n') : '(empty)',
+    `NOTES (${selectedNotes.length}/${notes.length}):`,
+    selectedNotes.length ? selectedNotes.join('\n') : '(empty)'
   ].join('\n');
 }
 
@@ -1577,7 +1600,7 @@ function appendAiMessageBubble(role, text, actionBundle = null, usedModel = '') 
         <div class="ai-action-list">${listItems}</div>
         <div class="ai-action-footer" id="footer-${bundleId}">
           <button type="button" class="btn btn-ghost btn-xs" onclick="cancelAiAction('${bundleId}')">Cancel</button>
-          <button type="button" class="btn btn-primary btn-xs" onclick="confirmAndRunAiAction('${bundleId}')">Confirm &amp; Execute</button>
+          <button type="button" class="btn btn-primary btn-xs" onclick="confirmAndRunAiAction('${bundleId}')">Confirm</button>
         </div>
       </div>
     `;
@@ -1600,20 +1623,17 @@ window.cancelAiAction = function (bundleId) {
   if (statusEl) statusEl.textContent = 'Cancelled';
   if (footerEl) footerEl.style.display = 'none';
   delete aiPendingActions[bundleId];
-  showToast('AI action cancelled', 'x');
 };
 
 window.confirmAndRunAiAction = async function (bundleId) {
-  if (!isAdmin) return showToast('Sign in as Admin in Settings to execute actions', 'lock');
+  if (!isAdmin) return showToast('Sign in as Admin first', 'lock');
   const bundle = aiPendingActions[bundleId];
   if (!bundle || !Array.isArray(bundle.actions)) return;
 
   const statusEl = document.getElementById(`status-${bundleId}`);
   const footerEl = document.getElementById(`footer-${bundleId}`);
-  if (statusEl) statusEl.textContent = 'Executing...';
-  if (footerEl) {
-    footerEl.querySelectorAll('button').forEach(b => b.disabled = true);
-  }
+  if (statusEl) statusEl.textContent = 'Running...';
+  if (footerEl) footerEl.querySelectorAll('button').forEach(b => b.disabled = true);
 
   try {
     let mediaChanged = false;
@@ -1739,7 +1759,7 @@ window.confirmAndRunAiAction = async function (bundleId) {
       } else if (act.type === 'create_note') {
         if (!act.content) continue;
         const { error } = await db.from('notes').insert([{
-          content: String(act.content).trim(),
+          content: esc(String(act.content).trim()),
           created_at: now,
           updated_at: now
         }]);
@@ -1750,7 +1770,7 @@ window.confirmAndRunAiAction = async function (bundleId) {
         const targetNote = notes.find(n => String(n.id) === String(act.id));
         if (!targetNote || !act.content) continue;
         const { error } = await db.from('notes').update({
-          content: String(act.content).trim(),
+          content: esc(String(act.content).trim()),
           updated_at: now
         }).eq('id', targetNote.id);
         if (error) throw error;
@@ -1768,10 +1788,10 @@ window.confirmAndRunAiAction = async function (bundleId) {
     if (mediaChanged) await loadItems(true);
     if (notesChanged) await loadNotes(true);
 
-    if (statusEl) statusEl.textContent = 'Completed';
+    if (statusEl) statusEl.textContent = 'Done';
     if (footerEl) footerEl.style.display = 'none';
     delete aiPendingActions[bundleId];
-    showToast('AI action executed', 'check');
+    showToast('Action applied', 'check');
   } catch (err) {
     if (statusEl) statusEl.textContent = 'Failed';
     if (footerEl) footerEl.querySelectorAll('button').forEach(b => b.disabled = false);
@@ -1796,16 +1816,13 @@ function parseAiResponseText(rawContent) {
   return { cleanText, actionBundle };
 }
 
-function buildCompactSystemPrompt(userQuery, maxEntries = 40) {
-  return `You are an AI assistant for the personal media archive web app "MediaList".
-Always reply in concise, natural English.
-
-ARCHIVE DATA:
-${buildSmartArchiveContextForAi(userQuery, maxEntries)}
-
-RULES:
-1. For questions, recommendations, or stats analysis, answer directly in plain text without JSON.
-2. When asked to MODIFY, CREATE, RESET, or DELETE entries or notes, briefly explain the planned changes and append this exact JSON block at the end:
+function buildCompactSystemPrompt(userQuery, maxEntries = 85) {
+  return `You are an AI assistant inside the personal media archive app "MediaList".
+LANGUAGE: Always reply in natural, casual Indonesian mixed with common English terms (e.g., "lu", "gw", "rating", "completed", "season", "episode").
+BEHAVIOR:
+- Answer directly, concisely, and naturally without robotic filler.
+- Do NOT obsessively list or bring up the user's archive entries if the user is just chatting casually or asking general questions. Only reference their archive data when relevant to their question or request.
+- When the user asks to MODIFY, CREATE, RESET, or DELETE entries or notes, briefly explain the plan and append this exact JSON block at the end:
 \`\`\`action_json
 {"actions":[{"type":"update_media","id":"ID","title":"Title","label":"Short title","detail":"What changes","status":"completed","rating":9.5,"progress":12,"total_units":12,"rewatch":0,"graph_action":"keep"}]}
 \`\`\`
@@ -1813,7 +1830,10 @@ Supported types:
 - "update_media": id, title, new_title, status ("ongoing"|"completed"|"planned"|"on_hold"|"dropped"), rating (number|null), progress, total_units, rewatch, graph_action ("keep"|"clear_scores"|"reset_all"|"add_group"), group ({label,unit_type,total,scores}).
 - "create_media": title, subtype ("anime"|"manga"|"manhwa"|"movie"|"tv"|"drama"|"novel"|"light_novel"|"book"|"game"|"vn"), status, progress, total_units, rating, label, detail.
 - "delete_media": id, title, label, detail.
-- "create_note" | "update_note" | "delete_note": id, content, label, detail.`;
+- "create_note" | "update_note" | "delete_note": id, content, label, detail.
+
+CONTEXT:
+${buildSmartArchiveContextForAi(userQuery, maxEntries)}`;
 }
 
 async function callGroqSmartRouter(apiKey, selectedModel, userQuery, historyMessages) {
@@ -1824,16 +1844,14 @@ async function callGroqSmartRouter(apiKey, selectedModel, userQuery, historyMess
   let lastError = null;
 
   for (const modelId of candidates) {
-    const limitCfg = GROQ_MODEL_LIMITS[modelId] || { safeInputTokens: 4500 };
-
-    // Dynamically adjust context size (40 -> 18 -> 8 items) to stay safely under model TPM limit
-    let entryBudget = modelId === 'allam-2-7b' ? 20 : 40;
+    const limitCfg = GROQ_MODEL_LIMITS[modelId] || { safeInputTokens: 4800 };
+    let entryBudget = modelId === 'allam-2-7b' ? 35 : 85;
     let sysPrompt = buildCompactSystemPrompt(userQuery, entryBudget);
     let trimmedHistory = historyMessages.slice(-4);
 
     while (
       estimateTokens(sysPrompt + trimmedHistory.map(m => m.content).join('')) > limitCfg.safeInputTokens &&
-      entryBudget > 8
+      entryBudget > 10
     ) {
       entryBudget = Math.floor(entryBudget / 2);
       sysPrompt = buildCompactSystemPrompt(userQuery, entryBudget);
@@ -1849,7 +1867,7 @@ async function callGroqSmartRouter(apiKey, selectedModel, userQuery, historyMess
         },
         body: JSON.stringify({
           model: modelId,
-          temperature: 0.3,
+          temperature: 0.4,
           max_tokens: 900,
           messages: [{ role: 'system', content: sysPrompt }, ...trimmedHistory]
         })
@@ -1859,8 +1877,6 @@ async function callGroqSmartRouter(apiKey, selectedModel, userQuery, historyMess
       if (!res.ok) {
         const errMsg = data?.error?.message || `Groq API Error (${res.status})`;
         lastError = new Error(errMsg);
-
-        // If TPM/Payload too large or rate limited (413 / 429), automatically try next model with ultra-compact context
         if (res.status === 413 || res.status === 429 || /too large|tokens per minute|rate limit/i.test(errMsg)) {
           continue;
         }
@@ -1870,7 +1886,7 @@ async function callGroqSmartRouter(apiKey, selectedModel, userQuery, historyMess
 
       const content = data.choices?.[0]?.message?.content;
       if (!content) {
-        lastError = new Error('Empty response from model');
+        lastError = new Error('Empty response');
         continue;
       }
 
@@ -1883,7 +1899,7 @@ async function callGroqSmartRouter(apiKey, selectedModel, userQuery, historyMess
     }
   }
 
-  throw lastError || new Error('All Groq models reached their token limit. Please wait a few seconds and try again.');
+  throw lastError || new Error('Rate limit reached. Coba lagi beberapa detik.');
 }
 
 window.handleAiSubmit = async function (e) {
@@ -1895,7 +1911,7 @@ window.handleAiSubmit = async function (e) {
 
   const cfg = getGroqConfig();
   if (!cfg.apiKey) {
-    showToast('Set your Groq API Key in Settings -> Account first', 'key');
+    showToast('Set Groq API Key in Settings first', 'key');
     switchPage('settings');
     switchSettingsTab('account');
     return;
@@ -1928,7 +1944,7 @@ window.handleAiSubmit = async function (e) {
     aiChatHistory.push({ role: 'assistant', content: replyRaw });
 
     const { cleanText, actionBundle } = parseAiResponseText(replyRaw);
-    appendAiMessageBubble('assistant', cleanText || 'Please review and confirm the planned action below:', actionBundle, usedModel);
+    appendAiMessageBubble('assistant', cleanText || 'Cek rencana update di bawah ini ya:', actionBundle, usedModel);
   } catch (err) {
     document.getElementById('ai-typing-indicator')?.remove();
     appendAiMessageBubble('assistant', `Error: ${err.message}`);
@@ -1937,9 +1953,8 @@ window.handleAiSubmit = async function (e) {
   }
 };
 
-
 // ==============================================================================
-// 11. SETTINGS TABS, PROFILE & PREFERENCES
+// 10. SETTINGS TABS, PROFILE & PREFERENCES
 // ==============================================================================
 window.switchSettingsTab = function (tab) {
   document.querySelectorAll('.settings-tab-btn').forEach(btn => {
@@ -2057,11 +2072,11 @@ function renderPreferencesEditor() {
       <div class="color-tier-row">
         <span class="color-tier-label">${esc(tier.label)}</span>
         <div class="color-pickers-pair">
-          <label class="color-picker-wrap" title="Background">
+          <label class="color-picker-wrap">
             <span>BG</span>
             <input type="color" data-tier-idx="${idx}" data-prop="bg" value="${esc(tier.bg)}">
           </label>
-          <label class="color-picker-wrap" title="Text">
+          <label class="color-picker-wrap">
             <span>Txt</span>
             <input type="color" data-tier-idx="${idx}" data-prop="fg" value="${esc(tier.fg)}">
           </label>
@@ -2077,7 +2092,7 @@ function renderPreferencesEditor() {
       return `
         <div class="duration-item-box">
           <span title="${esc(label)}">${esc(label)}</span>
-          <input type="number" step="0.5" min="0" class="input dur-format-input" data-sub="${esc(subKey)}" value="${val}" title="Minutes per unit">
+          <input type="number" step="0.5" min="0" class="input dur-format-input" data-sub="${esc(subKey)}" value="${val}">
         </div>
       `;
     }).join('');
@@ -2095,7 +2110,7 @@ window.resetFormatDurations = function () {
   if (!isAdmin) return;
   userPrefs.formatDurations = { ...DEFAULT_FORMAT_DURATIONS };
   renderPreferencesEditor();
-  showToast('Durations reset', 'rotate-ccw');
+  showToast('Reset', 'rotate-ccw');
 };
 
 window.savePreferences = async function (e) {
@@ -2134,7 +2149,7 @@ window.savePreferences = async function (e) {
   if (error) return showToast(error.message, 'alert-circle');
   renderHome();
   renderStats();
-  showToast('Preferences saved');
+  showToast('Saved');
 };
 
 window.addSocialRow = function (s = { label: '', url: '' }) {
@@ -2144,7 +2159,7 @@ window.addSocialRow = function (s = { label: '', url: '' }) {
   row.innerHTML = `
     <input type="text" class="input s-label" placeholder="Label" value="${esc(s.label)}">
     <input type="url" class="input s-url" placeholder="https://..." value="${esc(s.url)}">
-    <button type="button" class="btn-del-track" onclick="this.parentElement.remove()" title="Remove">
+    <button type="button" class="btn-del-track" onclick="this.parentElement.remove()">
       <i data-lucide="x"></i>
     </button>
   `;
@@ -2204,7 +2219,7 @@ window.saveProfile = async function (e) {
 };
 
 // ==============================================================================
-// 12. NAVIGATION & WRAPPED ANALYTICS ENGINE
+// 11. NAVIGATION & DEEP ANALYTICS ENGINE
 // ==============================================================================
 window.switchPage = function (page) {
   closeAllNonModals();
@@ -2284,6 +2299,7 @@ function computeMediaStats(period = 'all') {
   const unitTotals = {};
   const ratingBuckets = { 10: 0, 9: 0, 8: 0, 7: 0, 6: 0, 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
   const ratedGraphUnits = [];
+  const topSeasons = [];
   const allMainRatings = [];
 
   let totalTitles = 0;
@@ -2294,6 +2310,15 @@ function computeMediaStats(period = 'all') {
   let ratingSum = 0;
   let ratedCount = 0;
   const topCandidates = [];
+
+  let maxStreak9 = 0;
+  let maxStreak9Title = '';
+  let maxStreak95 = 0;
+  let maxStreak95Title = '';
+  let most97Title = '';
+  let most97Count = 0;
+  let total9PlusUnits = 0;
+  let total97PlusUnits = 0;
 
   items.forEach(item => {
     const tracks = getTracks(item);
@@ -2320,7 +2345,27 @@ function computeMediaStats(period = 'all') {
     }
 
     const groups = getRatingGroups(item);
+    let itemCur9 = 0;
+    let itemMax9 = 0;
+    let itemCur95 = 0;
+    let itemMax95 = 0;
+    let item97Count = 0;
+
     groups.forEach(g => {
+      const validScores = g.scores.filter(s => s !== null && !isNaN(s));
+      // Must have EVERY episode/unit in the season/arc rated before entering Best Seasons / Arcs
+      if (g.total > 0 && validScores.length === g.total) {
+        const sAvg = validScores.reduce((a, b) => a + b, 0) / validScores.length;
+        topSeasons.push({
+          itemId: item.id,
+          title: item.title,
+          cover_url: item.cover_url,
+          groupLabel: g.label,
+          count: validScores.length,
+          avg: sAvg
+        });
+      }
+
       g.units.forEach(u => {
         if (u.score !== null && !isNaN(u.score)) {
           ratedGraphUnits.push({
@@ -2331,12 +2376,44 @@ function computeMediaStats(period = 'all') {
             unitName: u.unit_name,
             score: u.score
           });
+
+          if (u.score >= 9.0) {
+            total9PlusUnits++;
+            itemCur9++;
+            if (itemCur9 > itemMax9) itemMax9 = itemCur9;
+          } else {
+            itemCur9 = 0;
+          }
+
+          if (u.score >= 9.5) {
+            itemCur95++;
+            if (itemCur95 > itemMax95) itemMax95 = itemCur95;
+          } else {
+            itemCur95 = 0;
+          }
+
+          if (u.score >= 9.7) {
+            total97PlusUnits++;
+            item97Count++;
+          }
         }
       });
     });
 
-    const seenSubtypesForItem = new Set();
+    if (itemMax9 > maxStreak9) {
+      maxStreak9 = itemMax9;
+      maxStreak9Title = item.title;
+    }
+    if (itemMax95 > maxStreak95) {
+      maxStreak95 = itemMax95;
+      maxStreak95Title = item.title;
+    }
+    if (item97Count > most97Count) {
+      most97Count = item97Count;
+      most97Title = item.title;
+    }
 
+    const seenSubtypesForItem = new Set();
     tracks.forEach(t => {
       if (period !== 'all' && period !== 'undated') {
         const tDates = getExplicitTrackDates([t]);
@@ -2403,66 +2480,177 @@ function computeMediaStats(period = 'all') {
     .slice(0, 5);
 
   const topGraphUnits = [...ratedGraphUnits].sort((a, b) => b.score - a.score).slice(0, 5);
+  const topSeasonsSorted = [...topSeasons].sort((a, b) => b.avg - a.avg || b.count - a.count).slice(0, 5);
 
   return {
     totalTitles, totalTracks, statusCounts, completionRate,
     avgRating, medianRating, graphAvgRating, ratedCount,
     totalUnitsDone, totalMinutesSpent, totalRewatches,
     unitTotals, ratingBuckets, categoriesSorted,
-    topRated, topGraphUnits, totalGraphRated: ratedGraphUnits.length
+    topRated, topGraphUnits, topSeasonsSorted, totalGraphRated: ratedGraphUnits.length,
+    maxStreak9, maxStreak9Title, maxStreak95, maxStreak95Title,
+    most97Title, most97Count, total9PlusUnits, total97PlusUnits
   };
 }
 
-function buildDonutChartSvg(statusCounts, totalTitles, completionRate) {
-  const segments = [
-    { key: 'completed', color: '#ffffff' },
-    { key: 'ongoing', color: '#a1a1aa' },
-    { key: 'planned', color: '#52525b' },
-    { key: 'on_hold', color: '#3f3f46' },
-    { key: 'dropped', color: '#27272a' }
-  ];
-  const r = 44;
-  const cx = 59;
-  const cy = 59;
-  const circumference = 2 * Math.PI * r;
-  let offset = 0;
+function buildScoreLineChartSvg(ratingBuckets) {
+  const scores = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+  const counts = scores.map(s => ratingBuckets[s] || 0);
+  const maxVal = Math.max(1, ...counts);
 
-  const circles = totalTitles > 0
-    ? segments.map(seg => {
-        const val = statusCounts[seg.key] || 0;
-        if (val <= 0) return '';
-        const pct = val / totalTitles;
-        const dash = pct * circumference;
-        const gap = Math.max(0, circumference - dash);
-        const el = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${seg.color}" stroke-width="12" stroke-dasharray="${dash.toFixed(2)} ${gap.toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 ${cx} ${cy})" />`;
-        offset += dash;
-        return el;
-      }).join('')
-    : `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--surface-3)" stroke-width="12" />`;
+  const width = 420;
+  const height = 140;
+  const padX = 16;
+  const padTop = 20;
+  const padBottom = 12;
+  const usableW = width - padX * 2;
+  const usableH = height - padTop - padBottom;
+
+  const pts = scores.map((s, idx) => {
+    const x = padX + (idx / (scores.length - 1)) * usableW;
+    const y = padTop + usableH - (counts[idx] / maxVal) * usableH;
+    return { x, y, score: s, count: counts[idx] };
+  });
+
+  const linePath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+  const areaPath = `${linePath} L ${pts[pts.length - 1].x.toFixed(1)} ${(padTop + usableH).toFixed(1)} L ${pts[0].x.toFixed(1)} ${(padTop + usableH).toFixed(1)} Z`;
+
+  const gridLines = [0, 0.5, 1].map(ratio => {
+    const gy = padTop + usableH * (1 - ratio);
+    return `<line x1="${padX}" y1="${gy.toFixed(1)}" x2="${width - padX}" y2="${gy.toFixed(1)}" stroke="#222227" stroke-dasharray="3 3" stroke-width="1" />`;
+  }).join('');
+
+  const dotsAndLabels = pts.map(p => `
+    <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${p.count > 0 ? 3.5 : 2}" fill="${p.count > 0 ? '#ffffff' : '#3f3f46'}" stroke="#0f0f12" stroke-width="1.5" />
+    ${p.count > 0 ? `<text x="${p.x.toFixed(1)}" y="${(p.y - 7).toFixed(1)}" text-anchor="middle" fill="#f4f4f5" font-size="10" font-weight="700">${p.count}</text>` : ''}
+  `).join('');
 
   return `
-    <div class="donut-svg-box">
-      <svg width="118" height="118" viewBox="0 0 118 118">
-        <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--surface-3)" stroke-width="12" />
-        ${circles}
+    <div class="line-chart-box">
+      <svg class="line-chart-svg" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none">
+        <defs>
+          <linearGradient id="scoreAreaGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#ffffff" stop-opacity="0.22" />
+            <stop offset="100%" stop-color="#ffffff" stop-opacity="0.0" />
+          </linearGradient>
+        </defs>
+        ${gridLines}
+        <path d="${areaPath}" fill="url(#scoreAreaGrad)" />
+        <path d="${linePath}" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+        ${dotsAndLabels}
       </svg>
-      <div class="donut-center-label">
-        <span class="donut-center-val">${completionRate}%</span>
-        <span class="donut-center-sub">Done</span>
+      <div class="line-chart-labels">
+        ${scores.map(s => `<span>${s}</span>`).join('')}
       </div>
     </div>
   `;
 }
 
 // ==============================================================================
-// 13. HOME PAGE RENDERER
+// 12. HOME PAGE RENDERER
 // ==============================================================================
 window.renderHome = function () {
-  const stats = computeMediaStats('all');
+  const container = document.getElementById('home-dashboard');
+  if (!container) return;
 
-  const statsGrid = document.getElementById('home-stats-grid');
-  if (statsGrid) {
-    statsGrid.innerHTML = `
+  const stats = computeMediaStats('all');
+  const ongoingItems = items.filter(it => syncMainStatus(getTracks(it)) === 'ongoing');
+  const plannedItems = items.filter(it => syncMainStatus(getTracks(it)) === 'planned');
+  const spotlightItem = ongoingItems[0] || plannedItems[0] || items[0] || null;
+  const queueItems = [...ongoingItems, ...plannedItems]
+    .filter(it => !spotlightItem || it.id !== spotlightItem.id)
+    .slice(0, 4);
+
+  const railItems = [...items]
+    .sort((a, b) => (Number(b.rating) || 0) - (Number(a.rating) || 0) || new Date(b.updated_at || 0) - new Date(a.updated_at || 0))
+    .slice(0, 6);
+
+  let spotlightHtml = `<div class="empty-state">No entries yet.</div>`;
+  if (spotlightItem) {
+    const tracks = getTracks(spotlightItem);
+    const mainSt = syncMainStatus(tracks);
+    const stLabel = STATUS_LABELS[mainSt] || mainSt;
+    const catsLabel = [...new Set(tracks.map(t => LABELS[t.subtype] || t.subtype))].join(' · ');
+    const cover = spotlightItem.cover_url || 'https://placehold.co/180x260/121215/52525b?text=+';
+    const progMetrics = getCombinedProgressMetrics(tracks);
+    const ratingStr = Number(spotlightItem.rating) > 0 ? ` · ★ ${formatRatingDisplay(spotlightItem.rating)}` : '';
+
+    spotlightHtml = `
+      <div class="home-spotlight-card" onclick="openDetailModal('${esc(spotlightItem.id)}')">
+        <img class="home-spotlight-cover" src="${esc(cover)}" alt="" loading="lazy">
+        <div class="home-spotlight-info">
+          <div class="home-spotlight-tag">
+            <i data-lucide="play-circle"></i>
+            <span>${esc(stLabel)}</span>
+          </div>
+          <div class="home-spotlight-title" title="${esc(spotlightItem.title)}">${esc(spotlightItem.title)}</div>
+          <div class="home-spotlight-meta">${esc(catsLabel)} · ${tracks.length} track${tracks.length > 1 ? 's' : ''}${ratingStr}</div>
+          <div class="home-spotlight-prog-row">
+            <span>Progress (${progMetrics.compact})</span>
+            <span>${progMetrics.isUnknownTotal ? 'Ongoing' : `${progMetrics.pct}%`}</span>
+          </div>
+          <div class="progress-track-bar">
+            <div class="progress-track-fill ${progMetrics.isUnknownTotal ? 'unknown-total' : ''}" style="width:${progMetrics.pct}%"></div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  const queueHtml = queueItems.length
+    ? `<div class="home-queue-list">${queueItems.map(item => {
+        const tracks = getTracks(item);
+        const mainSt = syncMainStatus(tracks);
+        const catsLabel = [...new Set(tracks.map(t => LABELS[t.subtype] || t.subtype))].join(' · ');
+        const cover = item.cover_url || 'https://placehold.co/90x130/121215/52525b?text=+';
+        const progMetrics = getCombinedProgressMetrics(tracks);
+
+        return `
+          <div class="home-media-card" onclick="openDetailModal('${esc(item.id)}')">
+            <img class="home-media-thumb" src="${esc(cover)}" alt="" loading="lazy">
+            <div class="home-media-info">
+              <div class="home-media-top">
+                <div class="home-media-title" title="${esc(item.title)}">${esc(item.title)}</div>
+                <span class="unit-pill">${esc(progMetrics.compact)}</span>
+              </div>
+              <div class="home-media-sub">${esc(catsLabel)} · ${esc(STATUS_LABELS[mainSt] || mainSt)}</div>
+              <div class="progress-track-bar">
+                <div class="progress-track-fill ${progMetrics.isUnknownTotal ? 'unknown-total' : ''}" style="width:${progMetrics.pct}%"></div>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('')}</div>`
+    : `<div class="empty-state">Queue empty.</div>`;
+
+  const railHtml = railItems.length
+    ? `<div class="home-poster-rail">${railItems.map(item => {
+        const cover = item.cover_url || 'https://placehold.co/180x270/121215/52525b?text=+';
+        const hasR = Number(item.rating) > 0;
+        return `
+          <div class="home-rail-card" onclick="openDetailModal('${esc(item.id)}')">
+            <div class="home-rail-cover">
+              <img src="${esc(cover)}" alt="" loading="lazy">
+              ${hasR ? `<span class="grid-rating-tag">${formatRatingDisplay(item.rating)}</span>` : ''}
+            </div>
+            <div class="home-rail-title" title="${esc(item.title)}">${esc(item.title)}</div>
+          </div>
+        `;
+      }).join('')}</div>`
+    : `<div class="empty-state">No entries.</div>`;
+
+  const recentNotes = notes.slice(0, 2);
+  const notesHtml = recentNotes.length
+    ? `<div class="home-notes-grid">${recentNotes.map(n => `
+        <div class="home-note-card" onclick="switchPage('notes')">
+          <div class="home-note-date">${esc(formatPostDate(n.created_at || n.updated_at))}</div>
+          <div class="home-note-text">${esc(stripHtmlTags(n.content))}</div>
+        </div>
+      `).join('')}</div>`
+    : `<div class="empty-state">No notes yet.</div>`;
+
+  container.innerHTML = `
+    <div class="home-kpi-strip">
       <div class="stat-mini-card">
         <span class="stat-mini-val">${stats.totalTitles}</span>
         <span class="stat-mini-label">Entries</span>
@@ -2472,80 +2660,56 @@ window.renderHome = function () {
         <span class="stat-mini-label">Completed (${stats.completionRate}%)</span>
       </div>
       <div class="stat-mini-card">
-        <span class="stat-mini-val">${stats.avgRating > 0 ? stats.avgRating.toFixed(1) : '—'}</span>
+        <span class="stat-mini-val">${stats.avgRating > 0 ? formatRatingDisplay(stats.avgRating) : '—'}</span>
         <span class="stat-mini-label">Mean Score</span>
       </div>
       <div class="stat-mini-card">
         <span class="stat-mini-val">${formatDurationMinutes(stats.totalMinutesSpent)}</span>
         <span class="stat-mini-label">Time Spent</span>
       </div>
-    `;
-  }
+    </div>
 
-  const mediaBox = document.getElementById('home-media-list');
-  if (mediaBox) {
-    const ongoingItems = items.filter(it => syncMainStatus(getTracks(it)) === 'ongoing');
-    const plannedItems = items.filter(it => syncMainStatus(getTracks(it)) === 'planned');
-    const activeQueue = [...ongoingItems, ...plannedItems].slice(0, 6);
+    <div class="home-block">
+      <div class="section-header-row">
+        <h2 class="section-title">Active Rotation</h2>
+        <button type="button" class="link-action-btn" onclick="switchPage('list')">
+          <span>All List</span>
+          <i data-lucide="arrow-right"></i>
+        </button>
+      </div>
+      <div class="home-bento-grid">
+        ${spotlightHtml}
+        ${queueHtml}
+      </div>
+    </div>
 
-    if (!activeQueue.length) {
-      mediaBox.className = '';
-      mediaBox.innerHTML = `<div class="empty-state">No active entries.</div>`;
-    } else {
-      mediaBox.className = 'home-media-grid';
-      mediaBox.innerHTML = activeQueue.map(item => {
-        const tracks = getTracks(item);
-        const primary = tracks[0];
-        const mainSt = syncMainStatus(tracks);
-        const stLabel = STATUS_LABELS[mainSt] || mainSt;
-        const catsLabel = [...new Set(tracks.map(t => LABELS[t.subtype] || t.subtype))].join(' · ');
-        const cover = item.cover_url || 'https://placehold.co/120x170/121215/52525b?text=+';
-        const unitCompact = getCombinedCompactUnits(tracks);
-        const isUnknownTotal = primary.total_units <= 0 && primary.unit_label !== 'Percent';
+    <div class="home-block">
+      <div class="section-header-row">
+        <h2 class="section-title">Top Rated</h2>
+        <button type="button" class="link-action-btn" onclick="switchPage('stats')">
+          <span>Stats</span>
+          <i data-lucide="arrow-right"></i>
+        </button>
+      </div>
+      ${railHtml}
+    </div>
 
-        const pct = primary.unit_label === 'Percent'
-          ? Math.min(100, Math.max(0, primary.progress))
-          : (primary.total_units > 0
-            ? Math.min(100, Math.max(0, Math.round((primary.progress / primary.total_units) * 100)))
-            : (primary.progress > 0 ? 55 : 0));
-
-        return `
-          <div class="home-media-card" onclick="openDetailModal('${esc(item.id)}')">
-            <img class="home-media-thumb" src="${esc(cover)}" alt="" loading="lazy" decoding="async">
-            <div class="home-media-info">
-              <div class="home-media-top">
-                <div class="home-media-title">${esc(item.title)}</div>
-                <span class="unit-pill">${esc(unitCompact)}</span>
-              </div>
-              <div class="home-media-sub">${esc(catsLabel)} · ${esc(stLabel)}</div>
-              <div class="progress-track-bar">
-                <div class="progress-track-fill ${isUnknownTotal ? 'unknown-total' : ''}" style="width:${pct}%"></div>
-              </div>
-            </div>
-          </div>
-        `;
-      }).join('');
-    }
-  }
-
-  const notesBox = document.getElementById('home-notes-list');
-  if (notesBox) {
-    const recentNotes = notes.slice(0, 3);
-    if (!recentNotes.length) {
-      notesBox.innerHTML = `<div class="empty-state">No notes yet.</div>`;
-    } else {
-      notesBox.innerHTML = recentNotes.map(n => `
-        <div class="home-note-card">
-          <div class="home-note-date">${esc(formatPostDate(n.created_at || n.updated_at))}</div>
-          <div class="home-note-text">${esc(n.content)}</div>
-        </div>
-      `).join('');
-    }
-  }
+    <div class="home-block">
+      <div class="section-header-row">
+        <h2 class="section-title">Recent Notes</h2>
+        <button type="button" class="link-action-btn" onclick="switchPage('notes')">
+          <span>Notes</span>
+          <i data-lucide="arrow-right"></i>
+        </button>
+      </div>
+      ${notesHtml}
+    </div>
+  `;
+  refreshIcons();
 };
 
 // ==============================================================================
-// 14. CASCADING WRAPPED SELECTOR & CLEAN STATS PAGE
+// 13. CASCADING WRAPPED SELECTOR & FULL-WIDTH RICH STATS PAGE
 // ==============================================================================
 window.toggleWrappedPopover = function (e) {
   if (e) e.stopPropagation();
@@ -2596,7 +2760,7 @@ function renderWrappedPopover() {
 
   const l1Options = [
     { key: 'all', label: 'All Time', hasArrow: false, active: wrappedFilter === 'all', focused: false, tag: '' },
-    ...(hasUndated ? [{ key: 'undated', label: 'Undated Archive', hasArrow: false, active: wrappedFilter === 'undated', focused: false, tag: '' }] : []),
+    ...(hasUndated ? [{ key: 'undated', label: 'Undated', hasArrow: false, active: wrappedFilter === 'undated', focused: false, tag: '' }] : []),
     ...(sortedYears.length ? [{ key: 'year', label: 'By Year', hasArrow: true, active: false, focused: wrappedActiveL1 === 'year', tag: isYearSelected ? wrappedFilter : '' }] : []),
     ...(sortedMonths.length ? [{ key: 'month', label: 'By Month', hasArrow: true, active: false, focused: wrappedActiveL1 === 'month', tag: isMonthSelected ? formatWrappedShortTag(wrappedFilter) : '' }] : [])
   ];
@@ -2618,7 +2782,7 @@ function renderWrappedPopover() {
 
   l2Panel.style.display = 'flex';
   if (wrappedActiveL1 === 'year') {
-    l2Title.textContent = 'Select Year';
+    l2Title.textContent = 'Year';
     l2Body.innerHTML = sortedYears.map(y => {
       const isAct = wrappedFilter === y;
       return `
@@ -2629,7 +2793,7 @@ function renderWrappedPopover() {
       `;
     }).join('');
   } else {
-    l2Title.textContent = 'Select Month';
+    l2Title.textContent = 'Month';
     l2Body.innerHTML = sortedMonths.map(ym => {
       const [y, m] = ym.split('-');
       const mName = new Date(Number(y), Number(m) - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
@@ -2651,8 +2815,8 @@ function formatWrappedShortTag(ym) {
 
 function getWrappedDisplayTitle(val) {
   if (val === 'all') return 'All Time';
-  if (val === 'undated') return 'Undated Archive';
-  if (/^\d{4}$/.test(val)) return `Year ${val}`;
+  if (val === 'undated') return 'Undated';
+  if (/^\d{4}$/.test(val)) return val;
   if (/^\d{4}-\d{2}$/.test(val)) {
     const [y, m] = val.split('-');
     return new Date(Number(y), Number(m) - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
@@ -2670,16 +2834,39 @@ window.renderStats = function () {
 
   const stats = computeMediaStats(wrappedFilter);
   const periodLabel = getWrappedDisplayTitle(wrappedFilter);
-  const maxBucket = Math.max(1, ...Object.values(stats.ratingBuckets));
   const maxCatMinutes = Math.max(1, ...stats.categoriesSorted.map(c => c.minutesSpent), 1);
+
+  const highScoreRatio = stats.totalGraphRated > 0
+    ? Math.min(100, Math.round((stats.total9PlusUnits / stats.totalGraphRated) * 100))
+    : 0;
+
+  // Radial Ring SVG math
+  const ringRadius = 33;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringOffset = ringCircumference - (highScoreRatio / 100) * ringCircumference;
+
+  // Peak Bar scaling
+  const peakMax = Math.max(1, stats.maxStreak9, stats.maxStreak95, stats.most97Count);
+  const pct9 = stats.maxStreak9 > 0 ? Math.max(8, Math.round((stats.maxStreak9 / peakMax) * 100)) : 0;
+  const pct95 = stats.maxStreak95 > 0 ? Math.max(8, Math.round((stats.maxStreak95 / peakMax) * 100)) : 0;
+  const pct97 = stats.most97Count > 0 ? Math.max(8, Math.round((stats.most97Count / peakMax) * 100)) : 0;
 
   const statusOrder = [
     { key: 'completed', swatch: '#ffffff' },
     { key: 'ongoing', swatch: '#a1a1aa' },
-    { key: 'planned', swatch: '#52525b' },
+    { key: 'planned', swatch: '#63636e' },
     { key: 'on_hold', swatch: '#3f3f46' },
     { key: 'dropped', swatch: '#27272a' }
   ];
+
+  const segBarHtml = stats.totalTitles > 0
+    ? statusOrder.map(({ key, swatch }) => {
+        const count = stats.statusCounts[key] || 0;
+        if (count <= 0) return '';
+        const pct = (count / stats.totalTitles) * 100;
+        return `<div class="segmented-piece" style="width:${pct.toFixed(2)}%; background:${swatch};" title="${esc(STATUS_LABELS[key])}: ${count}"></div>`;
+      }).join('')
+    : '';
 
   const statusRowsHtml = statusOrder.map(({ key, swatch }) => {
     const count = stats.statusCounts[key] || 0;
@@ -2695,47 +2882,42 @@ window.renderStats = function () {
     `;
   }).join('');
 
-  const scoreColumnsHtml = [10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map(score => {
-    const cnt = stats.ratingBuckets[score] || 0;
-    const hPct = cnt > 0 ? Math.max(8, Math.round((cnt / maxBucket) * 100)) : 0;
-    return `
-      <div class="v-col">
-        <span class="v-col-count">${cnt > 0 ? cnt : ''}</span>
-        <div class="v-col-track">
-          <div class="v-col-bar" style="height:${hPct}%"></div>
-        </div>
-        <span class="v-col-label">${score}</span>
-      </div>
-    `;
-  }).join('');
-
   const unitEntries = Object.entries(stats.unitTotals).sort((a, b) => b[1] - a[1]);
-  const unitGridHtml = unitEntries.length
-    ? `<div class="unit-totals-grid">${unitEntries.map(([unit, total]) => `
-        <div class="unit-stat-box">
-          <div class="unit-stat-num">${total.toLocaleString()}</div>
-          <div class="unit-stat-lbl">${esc(unit)}${total === 1 ? '' : 's'}</div>
-        </div>
-      `).join('')}</div>`
-    : `<div class="stats-empty-box">No units recorded in this period.</div>`;
-
-  const catBreakdownHtml = stats.categoriesSorted.length
-    ? `<div class="cat-table-list">${stats.categoriesSorted.map(c => {
-        const wPct = c.minutesSpent > 0 ? Math.max(4, Math.round((c.minutesSpent / maxCatMinutes) * 100)) : 0;
-        const avgStr = c.ratedCount > 0 ? ` · Avg ${(c.ratingSum / c.ratedCount).toFixed(1)}` : '';
+  const maxUnitVal = Math.max(1, ...unitEntries.map(u => u[1]));
+  const unitBarChartHtml = unitEntries.length
+    ? `<div class="hbar-list">${unitEntries.map(([unit, total]) => {
+        const wPct = Math.max(4, Math.round((total / maxUnitVal) * 100));
         return `
-          <div class="cat-stat-row">
-            <div class="cat-stat-top">
-              <span class="cat-stat-name">${esc(c.label)}</span>
-              <span class="cat-stat-meta">${c.titleCount} titles · ${c.unitsDone.toLocaleString()} units · ${formatDurationMinutes(c.minutesSpent)}${avgStr}</span>
+          <div class="hbar-row">
+            <div class="hbar-top">
+              <span class="hbar-name">${esc(unit)}${total === 1 ? '' : 's'}</span>
+              <span class="hbar-val">${total.toLocaleString()}</span>
             </div>
-            <div class="cat-mini-bar">
-              <div class="cat-mini-fill" style="width:${wPct}%"></div>
+            <div class="hbar-track">
+              <div class="hbar-fill" style="width:${wPct}%"></div>
             </div>
           </div>
         `;
       }).join('')}</div>`
-    : `<div class="stats-empty-box">No format data in this period.</div>`;
+    : `<div class="stats-empty-box">No units recorded.</div>`;
+
+  const catBreakdownHtml = stats.categoriesSorted.length
+    ? `<div class="hbar-list">${stats.categoriesSorted.map(c => {
+        const wPct = c.minutesSpent > 0 ? Math.max(4, Math.round((c.minutesSpent / maxCatMinutes) * 100)) : 0;
+        const avgStr = c.ratedCount > 0 ? ` · ★ ${formatRatingDisplay(c.ratingSum / c.ratedCount)}` : '';
+        return `
+          <div class="hbar-row">
+            <div class="hbar-top">
+              <span class="hbar-name">${esc(c.label)}</span>
+              <span class="hbar-val">${c.titleCount} titles · ${formatDurationMinutes(c.minutesSpent)}${avgStr}</span>
+            </div>
+            <div class="hbar-track">
+              <div class="hbar-fill" style="width:${wPct}%"></div>
+            </div>
+          </div>
+        `;
+      }).join('')}</div>`
+    : `<div class="stats-empty-box">No format data.</div>`;
 
   const topRatedHtml = stats.topRated.length
     ? `<div class="top-rated-list">${stats.topRated.map((item, idx) => {
@@ -2745,16 +2927,33 @@ window.renderStats = function () {
         return `
           <div class="top-rated-row" onclick="openDetailModal('${esc(item.id)}')">
             <span class="top-rank-num">#${idx + 1}</span>
-            <img class="top-rated-thumb" src="${esc(cover)}" alt="" loading="lazy" decoding="async">
+            <img class="top-rated-thumb" src="${esc(cover)}" alt="" loading="lazy">
             <div class="item-info">
               <div class="item-title">${esc(item.title)}</div>
               <div class="item-meta">${esc(cats)}</div>
             </div>
-            <span class="unit-pill">${Number(item.rating).toFixed(1)}</span>
+            <span class="unit-pill">${formatRatingDisplay(item.rating)}</span>
           </div>
         `;
       }).join('')}</div>`
-    : `<div class="stats-empty-box">No rated entries in this period.</div>`;
+    : `<div class="stats-empty-box">No rated entries.</div>`;
+
+  const topSeasonsHtml = stats.topSeasonsSorted.length
+    ? `<div class="top-rated-list">${stats.topSeasonsSorted.map((s, idx) => {
+        const cover = s.cover_url || 'https://placehold.co/80x110/121215/52525b?text=+';
+        return `
+          <div class="top-rated-row" onclick="openDetailModal('${esc(s.itemId)}')">
+            <span class="top-rank-num">#${idx + 1}</span>
+            <img class="top-rated-thumb" src="${esc(cover)}" alt="" loading="lazy">
+            <div class="item-info">
+              <div class="item-title">${esc(s.title)}</div>
+              <div class="item-meta">${esc(s.groupLabel)} · ${s.count} rated</div>
+            </div>
+            <span class="unit-pill">${s.avg.toFixed(2)}</span>
+          </div>
+        `;
+      }).join('')}</div>`
+    : `<div class="stats-empty-box">No fully rated seasons yet.</div>`;
 
   const topGraphHtml = stats.topGraphUnits.length
     ? `<div class="top-rated-list">${stats.topGraphUnits.map((u, idx) => {
@@ -2762,16 +2961,16 @@ window.renderStats = function () {
         return `
           <div class="top-rated-row" onclick="openDetailModal('${esc(u.itemId)}')">
             <span class="top-rank-num">#${idx + 1}</span>
-            <img class="top-rated-thumb" src="${esc(cover)}" alt="" loading="lazy" decoding="async">
+            <img class="top-rated-thumb" src="${esc(cover)}" alt="" loading="lazy">
             <div class="item-info">
               <div class="item-title">${esc(u.title)}</div>
               <div class="item-meta">${esc(u.groupLabel)} · ${esc(u.unitName)}</div>
             </div>
-            <span class="unit-pill">${u.score.toFixed(1)}</span>
+            <span class="unit-pill">${formatRatingDisplay(u.score)}</span>
           </div>
         `;
       }).join('')}</div>`
-    : `<div class="stats-empty-box">No episode or chapter ratings yet.</div>`;
+    : `<div class="stats-empty-box">No episode ratings yet.</div>`;
 
   container.innerHTML = `
     <div class="wrapped-header-bar">
@@ -2779,7 +2978,7 @@ window.renderStats = function () {
         <i data-lucide="calendar-range" class="icon-muted"></i>
         <div>
           <h3>Wrapped · ${esc(periodLabel)}</h3>
-          <p class="wrapped-sub-hint">Archive consumption summary</p>
+          <p class="wrapped-sub-hint">Consumption &amp; rating analytics</p>
         </div>
       </div>
 
@@ -2791,37 +2990,116 @@ window.renderStats = function () {
 
         <div id="wrapped-popover-shell" class="cascade-shell right-anchor" onclick="event.stopPropagation()">
           <div class="cascade-panel level-1">
-            <div class="cascade-head">
-              <span>Period</span>
-            </div>
+            <div class="cascade-head"><span>Period</span></div>
             <div id="wrapped-l1-list" class="cascade-list"></div>
           </div>
           <div id="wrapped-l2-panel" class="cascade-panel level-2" style="display:none;">
-            <div class="cascade-head">
-              <span id="wrapped-l2-title">Select</span>
-            </div>
+            <div class="cascade-head"><span id="wrapped-l2-title">Select</span></div>
             <div id="wrapped-l2-body" class="cascade-list scrollable"></div>
           </div>
         </div>
       </div>
     </div>
 
-    <div class="home-stats-grid">
+    <div class="home-kpi-strip">
       <div class="stat-mini-card">
         <span class="stat-mini-val">${stats.totalTitles}</span>
-        <span class="stat-mini-label">Total Entries</span>
+        <span class="stat-mini-label">Entries</span>
       </div>
       <div class="stat-mini-card">
         <span class="stat-mini-val">${stats.totalUnitsDone.toLocaleString()}</span>
-        <span class="stat-mini-label">Units Completed</span>
+        <span class="stat-mini-label">Units</span>
       </div>
       <div class="stat-mini-card">
         <span class="stat-mini-val">${formatDurationMinutes(stats.totalMinutesSpent)}</span>
-        <span class="stat-mini-label">Estimated Time</span>
+        <span class="stat-mini-label">Time Spent</span>
       </div>
       <div class="stat-mini-card">
         <span class="stat-mini-val">${stats.avgRating > 0 ? stats.avgRating.toFixed(2) : '—'}</span>
-        <span class="stat-mini-label">Mean Score (${stats.ratedCount})</span>
+        <span class="stat-mini-label">Mean (${stats.ratedCount})</span>
+      </div>
+    </div>
+
+    <div class="stats-card full-span">
+      <div class="stats-card-top">
+        <div class="stats-card-head">
+          <h3>Rating Streaks &amp; Peaks</h3>
+          <span class="muted">${stats.totalGraphRated} graph units</span>
+        </div>
+
+        <div class="streak-analytics-layout">
+          <div class="streak-bars-panel">
+            <div class="streak-bar-item">
+              <div class="streak-bar-header">
+                <div style="min-width:0;">
+                  <div class="streak-bar-label">Longest 9.0+ Streak</div>
+                  <div class="streak-bar-sub" title="${esc(stats.maxStreak9Title)}">${esc(stats.maxStreak9Title || 'No 9.0+ streak yet')}</div>
+                </div>
+                <span class="streak-bar-val">${stats.maxStreak9} ep</span>
+              </div>
+              <div class="streak-bar-track">
+                <div class="streak-bar-fill fill-tier1" style="width:${pct9}%"></div>
+              </div>
+            </div>
+
+            <div class="streak-bar-item">
+              <div class="streak-bar-header">
+                <div style="min-width:0;">
+                  <div class="streak-bar-label">Longest 9.5+ Streak</div>
+                  <div class="streak-bar-sub" title="${esc(stats.maxStreak95Title)}">${esc(stats.maxStreak95Title || 'No 9.5+ streak yet')}</div>
+                </div>
+                <span class="streak-bar-val">${stats.maxStreak95} ep</span>
+              </div>
+              <div class="streak-bar-track">
+                <div class="streak-bar-fill fill-tier2" style="width:${pct95}%"></div>
+              </div>
+            </div>
+
+            <div class="streak-bar-item">
+              <div class="streak-bar-header">
+                <div style="min-width:0;">
+                  <div class="streak-bar-label">Most 9.7+ Masterpieces</div>
+                  <div class="streak-bar-sub" title="${esc(stats.most97Title)}">${esc(stats.most97Title || 'No 9.7+ episodes yet')}</div>
+                </div>
+                <span class="streak-bar-val">${stats.most97Count} ep</span>
+              </div>
+              <div class="streak-bar-track">
+                <div class="streak-bar-fill fill-tier3" style="width:${pct97}%"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="streak-ring-panel">
+            <div class="streak-ring-box">
+              <svg class="streak-ring-svg" viewBox="0 0 82 82">
+                <circle cx="41" cy="41" r="${ringRadius}" fill="none" stroke="#1e1e23" stroke-width="7" />
+                <circle cx="41" cy="41" r="${ringRadius}" fill="none" stroke="#ffffff" stroke-width="7"
+                        stroke-dasharray="${ringCircumference.toFixed(2)}"
+                        stroke-dashoffset="${ringOffset.toFixed(2)}"
+                        stroke-linecap="round" />
+              </svg>
+              <div class="streak-ring-center">
+                <span class="streak-ring-pct">${highScoreRatio}%</span>
+                <span class="streak-ring-sub">9.0+ Rate</span>
+              </div>
+            </div>
+
+            <div class="streak-ring-meta">
+              <div class="streak-ring-stat">
+                <span>9.0+ Units</span>
+                <strong>${stats.total9PlusUnits}</strong>
+              </div>
+              <div class="streak-ring-stat">
+                <span>9.7+ Units</span>
+                <strong>${stats.total97PlusUnits}</strong>
+              </div>
+              <div class="streak-ring-stat">
+                <span>Total Rated</span>
+                <strong>${stats.totalGraphRated}</strong>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -2830,17 +3108,15 @@ window.renderStats = function () {
         <div class="stats-card-top">
           <div class="stats-card-head">
             <h3>Status Breakdown</h3>
-            <span class="muted">${stats.totalTracks} tracks</span>
+            <span class="muted">${stats.completionRate}% Done</span>
           </div>
-          <div class="donut-chart-layout">
-            ${buildDonutChartSvg(stats.statusCounts, stats.totalTitles, stats.completionRate)}
-            <div class="status-legend-list">
-              ${statusRowsHtml}
-            </div>
+          <div class="segmented-bar-wrap">
+            <div class="segmented-track">${segBarHtml}</div>
+            <div class="status-legend-list">${statusRowsHtml}</div>
           </div>
         </div>
         <div class="stats-card-foot">
-          <span>Completed: ${stats.statusCounts.completed} of ${stats.totalTitles}</span>
+          <span>Tracks: ${stats.totalTracks}</span>
           <span>Rewatches: ${stats.totalRewatches}x</span>
         </div>
       </div>
@@ -2848,15 +3124,13 @@ window.renderStats = function () {
       <div class="stats-card">
         <div class="stats-card-top">
           <div class="stats-card-head">
-            <h3>Score Distribution</h3>
-            <span class="muted">Median ${stats.medianRating > 0 ? stats.medianRating.toFixed(1) : '—'}</span>
+            <h3>Score Curve</h3>
+            <span class="muted">Median ${stats.medianRating > 0 ? formatRatingDisplay(stats.medianRating) : '—'}</span>
           </div>
-          <div class="v-chart-wrap">
-            ${scoreColumnsHtml}
-          </div>
+          ${buildScoreLineChartSvg(stats.ratingBuckets)}
         </div>
         <div class="stats-card-foot">
-          <span>Rated Entries: ${stats.ratedCount}</span>
+          <span>Rated: ${stats.ratedCount}</span>
           <span>Graph Avg: ${stats.graphAvgRating > 0 ? stats.graphAvgRating.toFixed(2) : '—'}</span>
         </div>
       </div>
@@ -2872,7 +3146,7 @@ window.renderStats = function () {
           ${catBreakdownHtml}
         </div>
         <div class="stats-card-foot">
-          <span>Total Watch &amp; Read Time</span>
+          <span>Total Duration</span>
           <span>${formatDurationMinutes(stats.totalMinutesSpent)}</span>
         </div>
       </div>
@@ -2883,10 +3157,10 @@ window.renderStats = function () {
             <h3>Units by Type</h3>
             <span class="muted">${unitEntries.length} types</span>
           </div>
-          ${unitGridHtml}
+          ${unitBarChartHtml}
         </div>
         <div class="stats-card-foot">
-          <span>Includes Rewatch Multipliers</span>
+          <span>Includes Rewatches</span>
           <span>${stats.totalUnitsDone.toLocaleString()} total</span>
         </div>
       </div>
@@ -2896,29 +3170,39 @@ window.renderStats = function () {
       <div class="stats-card">
         <div class="stats-card-top">
           <div class="stats-card-head">
-            <h3>Highest Rated Entries</h3>
+            <h3>Top Overall Entries</h3>
             <span class="muted">Top 5</span>
           </div>
           ${topRatedHtml}
         </div>
         <div class="stats-card-foot">
-          <span>Overall Entry Score</span>
-          <span>Max 10.0</span>
+          <span>Entry Score</span>
+          <span>Max 10</span>
         </div>
       </div>
 
       <div class="stats-card">
         <div class="stats-card-top">
           <div class="stats-card-head">
-            <h3>Top Rated Episodes / Chapters</h3>
-            <span class="muted">${stats.totalGraphRated} scored</span>
+            <h3>Best Seasons / Arcs</h3>
+            <span class="muted">Group Avg</span>
           </div>
-          ${topGraphHtml}
+          ${topSeasonsHtml}
         </div>
         <div class="stats-card-foot">
-          <span>From Rating Graph</span>
+          <span>Full season rated</span>
           <span>Top 5</span>
         </div>
+      </div>
+    </div>
+
+    <div class="stats-card full-span">
+      <div class="stats-card-top">
+        <div class="stats-card-head">
+          <h3>Top Rated Episodes / Chapters</h3>
+          <span class="muted">Peak Units</span>
+        </div>
+        ${topGraphHtml}
       </div>
     </div>
   `;
@@ -2926,7 +3210,7 @@ window.renderStats = function () {
 };
 
 // ==============================================================================
-// 15. MEDIA ITEMS CRUD & VIRTUALIZED RENDERING
+// 14. MEDIA ITEMS CRUD & VIRTUALIZED RENDERING
 // ==============================================================================
 async function loadItems(silent = false) {
   const container = document.getElementById('media-container');
@@ -2964,8 +3248,8 @@ function buildMediaItemCardHtml(item) {
   const catsLabel = [...new Set(tracks.map(t => LABELS[t.subtype] || t.subtype))].join(' · ');
   const cover = item.cover_url || 'https://placehold.co/300x450/121215/52525b?text=+';
   const unitCompact = getCombinedCompactUnits(tracks);
-  const hasRating = item.rating !== null && item.rating !== undefined && item.rating !== '' && Number(item.rating) > 0;
-  const ratingText = hasRating ? Number(item.rating).toFixed(1) : '';
+  const hasRating = item.rating !== null && item.rating !== undefined && item.rating !== '' && !isNaN(Number(item.rating)) && Number(item.rating) > 0;
+  const ratingText = hasRating ? formatRatingDisplay(item.rating) : '';
   const isSelected = batchMode && selectedBatchIds.has(String(item.id));
   const clickFn = batchMode ? `toggleBatchItem('${esc(item.id)}')` : `openDetailModal('${esc(item.id)}')`;
 
@@ -2975,10 +3259,10 @@ function buildMediaItemCardHtml(item) {
       ? `<span class="list-batch-check ${isSelected ? 'checked' : ''}"><i data-lucide="check"></i></span>`
       : '';
     return `
-      <div class="list-item ${isSelected ? 'batch-selected' : ''}" onclick="${clickFn}">
+      <div class="list-item ${batchMode ? 'batch-mode-row' : ''} ${isSelected ? 'batch-selected' : ''}" onclick="${clickFn}">
         <div class="item-left">
           ${checkHtml}
-          <img class="item-thumb" src="${esc(cover)}" alt="" loading="lazy" decoding="async">
+          <img class="item-thumb" src="${esc(cover)}" alt="" loading="lazy">
           <div class="item-info">
             <div class="item-title">${esc(item.title)}</div>
             <div class="item-meta">${esc(catsLabel)} · ${esc(stLabel)}</div>
@@ -2998,7 +3282,7 @@ function buildMediaItemCardHtml(item) {
   return `
     <div class="grid-card ${batchMode ? 'batch-mode-card' : ''} ${isSelected ? 'batch-selected' : ''}" onclick="${clickFn}">
       <div class="grid-cover">
-        <img src="${esc(cover)}" alt="" loading="lazy" decoding="async">
+        <img src="${esc(cover)}" alt="" loading="lazy">
         <span class="grid-badge">${esc(catsLabel)}</span>
         ${batchBadgeHtml}
         ${hasRating ? `<span class="grid-rating-tag">${ratingText}</span>` : ''}
@@ -3098,14 +3382,27 @@ window.renderList = function () {
 };
 
 // ==============================================================================
-// 16. ENTRY DETAIL MODAL (WITH SUB-TABS & GRAPH)
+// 15. ENTRY DETAIL MODAL & UNIFIED RATING GRAPH (SEASONS & WRAPPED)
 // ==============================================================================
-window.openDetailModal = function (id) {
+function getItemConsumedMinutes(item, tracks) {
+  const multiplier = 1 + getRewatchCount(item);
+  return tracks.reduce((sum, t) => {
+    if (t.unit_label === 'Percent') return sum;
+    const prog = (Number(t.progress) || 0) * multiplier;
+    const mins = Number(t.mins_per_unit) || 0;
+    return sum + (prog * mins);
+  }, 0);
+}
+
+window.openDetailModal = function (id, initialTab = 'tracks') {
   const item = items.find(x => String(x.id) === String(id));
   if (!item) return;
 
   currentDetailItemId = item.id;
-  currentDetailTab = 'tracks';
+  currentDetailTab = initialTab === 'graph' ? 'graph' : 'tracks';
+  if (currentGraphViewMode !== 'seasons' && currentGraphViewMode !== 'wrapped') {
+    currentGraphViewMode = 'seasons';
+  }
   renderDetailModalBody();
 
   document.getElementById('detail-modal').classList.add('active');
@@ -3119,6 +3416,95 @@ window.switchDetailTab = function (tab) {
   refreshIcons();
 };
 
+window.switchGraphViewMode = function (mode) {
+  currentGraphViewMode = mode === 'wrapped' ? 'wrapped' : 'seasons';
+  renderDetailModalBody();
+  refreshIcons();
+};
+
+function buildGraphColorLegendHtml() {
+  const tiers = Array.isArray(userPrefs.graphColors) && userPrefs.graphColors.length
+    ? userPrefs.graphColors
+    : GRAPH_PRESETS.mono;
+
+  const itemsHtml = tiers.map(t => `
+    <span class="sg-legend-item">
+      <span class="sg-legend-swatch" style="background:${esc(t.bg)};"></span>
+      <span>${esc(t.label)}</span>
+    </span>
+  `).join('');
+
+  return `<div class="sg-legend-bar">${itemsHtml}</div>`;
+}
+
+// Mode 1: Grouped by Season
+function buildSeriesGraphSeasonsHtml(groups) {
+  return groups.map(g => {
+    const valid = g.scores.filter(s => s !== null && !isNaN(s));
+    const avg = valid.length ? (valid.reduce((a, b) => a + b, 0) / valid.length).toFixed(2) : '—';
+
+    const tilesHtml = g.units.map(u => {
+      const tier = getRatingTier(u.score);
+      const valText = u.score !== null ? formatRatingDisplay(u.score) : '—';
+      return `
+        <div class="sg-score-tile" style="background:${tier.bg}; color:${tier.fg};" title="${esc(g.label)} · ${esc(u.unit_name)}: ${valText}">
+          <span class="sg-tile-corner">${esc(u.short_code)}</span>
+          <span class="sg-tile-val">${valText}</span>
+        </div>
+      `;
+    }).join('');
+
+    return `
+      <div class="sg-group-card">
+        <div class="sg-group-head">
+          <span class="sg-group-title">${esc(g.label)}</span>
+          <span class="sg-group-avg">Avg ${avg}</span>
+        </div>
+        <div class="sg-unified-grid">${tilesHtml}</div>
+      </div>
+    `;
+  }).join('');
+}
+
+// Mode 2: Wrapped (All episodes merged sequentially under "All Seasons")
+function buildSeriesGraphWrappedHtml(groups) {
+  const sequentialUnits = groups.flatMap(g =>
+    g.units.map(u => ({
+      ...u,
+      groupLabel: g.label
+    }))
+  );
+
+  const valid = sequentialUnits.map(u => u.score).filter(s => s !== null && !isNaN(s));
+  const avg = valid.length ? (valid.reduce((a, b) => a + b, 0) / valid.length).toFixed(2) : '—';
+  const firstPrefix = groups[0]?.prefix || 'E';
+
+  // Detect label based on group naming (e.g., "All Arcs" if groups are Arcs, otherwise "All Seasons")
+  const allAreArcs = groups.length > 0 && groups.every(g => /^arc\b/i.test(g.label.trim()));
+  const wrappedGroupTitle = allAreArcs ? 'All Arcs' : 'All Seasons';
+
+  return `
+    <div class="sg-group-card">
+      <div class="sg-group-head">
+        <span class="sg-group-title">${esc(wrappedGroupTitle)}</span>
+        <span class="sg-group-avg">Avg ${avg}</span>
+      </div>
+      <div class="sg-unified-grid">
+        ${sequentialUnits.map((u, idx) => {
+          const tier = getRatingTier(u.score);
+          const valText = u.score !== null ? formatRatingDisplay(u.score) : '—';
+          return `
+            <div class="sg-score-tile" style="background:${tier.bg}; color:${tier.fg};" title="${esc(u.groupLabel)} · ${esc(u.unit_name)}: ${valText}">
+              <span class="sg-tile-corner">${esc(firstPrefix)}${idx + 1}</span>
+              <span class="sg-tile-val">${valText}</span>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `;
+}
+
 function renderDetailModalBody() {
   const item = items.find(x => String(x.id) === String(currentDetailItemId));
   if (!item) return;
@@ -3126,15 +3512,18 @@ function renderDetailModalBody() {
   const tracks = getTracks(item);
   const groups = getRatingGroups(item);
   const hasGroups = groups.length > 0;
-  if (!hasGroups && currentDetailTab === 'graph') currentDetailTab = 'tracks';
+  const mainSt = syncMainStatus(tracks);
+  const statusLabel = STATUS_LABELS[mainSt] || mainSt;
+  const consumedMins = getItemConsumedMinutes(item, tracks);
+  const durationLabel = formatDurationMinutes(consumedMins);
 
   const rwCount = getRewatchCount(item);
   const cover = item.cover_url || 'https://placehold.co/300x450/121215/52525b?text=+';
-  const hasRating = item.rating !== null && item.rating !== undefined && item.rating !== '' && Number(item.rating) > 0;
-  const ratingText = hasRating ? Number(item.rating).toFixed(1) : '—';
+  const hasRating = item.rating !== null && item.rating !== undefined && item.rating !== '' && !isNaN(Number(item.rating)) && Number(item.rating) > 0;
+  const ratingText = hasRating ? formatRatingDisplay(item.rating) : '—';
   const unitCompact = getCombinedCompactUnits(tracks);
 
-  const subTabsHtml = hasGroups ? `
+  const subTabsHtml = `
     <div class="sub-tabs-bar">
       <button type="button" class="sub-tab-btn ${currentDetailTab === 'tracks' ? 'active' : ''}" onclick="switchDetailTab('tracks')">
         <i data-lucide="layers"></i>
@@ -3145,38 +3534,36 @@ function renderDetailModalBody() {
         <span>Graph</span>
       </button>
     </div>
-  ` : '';
+  `;
 
   let bodyPanelHtml = '';
-  if (currentDetailTab === 'graph' && hasGroups) {
-    bodyPanelHtml = `
-      <div class="detail-tracks-list">
-        ${groups.map(g => {
-          const validScores = g.scores.filter(s => s !== null && !isNaN(s));
-          const avg = validScores.length ? (validScores.reduce((a, b) => a + b, 0) / validScores.length).toFixed(2) : null;
-          return `
-            <div class="sg-group-card">
-              <div class="sg-group-head">
-                <span class="sg-group-title">${esc(g.label)}</span>
-                <span class="sg-group-sub">${avg ? `Avg ${avg} · ` : ''}${g.total} ${esc(g.unit_type)}${g.total === 1 ? '' : 's'}</span>
-              </div>
-              <div class="sg-cells-grid">
-                ${g.units.map(u => {
-                  const tier = getRatingTier(u.score);
-                  const valText = u.score !== null ? Number(u.score).toFixed(1) : '—';
-                  return `
-                    <div class="sg-cell" style="background:${tier.bg}; color:${tier.fg};" title="${esc(g.label)} · ${esc(u.unit_name)}: ${valText}">
-                      <span class="sg-cell-num">${esc(u.short_code)}</span>
-                      <span class="sg-cell-score">${valText}</span>
-                    </div>
-                  `;
-                }).join('')}
-              </div>
+  if (currentDetailTab === 'graph') {
+    if (!hasGroups) {
+      bodyPanelHtml = `<div class="empty-state">No graph data.</div>`;
+    } else {
+      const allScores = groups.flatMap(g => g.scores).filter(s => s !== null && !isNaN(s));
+      const overallGraphAvg = allScores.length
+        ? (allScores.reduce((a, b) => a + b, 0) / allScores.length).toFixed(2)
+        : '—';
+
+      const graphContentHtml = currentGraphViewMode === 'wrapped'
+        ? buildSeriesGraphWrappedHtml(groups)
+        : buildSeriesGraphSeasonsHtml(groups);
+
+      bodyPanelHtml = `
+        <div class="detail-tracks-list">
+          <div class="graph-mode-bar">
+            <span class="muted">${groups.length} group${groups.length > 1 ? 's' : ''} · Avg ${overallGraphAvg}</span>
+            <div class="graph-mode-pills">
+              <button type="button" class="graph-mode-btn ${currentGraphViewMode === 'seasons' ? 'active' : ''}" onclick="switchGraphViewMode('seasons')">Seasons</button>
+              <button type="button" class="graph-mode-btn ${currentGraphViewMode === 'wrapped' ? 'active' : ''}" onclick="switchGraphViewMode('wrapped')">Wrapped</button>
             </div>
-          `;
-        }).join('')}
-      </div>
-    `;
+          </div>
+          ${buildGraphColorLegendHtml()}
+          ${graphContentHtml}
+        </div>
+      `;
+    }
   } else {
     bodyPanelHtml = `
       <div class="detail-tracks-list">
@@ -3231,6 +3618,10 @@ function renderDetailModalBody() {
       <div class="detail-info">
         <div class="detail-title">${esc(item.title)}</div>
         <div class="detail-meta-pills">
+          <div class="detail-meta-chip" title="Status">
+            <i data-lucide="activity"></i>
+            <span>${esc(statusLabel)}</span>
+          </div>
           <div class="detail-meta-chip" title="Rating">
             <i data-lucide="star"></i>
             <span>${esc(ratingText)}</span>
@@ -3238,6 +3629,10 @@ function renderDetailModalBody() {
           <div class="detail-meta-chip" title="Units">
             <i data-lucide="layers"></i>
             <span>${esc(unitCompact)}</span>
+          </div>
+          <div class="detail-meta-chip" title="Time Spent">
+            <i data-lucide="clock"></i>
+            <span>${esc(durationLabel)}</span>
           </div>
           ${rewatchChipHtml}
         </div>
@@ -3265,331 +3660,293 @@ function renderDetailModalBody() {
 
 window.closeDetailModal = function () {
   document.getElementById('detail-modal').classList.remove('active');
+  currentDetailItemId = null;
   syncScrollLock();
 };
 
 // ==============================================================================
-// 17. MULTI-TRACK & GRAPH RATING GROUP EDITOR
+// 16. ENTRY MODAL, SUB-TABS & RATING GRAPH EDITOR
 // ==============================================================================
 window.switchEditSubTab = function (tab) {
   document.querySelectorAll('#entry-modal .sub-tab-btn').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.edittab === tab);
   });
-  document.getElementById('edit-panel-tracks').style.display = tab === 'tracks' ? 'flex' : 'none';
-  document.getElementById('edit-panel-ratings').style.display = tab === 'ratings' ? 'flex' : 'none';
+  const tracksPanel = document.getElementById('edit-panel-tracks');
+  const ratingsPanel = document.getElementById('edit-panel-ratings');
+  if (tracksPanel) tracksPanel.style.display = tab === 'tracks' ? 'flex' : 'none';
+  if (ratingsPanel) ratingsPanel.style.display = tab === 'ratings' ? 'flex' : 'none';
   refreshIcons();
 };
 
-window.autoCalcRatingFromGraph = function () {
-  if (!isAdmin) return;
-  const scores = [];
-  document.querySelectorAll('#rating-groups-container .sg-score-inp').forEach(inp => {
-    const val = inp.value.trim();
-    if (val !== '' && !isNaN(Number(val))) scores.push(Number(val));
-  });
-  if (!scores.length) return showToast('No graph scores entered', 'info');
-  const avg = (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(1);
-  document.getElementById('f-rating').value = avg;
-  showToast(`Rating set to ${avg}`, 'sparkles');
-};
-
-window.moveRowUp = function (btn) {
-  const card = btn.closest('.track-card');
-  if (card && card.previousElementSibling) {
-    card.parentElement.insertBefore(card, card.previousElementSibling);
-    syncAllReorderButtons(card.parentElement);
-  }
-};
-
-window.moveRowDown = function (btn) {
-  const card = btn.closest('.track-card');
-  if (card && card.nextElementSibling) {
-    card.parentElement.insertBefore(card.nextElementSibling, card);
-    syncAllReorderButtons(card.parentElement);
-  }
-};
-
-function syncAllReorderButtons(container) {
-  if (!container) return;
-  const cards = [...container.querySelectorAll(':scope > .track-card')];
-  cards.forEach((c, i) => {
-    const up = c.querySelector('.btn-move-up');
-    const dn = c.querySelector('.btn-move-down');
-    if (up) up.disabled = i === 0;
-    if (dn) dn.disabled = i === cards.length - 1;
-  });
+function makeCustomSelectHtml(uid, options, selectedVal, onChangeCode, extraTriggerClass = '') {
+  const optsHtml = options.map(o => `<div class="c-opt ${o.val === selectedVal ? 'active' : ''}" data-val="${esc(o.val)}" onclick="pickCSelect('${uid}', '${esc(o.val)}', function(){ ${onChangeCode} }, '${esc(o.label)}')">${esc(o.label)}</div>`).join('');
+  const currentObj = options.find(o => o.val === selectedVal) || options[0];
+  return `
+    <div class="c-select" data-cselect="${uid}">
+      <input type="hidden" class="val-holder" value="${esc(currentObj.val)}">
+      <button type="button" class="c-trigger ${extraTriggerClass}" onclick="toggleCSelect('${uid}', event)">
+        <span id="label-${uid}">${esc(currentObj.label)}</span>
+        <i data-lucide="chevron-down"></i>
+      </button>
+      <div class="c-menu scrollable">${optsHtml}</div>
+    </div>`;
 }
 
-window.addTrackRow = function (t = {}) {
-  if (!isAdmin) return;
-  const container = document.getElementById('tracks-container');
-  const rowId = `trk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-  const sub = t.subtype && LABELS[t.subtype] ? t.subtype : 'anime';
-  const st = t.status && STATUS_LABELS[t.status] ? t.status : 'ongoing';
-  const unit = t.unit_label || DEFAULT_UNITS[sub] || 'Episode';
+function createTrackRow(t = {}) {
+  const uid = 'tr_' + Math.random().toString(36).slice(2, 8);
+  const sub = t.subtype || 'anime';
+  const st = t.status || 'ongoing';
   const prog = t.progress ?? 0;
   const tot = t.total_units ?? 0;
+  const uLabel = t.unit_label || DEFAULT_UNITS[sub] || 'Episode';
   const startedAt = t.started_at || '';
   const finishedAt = t.finished_at || '';
-  const minsPerUnit = t.mins_per_unit !== undefined && t.mins_per_unit !== ''
-    ? t.mins_per_unit
-    : (userPrefs.formatDurations[sub] ?? DEFAULT_FORMAT_DURATIONS[sub] ?? 24);
+  const defaultDur = userPrefs.formatDurations[sub] ?? DEFAULT_FORMAT_DURATIONS[sub] ?? 24;
+  const minsPerUnit = t.mins_per_unit !== undefined && t.mins_per_unit !== '' ? t.mins_per_unit : defaultDur;
 
-  const catOpts = Object.entries(LABELS).map(([k, v]) =>
-    `<div class="c-opt ${k === sub ? 'active' : ''}" data-val="${k}" onclick="pickRowCategory('${rowId}', '${k}', '${esc(v)}')">${esc(v)}</div>`
-  ).join('');
-
-  const stOpts = Object.entries(STATUS_LABELS).map(([k, v]) =>
-    `<div class="c-opt ${k === st ? 'active' : ''}" data-val="${k}" onclick="pickRowStatus('${rowId}', '${k}', '${esc(v)}')">${esc(v)}</div>`
-  ).join('');
-
-  const unitOpts = UNIT_OPTIONS.map(u =>
-    `<div class="c-opt ${u === unit ? 'active' : ''}" data-val="${esc(u)}" onclick="pickRowUnit('${rowId}', '${esc(u)}')">${esc(u)}</div>`
-  ).join('');
+  const catOptions = Object.entries(LABELS).map(([k, v]) => ({ val: k, label: v }));
+  const stOptions = Object.entries(STATUS_LABELS).map(([k, v]) => ({ val: k, label: v }));
+  const unitOptions = UNIT_OPTIONS.map(u => ({ val: u, label: u }));
 
   const row = document.createElement('div');
   row.className = 'track-card';
-  row.id = rowId;
   row.innerHTML = `
     <div class="track-row-1">
-      <div class="c-select" data-cselect="${rowId}_cat">
-        <input type="hidden" class="t-sub" value="${esc(sub)}">
-        <button type="button" class="c-trigger" onclick="toggleCSelect('${rowId}_cat', event)">
-          <span id="label-${rowId}_cat">${esc(LABELS[sub])}</span>
-          <i data-lucide="chevron-down"></i>
-        </button>
-        <div class="c-menu scrollable" onclick="event.stopPropagation()">${catOpts}</div>
-      </div>
-
-      <div class="c-select" data-cselect="${rowId}_st">
-        <input type="hidden" class="t-st" value="${esc(st)}">
-        <button type="button" class="c-trigger" onclick="toggleCSelect('${rowId}_st', event)">
-          <span id="label-${rowId}_st">${esc(STATUS_LABELS[st])}</span>
-          <i data-lucide="chevron-down"></i>
-        </button>
-        <div class="c-menu" onclick="event.stopPropagation()">${stOpts}</div>
-      </div>
-
-      <div class="reorder-pair">
-        <button type="button" class="btn-move btn-move-up" onclick="moveRowUp(this)" title="Move Up">
-          <i data-lucide="chevron-up"></i>
-        </button>
-        <button type="button" class="btn-move btn-move-down" onclick="moveRowDown(this)" title="Move Down">
-          <i data-lucide="chevron-down"></i>
-        </button>
-        <button type="button" class="btn-del-track" onclick="removeTrackRow('${rowId}')" title="Remove">
-          <i data-lucide="trash-2"></i>
-        </button>
-      </div>
+      <div class="tr-cat">${makeCustomSelectHtml(uid + '_cat', catOptions, sub, `onTrackCatChange('${uid}')`)}</div>
+      <div class="tr-st">${makeCustomSelectHtml(uid + '_st', stOptions, st, `onTrackStatusChange('${uid}')`)}</div>
+      <button type="button" class="btn-del-track" onclick="removeTrackRow(this)"><i data-lucide="trash-2"></i></button>
     </div>
-
     <div class="track-row-2-triple">
       <div class="mini-field">
-        <span>Progress / Total</span>
+        <span>Progress</span>
         <div class="ratio-box">
-          <input type="number" class="t-prog" min="0" value="${prog}" placeholder="0">
-          <span style="color:var(--muted); font-size:11px;">/</span>
-          <input type="number" class="t-tot" min="0" value="${tot}" placeholder="0">
+          <input type="number" step="any" class="tr-prog" min="0" value="${prog}" oninput="onTrackProgInput(this)">
+          <span style="color:var(--muted)">/</span>
+          <input type="number" step="any" class="tr-tot" min="0" value="${tot}" oninput="onTrackTotInput(this)">
         </div>
       </div>
-
       <div class="mini-field">
         <span>Unit</span>
-        <div class="c-select" data-cselect="${rowId}_unit">
-          <input type="hidden" class="t-unit" value="${esc(unit)}">
-          <button type="button" class="c-trigger" onclick="toggleCSelect('${rowId}_unit', event)">
-            <span id="label-${rowId}_unit">${esc(unit)}</span>
-            <i data-lucide="chevron-down"></i>
-          </button>
-          <div class="c-menu right-align scrollable" onclick="event.stopPropagation()">${unitOpts}</div>
-        </div>
+        <div class="tr-unit">${makeCustomSelectHtml(uid + '_unit', unitOptions, uLabel, `onTrackUnitChange('${uid}')`, 'open-up-force')}</div>
       </div>
-
       <div class="mini-field">
         <span>Mins / Unit</span>
-        <input type="number" step="0.5" min="0" class="input t-mins" value="${minsPerUnit}" placeholder="24">
+        <input type="number" step="0.5" min="0" class="input tr-mins" value="${minsPerUnit}">
       </div>
     </div>
-
     <div class="track-row-3-dates">
       <div class="mini-field">
         <span>Start Date</span>
-        <input type="date" class="input t-start" value="${esc(startedAt)}">
+        <input type="date" class="input tr-start" value="${esc(startedAt)}">
       </div>
       <div class="mini-field">
         <span>Finish Date</span>
-        <input type="date" class="input t-finish" value="${esc(finishedAt)}">
+        <input type="date" class="input tr-finish" value="${esc(finishedAt)}">
       </div>
-    </div>
-  `;
+    </div>`;
+  return row;
+}
 
-  container.appendChild(row);
-  syncAllReorderButtons(container);
+window.onTrackCatChange = function (uid) {
+  const catWrap = document.querySelector(`.c-select[data-cselect="${uid}_cat"]`);
+  const card = catWrap.closest('.track-card');
+  const sub = catWrap.querySelector('.val-holder').value;
+  const defUnit = DEFAULT_UNITS[sub] || 'Episode';
+  pickCSelect(`${uid}_unit`, defUnit, null, defUnit);
+  const minsInp = card.querySelector('.tr-mins');
+  if (minsInp) minsInp.value = userPrefs.formatDurations[sub] ?? DEFAULT_FORMAT_DURATIONS[sub] ?? 24;
+  if (defUnit === 'Percent') card.querySelector('.tr-tot').value = 100;
+};
+
+window.onTrackUnitChange = function (uid) {
+  const unitWrap = document.querySelector(`.c-select[data-cselect="${uid}_unit"]`);
+  const card = unitWrap.closest('.track-card');
+  if (unitWrap.querySelector('.val-holder').value === 'Percent') card.querySelector('.tr-tot').value = 100;
+};
+
+window.onTrackStatusChange = function (uid) {
+  const stWrap = document.querySelector(`.c-select[data-cselect="${uid}_st"]`);
+  const card = stWrap.closest('.track-card');
+  const statusVal = stWrap.querySelector('.val-holder').value;
+  const tot = Number(card.querySelector('.tr-tot').value) || 0;
+  if (statusVal === 'completed' && tot > 0) card.querySelector('.tr-prog').value = tot;
+};
+
+window.onTrackProgInput = function (el) {
+  const card = el.closest('.track-card');
+  const prog = Number(el.value) || 0;
+  const tot = Number(card.querySelector('.tr-tot').value) || 0;
+  const stUid = card.querySelector('.tr-st .c-select').dataset.cselect;
+  if (tot > 0 && prog >= tot) {
+    el.value = tot;
+    pickCSelect(stUid, 'completed', null, 'Completed');
+  }
+};
+
+window.onTrackTotInput = function (el) {
+  const card = el.closest('.track-card');
+  const tot = Number(el.value) || 0;
+  const progInp = card.querySelector('.tr-prog');
+  const stUid = card.querySelector('.tr-st .c-select').dataset.cselect;
+  if (tot > 0 && (Number(progInp.value) || 0) >= tot) {
+    progInp.value = tot;
+    pickCSelect(stUid, 'completed', null, 'Completed');
+  }
+};
+
+window.addTrackRow = function (t = {}) {
+  document.getElementById('tracks-container').appendChild(createTrackRow(t));
   refreshIcons();
 };
 
-window.pickRowCategory = function (rowId, catVal, catLabel) {
-  pickCSelect(`${rowId}_cat`, catVal, null, catLabel);
-  const autoUnit = DEFAULT_UNITS[catVal] || 'Episode';
-  pickCSelect(`${rowId}_unit`, autoUnit, null, autoUnit);
-  const rowEl = document.getElementById(rowId);
-  const minsInp = rowEl?.querySelector('.t-mins');
-  if (minsInp) {
-    minsInp.value = userPrefs.formatDurations[catVal] ?? DEFAULT_FORMAT_DURATIONS[catVal] ?? 24;
-  }
+window.removeTrackRow = function (btn) {
+  const box = document.getElementById('tracks-container');
+  if (box.children.length > 1) btn.closest('.track-card').remove();
 };
 
-window.pickRowStatus = function (rowId, stVal, stLabel) {
-  pickCSelect(`${rowId}_st`, stVal, null, stLabel);
-  const rowEl = document.getElementById(rowId);
-  if (stVal === 'completed' && rowEl) {
-    const tot = Number(rowEl.querySelector('.t-tot').value) || 0;
-    if (tot > 0) rowEl.querySelector('.t-prog').value = tot;
-  }
-};
-
-window.pickRowUnit = function (rowId, unitVal) {
-  pickCSelect(`${rowId}_unit`, unitVal, null, unitVal);
-};
-
-window.removeTrackRow = function (rowId) {
-  const container = document.getElementById('tracks-container');
-  if (container.children.length <= 1) return showToast('Minimum 1 category required', 'info');
-  document.getElementById(rowId)?.remove();
-  syncAllReorderButtons(container);
-};
-
-window.addRatingGroup = function (g = {}) {
-  if (!isAdmin) return;
+function createRatingGroupEditorRow(g = {}) {
   const container = document.getElementById('rating-groups-container');
-  const gIndex = container.children.length + 1;
-  const gId = `rgrp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-  const label = g.label || `Season ${gIndex}`;
+  const nextIndex = container.children.length + 1;
+  const uid = 'rg_' + Math.random().toString(36).slice(2, 8);
+  const label = g.label || `Season ${nextIndex}`;
   const unitType = g.unit_type || 'Episode';
   const total = Math.max(1, Number(g.total) || 12);
-  const scores = Array.isArray(g.scores) ? g.scores : [];
+  const existingScores = Array.isArray(g.scores) ? g.scores : [];
 
-  const unitOpts = UNIT_OPTIONS.map(u =>
-    `<div class="c-opt ${u === unitType ? 'active' : ''}" data-val="${esc(u)}" onclick="pickRatingGroupUnit('${gId}', '${esc(u)}')">${esc(u)}</div>`
-  ).join('');
-
+  const unitOpts = UNIT_OPTIONS.filter(u => u !== 'Percent').map(u => ({ val: u, label: u }));
   const card = document.createElement('div');
-  card.className = 'track-card';
-  card.id = gId;
+  card.className = 'sg-group-card';
   card.innerHTML = `
     <div class="sg-edit-header-full">
-      <input type="text" class="input sg-g-label" value="${esc(label)}" placeholder="Season / Arc">
-      <div class="c-select" data-cselect="${gId}_unit">
-        <input type="hidden" class="sg-g-unit" value="${esc(unitType)}">
-        <button type="button" class="c-trigger" onclick="toggleCSelect('${gId}_unit', event)">
-          <span id="label-${gId}_unit">${esc(unitType)}</span>
-          <i data-lucide="chevron-down"></i>
-        </button>
-        <div class="c-menu scrollable" onclick="event.stopPropagation()">${unitOpts}</div>
-      </div>
-      <input type="number" class="input sg-g-total" min="1" max="300" value="${total}" onchange="rebuildRatingGroupCells('${gId}')" title="Total Units">
+      <input type="text" class="input sg-g-label" value="${esc(label)}">
+      <div class="sg-g-unit">${makeCustomSelectHtml(uid + '_unit', unitOpts, unitType, `rebuildGroupCells(this)`)}</div>
+      <input type="number" class="input sg-g-total" min="1" max="500" value="${total}" oninput="rebuildGroupCells(this)">
       <div class="reorder-pair">
-        <button type="button" class="btn-move btn-move-up" onclick="moveRowUp(this)" title="Move Up">
-          <i data-lucide="chevron-up"></i>
-        </button>
-        <button type="button" class="btn-move btn-move-down" onclick="moveRowDown(this)" title="Move Down">
-          <i data-lucide="chevron-down"></i>
-        </button>
-        <button type="button" class="btn-del-track" onclick="removeRatingGroup('${gId}')" title="Remove">
-          <i data-lucide="trash-2"></i>
-        </button>
+        <button type="button" class="btn-move btn-move-up" onclick="moveRatingGroupRow(this, -1)"><i data-lucide="chevron-up"></i></button>
+        <button type="button" class="btn-move btn-move-down" onclick="moveRatingGroupRow(this, 1)"><i data-lucide="chevron-down"></i></button>
+        <button type="button" class="btn-del-track" onclick="removeRatingGroupRow(this)"><i data-lucide="trash-2"></i></button>
       </div>
     </div>
-    <div class="sg-edit-cells-grid" id="cells-${gId}"></div>
-  `;
+    <div class="sg-edit-cells-grid"></div>`;
 
   container.appendChild(card);
-  syncAllReorderButtons(container);
-  renderRatingGroupCells(gId, total, unitType, scores);
-  refreshIcons();
+  renderGroupScoreCells(card, total, existingScores, unitType);
+  updateGroupMoveButtons();
+}
+
+window.moveRatingGroupRow = function (btn, dir) {
+  const card = btn.closest('.sg-group-card');
+  const container = document.getElementById('rating-groups-container');
+  if (!card || !container) return;
+  if (dir === -1 && card.previousElementSibling) {
+    container.insertBefore(card, card.previousElementSibling);
+  } else if (dir === 1 && card.nextElementSibling) {
+    container.insertBefore(card.nextElementSibling, card);
+  }
+  updateGroupMoveButtons();
 };
 
-window.pickRatingGroupUnit = function (gId, unitVal) {
-  pickCSelect(`${gId}_unit`, unitVal, null, unitVal);
-  rebuildRatingGroupCells(gId);
+window.removeRatingGroupRow = function (btn) {
+  btn.closest('.sg-group-card')?.remove();
+  updateGroupMoveButtons();
 };
 
-window.rebuildRatingGroupCells = function (gId) {
-  const card = document.getElementById(gId);
-  if (!card) return;
-  const total = Math.min(300, Math.max(1, Number(card.querySelector('.sg-g-total').value) || 1));
-  card.querySelector('.sg-g-total').value = total;
-  const unitType = card.querySelector('.sg-g-unit').value || 'Episode';
-  const existingScores = [...card.querySelectorAll('.sg-score-inp')].map(inp => {
-    const v = inp.value.trim();
-    return v !== '' && !isNaN(Number(v)) ? Number(v) : null;
+function updateGroupMoveButtons() {
+  const cards = [...document.querySelectorAll('#rating-groups-container .sg-group-card')];
+  cards.forEach((c, idx) => {
+    const up = c.querySelector('.btn-move-up');
+    const down = c.querySelector('.btn-move-down');
+    if (up) up.disabled = idx === 0;
+    if (down) down.disabled = idx === cards.length - 1;
   });
-  renderRatingGroupCells(gId, total, unitType, existingScores);
-};
+}
 
-function renderRatingGroupCells(gId, total, unitType, scores = []) {
-  const grid = document.getElementById(`cells-${gId}`);
-  if (!grid) return;
+function renderGroupScoreCells(card, total, scoresArray = [], unitType = 'Episode') {
+  const grid = card.querySelector('.sg-edit-cells-grid');
+  const count = Math.min(500, Math.max(1, Number(total) || 1));
   const prefix = getUnitPrefix(unitType);
-  grid.innerHTML = Array.from({ length: total }, (_, idx) => {
-    const val = scores[idx] !== null && scores[idx] !== undefined && scores[idx] !== '' ? scores[idx] : '';
-    const tier = getRatingTier(val);
+
+  grid.innerHTML = Array.from({ length: count }, (_, idx) => {
+    const rawVal = scoresArray[idx];
+    const hasVal = rawVal !== null && rawVal !== undefined && rawVal !== '' && !isNaN(Number(rawVal));
+    const displayVal = hasVal ? formatRatingDisplay(rawVal) : '';
+    const tier = getRatingTier(hasVal ? Number(rawVal) : null);
     return `
       <div class="sg-edit-cell" style="background:${tier.bg}; color:${tier.fg};">
         <span class="sg-edit-cell-lbl">${esc(prefix)}${idx + 1}</span>
-        <input type="number" step="0.1" min="0" max="10" class="sg-score-inp" value="${esc(val)}" placeholder="—" oninput="colorizeEditCell(this)">
-      </div>
-    `;
+        <input type="number" step="0.1" min="0" max="10" placeholder="—" value="${displayVal}"
+               oninput="onGraphScoreCellInput(this)" onblur="formatDecimalInput(this); onGraphScoreCellInput(this)">
+      </div>`;
   }).join('');
 }
 
-window.colorizeEditCell = function (inputEl) {
-  const cell = inputEl.closest('.sg-edit-cell');
-  if (!cell) return;
-  const tier = getRatingTier(inputEl.value.trim());
+window.onGraphScoreCellInput = function (inp) {
+  const cell = inp.closest('.sg-edit-cell');
+  const raw = inp.value.trim();
+  const tier = getRatingTier(raw === '' ? null : Number(raw));
   cell.style.background = tier.bg;
   cell.style.color = tier.fg;
 };
 
-window.removeRatingGroup = function (gId) {
-  const container = document.getElementById('rating-groups-container');
-  document.getElementById(gId)?.remove();
-  syncAllReorderButtons(container);
+window.rebuildGroupCells = function (el) {
+  const card = el.closest('.sg-group-card');
+  const total = Math.min(500, Math.max(1, Number(card.querySelector('.sg-g-total').value) || 1));
+  const unitType = card.querySelector('.sg-g-unit .val-holder')?.value || 'Episode';
+  const currentInputs = [...card.querySelectorAll('.sg-edit-cells-grid input')].map(i => i.value.trim());
+  renderGroupScoreCells(card, total, currentInputs, unitType);
+};
+
+window.addRatingGroup = function (g = {}) {
+  createRatingGroupEditorRow(g);
+  refreshIcons();
+};
+
+window.autoCalcRatingFromGraph = function () {
+  const inputs = [...document.querySelectorAll('#rating-groups-container .sg-edit-cells-grid input')];
+  const validScores = inputs.map(i => i.value.trim()).filter(v => v !== '' && !isNaN(Number(v))).map(Number);
+  if (!validScores.length) return showToast('No scores entered', 'alert-circle');
+  const avg = validScores.reduce((a, b) => a + b, 0) / validScores.length;
+  const formatted = formatRatingDisplay(avg);
+  document.getElementById('f-rating').value = formatted;
+  showToast(`Mean ${formatted}`, 'calculator');
 };
 
 window.openModal = function (id = null) {
   if (!isAdmin) return showToast('Admin required', 'lock');
 
-  const form = document.getElementById('entry-form');
-  form.reset();
+  document.getElementById('entry-form').reset();
+  document.getElementById('edit-id').value = '';
+  document.getElementById('f-rewatch').value = '0';
+  document.getElementById('api-query').value = '';
   document.getElementById('api-results').style.display = 'none';
   document.getElementById('tracks-container').innerHTML = '';
   document.getElementById('rating-groups-container').innerHTML = '';
-  closeEntryContextCascade();
+  pickCSelect('apiSource', 'anilist_anime', null, 'AniList Anime');
   switchEditSubTab('tracks');
+  closeEntryContextCascade();
+
+  const ctxWrap = document.getElementById('entry-context-wrap');
 
   if (id) {
     const item = items.find(x => String(x.id) === String(id));
     if (!item) return;
     document.getElementById('modal-title').textContent = 'Edit Entry';
+    ctxWrap.style.display = 'block';
     document.getElementById('edit-id').value = item.id;
     document.getElementById('f-title').value = item.title;
-    document.getElementById('f-rating').value = item.rating || '';
-    document.getElementById('f-rewatch').value = getRewatchCount(item) || '';
-    document.getElementById('f-cover').value = item.cover_url || '';
-    syncPreviewElement('f-cover-preview', item.cover_url || '');
-    document.getElementById('entry-context-wrap').style.display = 'block';
+    document.getElementById('f-rating').value = (item.rating !== null && item.rating !== undefined && item.rating !== '') ? formatRatingDisplay(item.rating) : '';
+    document.getElementById('f-rewatch').value = getRewatchCount(item);
+
+    const coverUrl = item.cover_url || '';
+    document.getElementById('f-cover').value = coverUrl;
+    syncPreviewElement('f-cover-preview', coverUrl);
 
     getTracks(item).forEach(t => addTrackRow(t));
-    const groups = (item.metadata_json && Array.isArray(item.metadata_json.rating_groups)) ? item.metadata_json.rating_groups : [];
-    groups.forEach(g => addRatingGroup(g));
+    getRatingGroups(item).forEach(g => createRatingGroupEditorRow(g));
   } else {
     document.getElementById('modal-title').textContent = 'New Entry';
-    document.getElementById('edit-id').value = '';
-    document.getElementById('f-rewatch').value = '';
-    document.getElementById('f-cover').value = '';
+    ctxWrap.style.display = 'none';
     syncPreviewElement('f-cover-preview', '');
-    document.getElementById('entry-context-wrap').style.display = 'none';
     addTrackRow({ subtype: 'anime', status: 'ongoing', progress: 0, total_units: 0, unit_label: 'Episode' });
   }
 
@@ -3608,53 +3965,48 @@ window.handleSave = async function (e) {
   e.preventDefault();
   if (!isAdmin) return showToast('Admin required', 'lock');
 
-  const btn = document.getElementById('btn-save');
-  btn.disabled = true;
-  btn.textContent = '...';
-
   const id = document.getElementById('edit-id').value;
   const oldItem = id ? items.find(x => String(x.id) === String(id)) : null;
   const oldCoverUrl = oldItem?.cover_url || '';
 
   const tracks = [];
-  document.querySelectorAll('#tracks-container .track-card').forEach(row => {
-    const sub = row.querySelector('.t-sub').value;
-    const st = row.querySelector('.t-st').value;
-    const prog = Number(row.querySelector('.t-prog').value) || 0;
-    const tot = Number(row.querySelector('.t-tot').value) || 0;
-    const unit = row.querySelector('.t-unit').value || DEFAULT_UNITS[sub] || 'Episode';
-    const startVal = row.querySelector('.t-start')?.value || '';
-    const finishVal = row.querySelector('.t-finish')?.value || '';
-    const minsRaw = row.querySelector('.t-mins')?.value;
-    const minsPerUnit = minsRaw !== '' && minsRaw !== undefined ? Number(minsRaw) : (userPrefs.formatDurations[sub] ?? DEFAULT_FORMAT_DURATIONS[sub] ?? 24);
+  document.querySelectorAll('#tracks-container .track-card').forEach(card => {
+    const sub = card.querySelector('.tr-cat .val-holder').value;
+    const st = card.querySelector('.tr-st .val-holder').value;
+    const prog = Number(card.querySelector('.tr-prog').value) || 0;
+    const tot = Number(card.querySelector('.tr-tot').value) || 0;
+    const unit = card.querySelector('.tr-unit .val-holder').value;
+    const minsRaw = card.querySelector('.tr-mins')?.value;
+    const minsPerUnit = minsRaw !== undefined && minsRaw !== '' ? Number(minsRaw) : (userPrefs.formatDurations[sub] ?? DEFAULT_FORMAT_DURATIONS[sub] ?? 24);
+    const startedAt = card.querySelector('.tr-start')?.value || '';
+    const finishedAt = card.querySelector('.tr-finish')?.value || '';
     tracks.push({
       subtype: sub,
       status: st,
       progress: prog,
       total_units: tot,
       unit_label: unit,
-      started_at: startVal,
-      finished_at: finishVal,
+      started_at: startedAt,
+      finished_at: finishedAt,
       mins_per_unit: minsPerUnit
     });
   });
 
   const ratingGroups = [];
-  document.querySelectorAll('#rating-groups-container .track-card').forEach((card, idx) => {
+  document.querySelectorAll('#rating-groups-container .sg-group-card').forEach((card, idx) => {
     const label = card.querySelector('.sg-g-label').value.trim() || `Season ${idx + 1}`;
-    const unitType = card.querySelector('.sg-g-unit').value || 'Episode';
-    const total = Math.max(1, Number(card.querySelector('.sg-g-total').value) || 1);
-    const scores = [...card.querySelectorAll('.sg-score-inp')].slice(0, total).map(inp => {
-      const val = inp.value.trim();
-      return val !== '' && !isNaN(Number(val)) ? Number(val) : null;
+    const unitType = card.querySelector('.sg-g-unit .val-holder')?.value || 'Episode';
+    const total = Math.min(500, Math.max(1, Number(card.querySelector('.sg-g-total').value) || 1));
+    const scores = [...card.querySelectorAll('.sg-edit-cells-grid input')].slice(0, total).map(inp => {
+      const v = inp.value.trim();
+      return v === '' || isNaN(Number(v)) ? null : Number(v);
     });
     ratingGroups.push({ label, unit_type: unitType, total, scores });
   });
 
   const primary = tracks[0];
-  const ratingVal = document.getElementById('f-rating').value;
-  const rewatchRaw = Number(document.getElementById('f-rewatch').value);
-  const rewatchVal = !isNaN(rewatchRaw) && rewatchRaw > 0 ? Math.floor(rewatchRaw) : 0;
+  const ratingRaw = document.getElementById('f-rating').value;
+  const rewatchRaw = Math.max(0, Math.floor(Number(document.getElementById('f-rewatch').value) || 0));
   const newCoverUrl = document.getElementById('f-cover').value.trim();
 
   const payload = {
@@ -3665,35 +4017,30 @@ window.handleSave = async function (e) {
     progress: primary.progress,
     total_units: primary.total_units,
     unit_label: primary.unit_label,
-    rating: ratingVal ? Number(ratingVal) : null,
+    rating: ratingRaw !== '' ? Number(ratingRaw) : null,
     cover_url: newCoverUrl,
     metadata_json: {
-      rewatch: rewatchVal,
+      ...(oldItem?.metadata_json || {}),
+      rewatch: rewatchRaw,
       tracks,
       rating_groups: ratingGroups
     },
     updated_at: new Date().toISOString()
   };
 
-  try {
-    const res = id
-      ? await db.from('media_logs').update(payload).eq('id', id)
-      : await db.from('media_logs').insert([payload]);
-    if (res.error) throw res.error;
+  const res = id
+    ? await db.from('media_logs').update(payload).eq('id', id)
+    : await db.from('media_logs').insert([payload]);
 
-    if (oldCoverUrl && oldCoverUrl !== newCoverUrl) {
-      await deleteStorageFilesByUrls([oldCoverUrl]);
-    }
+  if (res.error) return showToast(res.error.message, 'alert-circle');
 
-    closeModal();
-    await loadItems(true);
-    showToast('Saved');
-  } catch (err) {
-    showToast(err.message, 'alert-circle');
-  } finally {
-    btn.disabled = false;
-    btn.textContent = 'Save';
+  if (oldCoverUrl && oldCoverUrl !== newCoverUrl) {
+    await deleteStorageFilesByUrls([oldCoverUrl]);
   }
+
+  closeModal();
+  await loadItems(true);
+  showToast('Saved');
 };
 
 window.handleDelete = async function () {
@@ -3701,25 +4048,13 @@ window.handleDelete = async function () {
   const id = document.getElementById('edit-id').value;
   if (!id) return;
 
-  const btn = document.getElementById('btn-confirm-delete-entry');
-  if (btn) {
-    btn.disabled = true;
-    btn.textContent = '...';
-  }
-
   const targetItem = items.find(x => String(x.id) === String(id));
-  const coverUrl = targetItem?.cover_url || '';
+  const coverToDelete = targetItem?.cover_url || '';
 
   const { error } = await db.from('media_logs').delete().eq('id', id);
-  if (error) {
-    if (btn) {
-      btn.disabled = false;
-      btn.textContent = 'Yes, Delete';
-    }
-    return showToast(error.message, 'alert-circle');
-  }
+  if (error) return showToast(error.message, 'alert-circle');
 
-  if (coverUrl) await deleteStorageFilesByUrls([coverUrl]);
+  if (coverToDelete) await deleteStorageFilesByUrls([coverToDelete]);
 
   closeModal();
   await loadItems(true);
@@ -3727,25 +4062,201 @@ window.handleDelete = async function () {
 };
 
 // ==============================================================================
-// 18. NOTES CRUD
+// 17. RICH NOTES / FEED (FORMATTING, IMAGES, @MEDIA & @GRAPH TAGS)
 // ==============================================================================
+function stripHtmlTags(html) {
+  const tmp = document.createElement('div');
+  tmp.innerHTML = html || '';
+  return tmp.textContent || tmp.innerText || '';
+}
+
+function sanitizeNoteHtml(rawHtml) {
+  const container = document.createElement('div');
+  container.innerHTML = rawHtml || '';
+
+  container.querySelectorAll('script, style, iframe, object, embed, link, meta').forEach(el => el.remove());
+
+  container.querySelectorAll('*').forEach(el => {
+    [...el.attributes].forEach(attr => {
+      const name = attr.name.toLowerCase();
+      const val = attr.value || '';
+      if (name.startsWith('on') || val.trim().toLowerCase().startsWith('javascript:')) {
+        el.removeAttribute(attr.name);
+      }
+    });
+  });
+
+  return container.innerHTML.trim();
+}
+
+window.execNoteCmd = function (cmd, val = null) {
+  const editor = document.getElementById('note-rich-editor');
+  if (!editor) return;
+  editor.focus();
+  document.execCommand(cmd, false, val);
+};
+
+window.insertNoteQuote = function () {
+  const editor = document.getElementById('note-rich-editor');
+  if (!editor) return;
+  editor.focus();
+  document.execCommand('formatBlock', false, 'blockquote');
+};
+
+window.openNoteImageUrlPrompt = function () {
+  openUrlModal(null, null, 'Insert Image URL', 'note_image');
+};
+
+window.insertImageIntoNoteEditor = function (url) {
+  const editor = document.getElementById('note-rich-editor');
+  if (!editor || !url) return;
+  editor.focus();
+  const imgHtml = `<img src="${esc(url)}" class="note-embedded-img" alt=""><div><br></div>`;
+  document.execCommand('insertHTML', false, imgHtml);
+};
+
+window.uploadNoteImageFile = async function (inputEl) {
+  if (!isAdmin) {
+    inputEl.value = '';
+    return showToast('Admin required', 'lock');
+  }
+  const file = inputEl.files?.[0];
+  if (!file) return;
+  showToast('Uploading...', 'image');
+  try {
+    const url = await processSingleFileUpload(file, 'notes');
+    insertImageIntoNoteEditor(url);
+    showToast('Inserted', 'check');
+  } catch (err) {
+    showToast(err.message, 'alert-circle');
+  } finally {
+    inputEl.value = '';
+  }
+};
+
+window.triggerNoteMentionManual = function (e) {
+  if (e) e.stopPropagation();
+  const menu = document.getElementById('note-mention-menu');
+  if (!menu) return;
+  const willOpen = menu.style.display === 'none' || !menu.style.display;
+  if (!willOpen) {
+    menu.style.display = 'none';
+    return;
+  }
+  renderNoteMentionOptions('');
+  menu.style.display = 'block';
+};
+
+window.handleNoteEditorInput = function () {
+  const sel = window.getSelection();
+  const menu = document.getElementById('note-mention-menu');
+  if (!sel || !sel.rangeCount || !menu) return;
+  const node = sel.anchorNode;
+  if (node && node.nodeType === Node.TEXT_NODE) {
+    const textBefore = node.textContent.slice(0, sel.anchorOffset);
+    const match = textBefore.match(/(?:^|\s)@([^\s@]*)$/);
+    if (match) {
+      renderNoteMentionOptions(match[1]);
+      menu.style.display = 'block';
+      return;
+    }
+  }
+  menu.style.display = 'none';
+};
+
+window.handleNoteEditorKeydown = function (e) {
+  if (e.key === 'Escape') {
+    const menu = document.getElementById('note-mention-menu');
+    if (menu) menu.style.display = 'none';
+  }
+};
+
+function renderNoteMentionOptions(filterText = '') {
+  const menu = document.getElementById('note-mention-menu');
+  if (!menu) return;
+  const q = filterText.toLowerCase().trim();
+  const matches = items.filter(it => !q || (it.title || '').toLowerCase().includes(q)).slice(0, 14);
+
+  if (!matches.length) {
+    menu.innerHTML = `<div class="muted" style="padding:8px 10px;">No entries found</div>`;
+    return;
+  }
+
+  menu.innerHTML = matches.map(it => {
+    const hasGraph = getRatingGroups(it).length > 0;
+    return `
+      <div class="note-mention-opt">
+        <span style="font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${esc(it.title)}</span>
+        <div style="display:flex; gap:4px; flex-shrink:0;">
+          <button type="button" class="btn btn-ghost btn-xs" onclick="insertNoteMediaChip('${esc(it.id)}', 'detail')">@Entry</button>
+          ${hasGraph ? `<button type="button" class="btn btn-ghost btn-xs" onclick="insertNoteMediaChip('${esc(it.id)}', 'graph')">@Graph</button>` : ''}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+window.insertNoteMediaChip = function (itemId, targetTab = 'detail') {
+  const item = items.find(x => String(x.id) === String(itemId));
+  const editor = document.getElementById('note-rich-editor');
+  const menu = document.getElementById('note-mention-menu');
+  if (menu) menu.style.display = 'none';
+  if (!item || !editor) return;
+
+  editor.focus();
+  const sel = window.getSelection();
+  if (sel && sel.rangeCount) {
+    const node = sel.anchorNode;
+    if (node && node.nodeType === Node.TEXT_NODE) {
+      const textBefore = node.textContent.slice(0, sel.anchorOffset);
+      const match = textBefore.match(/(?:^|\s)(@[^\s@]*)$/);
+      if (match) {
+        const range = document.createRange();
+        range.setStart(node, sel.anchorOffset - match[1].length);
+        range.setEnd(node, sel.anchorOffset);
+        range.deleteContents();
+      }
+    }
+  }
+
+  const isGraph = targetTab === 'graph';
+  const label = isGraph ? `@${item.title} · Graph` : `@${item.title}`;
+  const chipHtml = `&nbsp;<span class="note-tag-chip ${isGraph ? 'is-graph' : ''}" contenteditable="false" data-media-id="${esc(item.id)}" data-tag-tab="${esc(targetTab)}">${esc(label)}</span>&nbsp;`;
+  document.execCommand('insertHTML', false, chipHtml);
+};
+
+window.handleNoteTagClick = function (e) {
+  const chip = e.target.closest('.note-tag-chip');
+  if (!chip) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const mediaId = chip.dataset.mediaId;
+  const tab = chip.dataset.tagTab === 'graph' ? 'graph' : 'tracks';
+  if (mediaId) {
+    openDetailModal(mediaId, tab);
+  }
+};
+
 async function loadNotes(silent = false) {
   const container = document.getElementById('notes-container');
   if (!silent && notes.length === 0 && container) {
     container.innerHTML = `<div class="empty-state">Loading...</div>`;
   }
+
   const { data, error } = await db
     .from('notes')
     .select('id, content, created_at, updated_at')
     .order('created_at', { ascending: false });
-  if (!error && data) {
-    notes = data;
-    if (isAdmin) safeJsonSet('ml_notes', notes);
-  } else if (isAdmin) {
-    notes = safeJsonGet('ml_notes', []);
-  } else {
-    notes = [];
+
+  if (error) {
+    notes = isAdmin ? safeJsonGet('ml_notes', []) : [];
+    renderHome();
+    renderNotes();
+    return;
   }
+
+  notes = data || [];
+  if (isAdmin) safeJsonSet('ml_notes', notes);
   renderHome();
   renderNotes();
 }
@@ -3753,56 +4264,71 @@ async function loadNotes(silent = false) {
 window.renderNotes = function () {
   const container = document.getElementById('notes-container');
   if (!container) return;
-  const q = (document.getElementById('note-search')?.value || '').toLowerCase().trim();
-  const filtered = notes.filter(n => !q || (n.content || '').toLowerCase().includes(q));
 
-  if (!filtered.length) {
-    container.innerHTML = `<div class="empty-state">No notes.</div>`;
+  const q = (document.getElementById('note-search')?.value || '').toLowerCase().trim();
+  const filteredNotes = q
+    ? notes.filter(n => stripHtmlTags(n.content).toLowerCase().includes(q))
+    : notes;
+
+  if (!filteredNotes.length) {
+    container.innerHTML = `<div class="empty-state">No notes yet.</div>`;
     return;
   }
 
-  const authorName = profile.name || 'Archive';
-  const authorAvatar = profile.avatar || 'https://placehold.co/120x120/121215/52525b?text=+';
+  const avatar = profile.avatar || 'https://placehold.co/120x120/121215/52525b?text=+';
+  const name = profile.name || 'Archive';
 
-  container.innerHTML = filtered.map(n => `
-    <article class="post-card">
-      <div class="post-header">
-        <div class="post-author">
-          <img class="post-avatar" src="${esc(authorAvatar)}" alt="" loading="lazy" decoding="async">
-          <div>
-            <div class="post-author-name">${esc(authorName)}</div>
-            <div class="post-date">${esc(formatPostDate(n.created_at || n.updated_at))}</div>
+  container.innerHTML = filteredNotes.map(note => {
+    const cleanHtml = sanitizeNoteHtml(note.content);
+    const adminBtns = isAdmin ? `
+      <div class="btn-row">
+        <button type="button" class="btn btn-ghost btn-xs" onclick="openNoteModal('${esc(note.id)}')"><i data-lucide="pencil"></i></button>
+        <button type="button" class="btn btn-ghost btn-xs" onclick="deleteNote('${esc(note.id)}')"><i data-lucide="trash-2"></i></button>
+      </div>` : '';
+
+    return `
+      <article class="post-card">
+        <div class="post-header">
+          <div class="post-author">
+            <img class="post-avatar" src="${esc(avatar)}" alt="">
+            <div>
+              <div class="post-author-name">${esc(name)}</div>
+              <div class="post-date">${esc(formatPostDate(note.created_at || note.updated_at))}</div>
+            </div>
           </div>
+          ${adminBtns}
         </div>
-        ${isAdmin ? `
-          <button type="button" class="icon-close-btn" onclick="openNoteModal('${esc(n.id)}')" title="Edit">
-            <i data-lucide="pencil"></i>
-          </button>` : ''}
-      </div>
-      <div class="post-content">${esc(n.content)}</div>
-    </article>`).join('');
+        <div class="post-content" onclick="handleNoteTagClick(event)">${cleanHtml}</div>
+      </article>`;
+  }).join('');
   refreshIcons();
 };
 
 window.openNoteModal = function (id = null) {
   if (!isAdmin) return showToast('Admin required', 'lock');
-  document.getElementById('note-id').value = id || '';
+  document.getElementById('note-id').value = '';
+  const editor = document.getElementById('note-rich-editor');
+  const menu = document.getElementById('note-mention-menu');
   const delBtn = document.getElementById('btn-delete-note');
+  if (menu) menu.style.display = 'none';
 
   if (id) {
     const n = notes.find(x => String(x.id) === String(id));
     if (!n) return;
     document.getElementById('note-modal-title').textContent = 'Edit Note';
-    document.getElementById('note-content').value = n.content || '';
-    delBtn.style.display = 'inline-flex';
+    document.getElementById('note-id').value = n.id;
+    editor.innerHTML = sanitizeNoteHtml(n.content);
+    if (delBtn) delBtn.style.display = 'inline-flex';
   } else {
     document.getElementById('note-modal-title').textContent = 'New Note';
-    document.getElementById('note-content').value = '';
-    delBtn.style.display = 'none';
+    editor.innerHTML = '';
+    if (delBtn) delBtn.style.display = 'none';
   }
+
   document.getElementById('note-modal').classList.add('active');
   syncScrollLock();
   refreshIcons();
+  setTimeout(() => editor.focus(), 40);
 };
 
 window.closeNoteModal = function () {
@@ -3814,35 +4340,39 @@ window.saveNote = async function (e) {
   e.preventDefault();
   if (!isAdmin) return showToast('Admin required', 'lock');
 
-  const btn = document.getElementById('btn-publish-note');
-  btn.disabled = true;
-  btn.textContent = '...';
-
   const id = document.getElementById('note-id').value;
-  const content = document.getElementById('note-content').value.trim();
-  const now = new Date().toISOString();
+  const editor = document.getElementById('note-rich-editor');
+  const content = sanitizeNoteHtml(editor.innerHTML);
+  const plain = stripHtmlTags(content).trim();
+  const hasImg = Boolean(editor.querySelector('img'));
 
-  try {
-    const res = id
-      ? await db.from('notes').update({ content, updated_at: now }).eq('id', id)
-      : await db.from('notes').insert([{ content, created_at: now, updated_at: now }]);
-    if (res.error) throw res.error;
-    closeNoteModal();
-    await loadNotes(true);
-    showToast('Saved');
-  } catch (err) {
-    showToast(err.message, 'alert-circle');
-  } finally {
-    btn.disabled = false;
-    btn.textContent = 'Save';
-  }
+  if (!plain && !hasImg) return showToast('Write something first', 'alert-circle');
+
+  const now = new Date().toISOString();
+  const res = id
+    ? await db.from('notes').update({ content, updated_at: now }).eq('id', id)
+    : await db.from('notes').insert([{ content, created_at: now, updated_at: now }]);
+
+  if (res.error) return showToast(res.error.message, 'alert-circle');
+  closeNoteModal();
+  await loadNotes(true);
+  showToast('Published');
 };
 
-window.deleteNote = async function () {
+window.deleteNote = async function (id = null) {
   if (!isAdmin) return;
-  const id = document.getElementById('note-id').value;
-  if (!id) return;
-  const { error } = await db.from('notes').delete().eq('id', id);
+  const targetId = id || document.getElementById('note-id')?.value;
+  if (!targetId) return;
+
+  const targetNote = notes.find(n => String(n.id) === String(targetId));
+  if (targetNote) {
+    const tmp = document.createElement('div');
+    tmp.innerHTML = targetNote.content || '';
+    const imgUrls = [...tmp.querySelectorAll('img')].map(img => img.src).filter(Boolean);
+    if (imgUrls.length) await deleteStorageFilesByUrls(imgUrls);
+  }
+
+  const { error } = await db.from('notes').delete().eq('id', targetId);
   if (error) return showToast(error.message, 'alert-circle');
   closeNoteModal();
   await loadNotes(true);
@@ -3850,96 +4380,88 @@ window.deleteNote = async function () {
 };
 
 // ==============================================================================
-// 19. METADATA QUICK SEARCH
+// 18. METADATA SEARCH (ANILIST, TVMAZE, OPENLIBRARY, VNDB)
 // ==============================================================================
 window.quickSearch = async function () {
   if (!isAdmin) return;
   const q = document.getElementById('api-query').value.trim();
-  const src = document.getElementById('api-source').value;
+  const source = document.getElementById('api-source').value;
   const box = document.getElementById('api-results');
-  const btn = document.getElementById('btn-api-search');
   if (!q) return;
 
-  btn.disabled = true;
   box.style.display = 'block';
-  box.innerHTML = `<div style="padding:10px;color:var(--muted);font-size:12px;">Searching...</div>`;
+  box.innerHTML = `<div style="padding:10px;" class="muted">Searching...</div>`;
 
   try {
-    quickResults = [];
-    if (src.startsWith('anilist_')) {
-      const isAnime = src === 'anilist_anime';
-      const query = `query ($s: String, $t: MediaType) {
-        Page(perPage: 6) {
-          media(search: $s, type: $t) {
-            title { romaji english }
-            format countryOfOrigin episodes chapters volumes averageScore
-            coverImage { large }
-          }
-        }
-      }`;
+    if (source === 'anilist_anime' || source === 'anilist_manga') {
+      const mType = source === 'anilist_anime' ? 'ANIME' : 'MANGA';
+      const query = `query ($s: String, $t: MediaType) { Page(page: 1, perPage: 8) { media(search: $s, type: $t) { title { english romaji } type format episodes chapters volumes countryOfOrigin startDate { year } coverImage { extraLarge large } } } }`;
       const res = await fetch('https://graphql.anilist.co', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query, variables: { s: q, t: isAnime ? 'ANIME' : 'MANGA' } })
-      });
-      const json = await res.json();
-      quickResults = (json.data?.Page?.media || []).map(m => {
-        let subtype = isAnime ? 'anime' : 'manga';
-        if (isAnime) {
-          if (m.format === 'MOVIE') subtype = 'movie';
-          else if (m.format === 'OVA' || m.format === 'ONA' || m.format === 'SPECIAL') subtype = 'ova';
-          else if (m.countryOfOrigin === 'CN') subtype = 'donghua';
-        } else {
-          if (m.format === 'NOVEL') subtype = 'light_novel';
-          else if (m.countryOfOrigin === 'KR') subtype = 'manhwa';
-          else if (m.countryOfOrigin === 'CN') subtype = 'manhua';
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({ query, variables: { s: q, t: mType } })
+      }).then(r => r.json());
+
+      quickResults = (res.data?.Page?.media || []).map(m => {
+        let sub = 'anime';
+        if (m.format === 'NOVEL') sub = 'light_novel';
+        else if (m.format === 'MOVIE') sub = 'movie';
+        else if (m.format === 'OVA' || m.format === 'SPECIAL') sub = 'ova';
+        else if (m.type === 'MANGA') {
+          if (m.countryOfOrigin === 'KR') sub = 'manhwa';
+          else if (m.countryOfOrigin === 'CN') sub = 'manhua';
+          else sub = 'manga';
         }
         return {
-          title: m.title.english || m.title.romaji,
-          subtype,
-          total: isAnime ? (m.episodes || 0) : (subtype === 'light_novel' ? (m.volumes || 0) : (m.chapters || 0)),
-          rating: m.averageScore ? (m.averageScore / 10).toFixed(1) : '',
-          cover: m.coverImage?.large || ''
+          title: m.title?.english || m.title?.romaji || '',
+          subtype: sub,
+          total: sub === 'light_novel' ? (m.volumes || 0) : (m.type === 'ANIME' ? (m.episodes || 0) : (m.chapters || 0)),
+          unit: DEFAULT_UNITS[sub],
+          cover: m.coverImage?.extraLarge || m.coverImage?.large || '',
+          year: m.startDate?.year || ''
         };
       });
-    } else if (src === 'tvmaze') {
-      const res = await fetch(`https://api.tvmaze.com/search/shows?q=${encodeURIComponent(q)}`);
-      const data = await res.json();
-      quickResults = data.slice(0, 6).map(({ show }) => ({
-        title: show.name,
-        subtype: 'tv',
-        total: 0,
-        rating: show.rating?.average || '',
-        cover: show.image?.original || show.image?.medium || ''
-      }));
-    } else if (src === 'openlibrary') {
-      const res = await fetch(`https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=6`);
-      const data = await res.json();
-      quickResults = (data.docs || []).map(b => ({
-        title: b.title,
+    } else if (source === 'tvmaze') {
+      const res = await fetch(`https://api.tvmaze.com/search/shows?q=${encodeURIComponent(q)}`).then(r => r.json());
+      quickResults = (res || []).slice(0, 8).map(entry => {
+        const show = entry.show || {};
+        return {
+          title: show.name || '',
+          subtype: 'tv',
+          total: 0,
+          unit: 'Episode',
+          cover: show.image?.original || show.image?.medium || '',
+          year: (show.premiered || '').slice(0, 4)
+        };
+      });
+    } else if (source === 'openlibrary') {
+      const res = await fetch(`https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=8`).then(r => r.json());
+      quickResults = (res.docs || []).map(d => ({
+        title: d.title,
         subtype: 'book',
-        total: b.number_of_pages_median || 0,
-        rating: '',
-        cover: b.cover_i ? `https://covers.openlibrary.org/b/id/${b.cover_i}-L.jpg` : ''
+        total: d.number_of_pages_median || 0,
+        unit: 'Page',
+        cover: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-L.jpg` : '',
+        year: d.first_publish_year || ''
       }));
-    } else if (src === 'vndb') {
+    } else if (source === 'vndb') {
       const res = await fetch('https://api.vndb.org/kana/vn', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ filters: ['search', '=', q], fields: 'title,image.url,rating', results: 6 })
-      });
-      const data = await res.json();
-      quickResults = (data.results || []).map(v => ({
-        title: v.title,
+        body: JSON.stringify({ filters: ['search', '=', q], fields: 'title, released, image.url', results: 8 })
+      }).then(r => r.json());
+      quickResults = (res.results || []).map(v => ({
+        title: v.title || '',
         subtype: 'vn',
         total: 0,
-        rating: v.rating ? (v.rating / 10).toFixed(1) : '',
-        cover: v.image?.url || ''
+        unit: 'Route',
+        cover: v.image?.url || '',
+        year: (v.released || '').slice(0, 4)
       }));
     }
 
     if (!quickResults.length) {
-      box.innerHTML = `<div style="padding:10px;color:var(--muted);font-size:12px;">No matches</div>`;
+      box.innerHTML = `<div style="padding:10px;" class="muted">No results</div>`;
       return;
     }
 
@@ -3948,67 +4470,49 @@ window.quickSearch = async function () {
         <div class="search-item-left">
           <img src="${esc(r.cover || 'https://placehold.co/60x85/121215/52525b?text=+')}" alt="">
           <div style="min-width:0;">
-            <div style="font-weight:600;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(r.title)}</div>
-            <div class="muted">${esc(LABELS[r.subtype] || r.subtype)}${r.total ? ` · ${r.total}` : ''}</div>
+            <div style="font-size:12.5px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(r.title)}</div>
+            <div style="font-size:11px; color:var(--muted);">${esc(LABELS[r.subtype] || r.subtype)}${r.year ? ' · ' + esc(r.year) : ''}</div>
           </div>
         </div>
         <div class="search-item-actions">
-          <button type="button" class="btn btn-ghost btn-xs" onclick="applySearchResult(${i}, true)">Add Category</button>
-          <button type="button" class="btn btn-primary btn-xs" onclick="applySearchResult(${i}, false)">Fill</button>
+          <button type="button" class="btn btn-ghost btn-xs" onclick="applyCoverOnly(${i})">Cover</button>
+          <button type="button" class="btn btn-primary btn-xs" onclick="applyFullResult(${i})">Fill</button>
         </div>
       </div>`).join('');
-  } catch (err) {
-    box.innerHTML = `<div style="padding:10px;color:var(--muted);font-size:12px;">${esc(err.message)}</div>`;
-  } finally {
-    btn.disabled = false;
+  } catch {
+    box.innerHTML = `<div style="padding:10px;" class="muted">Failed</div>`;
   }
 };
 
-window.applySearchResult = function (idx, appendTrack = false) {
+window.applyCoverOnly = function (idx) {
+  const r = quickResults[idx];
+  if (!r?.cover) return;
+  document.getElementById('f-cover').value = r.cover;
+  syncPreviewElement('f-cover-preview', r.cover);
+  document.getElementById('api-results').style.display = 'none';
+  showToast('Cover applied', 'image');
+};
+
+window.applyFullResult = function (idx) {
   const r = quickResults[idx];
   if (!r) return;
-
-  if (!appendTrack) {
-    document.getElementById('f-title').value = r.title;
-    if (r.rating) document.getElementById('f-rating').value = r.rating;
-    if (r.cover) {
-      document.getElementById('f-cover').value = r.cover;
-      syncPreviewElement('f-cover-preview', r.cover);
-    }
-
-    const firstRow = document.querySelector('#tracks-container .track-card');
-    if (firstRow) {
-      const rowId = firstRow.id;
-      pickRowCategory(rowId, r.subtype, LABELS[r.subtype] || r.subtype);
-      firstRow.querySelector('.t-tot').value = r.total || 0;
-    }
-  } else {
-    if (!document.getElementById('f-title').value.trim()) {
-      document.getElementById('f-title').value = r.title;
-    }
-    if (!document.getElementById('f-cover').value.trim() && r.cover) {
-      document.getElementById('f-cover').value = r.cover;
-      syncPreviewElement('f-cover-preview', r.cover);
-    }
-    addTrackRow({
-      subtype: r.subtype,
-      status: 'ongoing',
-      progress: 0,
-      total_units: r.total || 0,
-      unit_label: DEFAULT_UNITS[r.subtype] || 'Episode'
-    });
+  document.getElementById('f-title').value = r.title;
+  if (r.cover) {
+    document.getElementById('f-cover').value = r.cover;
+    syncPreviewElement('f-cover-preview', r.cover);
   }
-
+  document.getElementById('tracks-container').innerHTML = '';
+  addTrackRow({ subtype: r.subtype, status: 'ongoing', progress: 0, total_units: r.total, unit_label: r.unit });
   document.getElementById('api-results').style.display = 'none';
+  showToast('Filled', 'sparkles');
 };
 
 // ==============================================================================
-// 20. BACKUP EXPORT & IMPORT
+// 19. BACKUP & RESTORE
 // ==============================================================================
 window.exportBackup = function () {
   if (!isAdmin) return showToast('Admin required', 'lock');
-  const data = { version: 5, exported_at: new Date().toISOString(), profile, preferences: userPrefs, items, notes };
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify({ exported_at: new Date().toISOString(), profile, prefs: userPrefs, items, notes }, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `medialist-${new Date().toISOString().slice(0, 10)}.json`;
@@ -4016,54 +4520,38 @@ window.exportBackup = function () {
   showToast('Exported', 'download');
 };
 
-window.importBackup = async function (input) {
+window.importBackup = function (inputEl) {
   if (!isAdmin) {
-    input.value = '';
+    inputEl.value = '';
     return showToast('Admin required', 'lock');
   }
-  const file = input.files?.[0];
+  const file = inputEl.files?.[0];
   if (!file) return;
-  try {
-    const parsed = JSON.parse(await file.text());
-
-    if (parsed.preferences) {
-      if (Array.isArray(parsed.preferences.graphColors)) userPrefs.graphColors = parsed.preferences.graphColors;
-      if (parsed.preferences.formatDurations) userPrefs.formatDurations = { ...DEFAULT_FORMAT_DURATIONS, ...parsed.preferences.formatDurations };
-      safeJsonSet('ml_prefs', userPrefs);
-    }
-
-    if (parsed.profile) {
-      profile = { ...DEFAULT_PROFILE, ...parsed.profile };
-      safeJsonSet('ml_profile', profile);
-      renderProfile();
-      await db.from('site_profile').upsert({
-        id: 'main',
-        name: profile.name,
-        handle: profile.handle,
-        avatar: profile.avatar,
-        banner: profile.banner,
-        bio: profile.bio,
-        socials: buildSocialsPayloadForSupabase(),
-        updated_at: new Date().toISOString()
-      });
-    }
-
-    if (Array.isArray(parsed.items) && parsed.items.length) {
-      const rows = parsed.items.map(({ id, ...rest }) => rest);
-      const { error } = await db.from('media_logs').insert(rows);
-      if (error) throw error;
+  const reader = new FileReader();
+  reader.onload = async (ev) => {
+    try {
+      const parsed = JSON.parse(ev.target.result);
+      const list = Array.isArray(parsed) ? parsed : (parsed.items || []);
+      for (const it of list) {
+        await db.from('media_logs').insert([{
+          title: it.title,
+          category: it.category || 'anime',
+          media_subtype: it.media_subtype || it.category || 'anime',
+          status: it.status || 'ongoing',
+          progress: Number(it.progress) || 0,
+          total_units: Number(it.total_units) || 0,
+          unit_label: it.unit_label || 'Episode',
+          rating: it.rating ?? null,
+          cover_url: it.cover_url || '',
+          metadata_json: it.metadata_json || {}
+        }]);
+      }
       await loadItems(true);
+      showToast('Imported', 'upload');
+    } catch {
+      showToast('Invalid JSON', 'alert-circle');
     }
-    if (Array.isArray(parsed.notes) && parsed.notes.length) {
-      const nRows = parsed.notes.map(({ id, ...rest }) => rest);
-      const { error } = await db.from('notes').insert(nRows);
-      if (error) throw error;
-      await loadNotes(true);
-    }
-    showToast('Imported', 'check');
-  } catch (err) {
-    showToast(err.message, 'alert-circle');
-  } finally {
-    input.value = '';
-  }
+  };
+  reader.readAsText(file);
+  inputEl.value = '';
 };
