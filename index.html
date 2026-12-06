@@ -22,11 +22,6 @@
       </button>
 
       <div class="topbar-actions">
-        <button type="button" id="btn-add-entry" class="btn btn-primary btn-sm" style="display:none;" onclick="openModal()">
-          <i data-lucide="plus"></i>
-          <span>Entry</span>
-        </button>
-
         <div class="nav-menu-wrap">
           <button type="button" id="btn-nav-toggle" class="icon-menu-btn" onclick="toggleNavMenu(event)" aria-label="Menu" title="Menu">
             <i data-lucide="menu"></i>
@@ -86,51 +81,10 @@
 
     <!-- PAGE 1: HOME -->
     <section id="page-home" class="page active">
-      <div class="home-stack">
-
-        <div class="home-block">
-          <div class="section-header-row">
-            <h2 class="section-title">Overview</h2>
-            <button type="button" class="link-action-btn" onclick="switchPage('stats')">
-              <span>Stats</span>
-              <i data-lucide="arrow-right"></i>
-            </button>
-          </div>
-          <div id="home-stats-grid" class="home-stats-grid"></div>
-        </div>
-
-        <div class="home-block">
-          <div class="section-header-row">
-            <div>
-              <h2 class="section-title">In Progress &amp; Planned</h2>
-              <p class="muted">Active rotation</p>
-            </div>
-            <button type="button" class="link-action-btn" onclick="switchPage('list')">
-              <span>View all</span>
-              <i data-lucide="arrow-right"></i>
-            </button>
-          </div>
-          <div id="home-media-list" class="home-media-grid"></div>
-        </div>
-
-        <div class="home-block">
-          <div class="section-header-row">
-            <div>
-              <h2 class="section-title">Recent Notes</h2>
-              <p class="muted">Latest logs</p>
-            </div>
-            <button type="button" class="link-action-btn" onclick="switchPage('notes')">
-              <span>All notes</span>
-              <i data-lucide="arrow-right"></i>
-            </button>
-          </div>
-          <div id="home-notes-list" class="home-notes-stack"></div>
-        </div>
-
-      </div>
+      <div id="home-dashboard" class="home-stack"></div>
     </section>
 
-    <!-- PAGE 2: MEDIA LIST -->
+    <!-- PAGE 2: MEDIA LIST (SINGLE-LINE COMPACT TOOLBAR) -->
     <section id="page-list" class="page">
       <div class="filter-bar-single">
         <div class="search-wrap">
@@ -138,18 +92,18 @@
           <input type="text" id="search-input" class="input" placeholder="Search..." oninput="renderList()">
         </div>
 
-        <!-- NON-MODAL CASCADING FILTER POPOVER -->
+        <!-- NON-MODAL FILTER POPOVER -->
         <div id="cascading-filter-wrap" class="cascade-wrap">
-          <button type="button" id="btn-open-filters" class="btn btn-ghost filter-trigger-btn" onclick="toggleFilterPopover(event)" title="Filter">
+          <button type="button" id="btn-open-filters" class="btn btn-ghost toolbar-btn" onclick="toggleFilterPopover(event)" title="Filter">
             <i data-lucide="sliders-horizontal"></i>
-            <span>Filter</span>
+            <span class="btn-label-hide">Filter</span>
             <span id="filter-active-badge" class="filter-badge" style="display:none;">0</span>
           </button>
 
           <div id="filter-popover-shell" class="cascade-shell right-anchor" onclick="event.stopPropagation()">
             <div class="cascade-panel level-1">
               <div class="cascade-head">
-                <span>Filter By</span>
+                <span>Filter</span>
                 <button type="button" class="cascade-clear-btn" onclick="resetAllFilters(event)">Reset</button>
               </div>
               <div id="filter-l1-list" class="cascade-list"></div>
@@ -166,16 +120,16 @@
 
         <!-- NON-MODAL SORT POPOVER -->
         <div id="sort-popover-wrap" class="cascade-wrap">
-          <button type="button" id="btn-open-sort" class="btn btn-ghost filter-trigger-btn" onclick="toggleSortPopover(event)" title="Sort">
+          <button type="button" id="btn-open-sort" class="btn btn-ghost toolbar-btn" onclick="toggleSortPopover(event)" title="Sort">
             <i id="sort-dir-icon" data-lucide="arrow-down-wide-narrow"></i>
-            <span id="sort-btn-label">Rating</span>
+            <span id="sort-btn-label" class="btn-label-hide">Rating</span>
           </button>
 
           <div id="sort-popover-shell" class="cascade-shell right-anchor single-panel" onclick="event.stopPropagation()">
             <div class="cascade-panel level-1">
               <div class="cascade-head">
-                <span>Sort By</span>
-                <button type="button" id="btn-toggle-sort-dir" class="cascade-dir-btn" onclick="toggleSortDirection(event)" title="Switch Direction">
+                <span>Sort</span>
+                <button type="button" id="btn-toggle-sort-dir" class="cascade-dir-btn" onclick="toggleSortDirection(event)" title="Direction">
                   <i id="sort-menu-dir-icon" data-lucide="arrow-down"></i>
                   <span id="sort-menu-dir-text">Highest</span>
                 </button>
@@ -185,13 +139,13 @@
           </div>
         </div>
 
-        <!-- BATCH EDIT TOGGLE BUTTON -->
-        <button type="button" id="btn-batch-toggle" class="btn btn-ghost filter-trigger-btn" style="display:none;" onclick="toggleBatchMode(null, this)" title="Batch Edit">
+        <!-- BATCH EDIT TOGGLE -->
+        <button type="button" id="btn-batch-toggle" class="btn btn-ghost toolbar-btn" style="display:none;" onclick="toggleBatchMode(null, this)" title="Batch">
           <i data-lucide="check-square"></i>
-          <span>Batch</span>
+          <span class="btn-label-hide">Batch</span>
         </button>
 
-        <!-- View Switch -->
+        <!-- VIEW SWITCH -->
         <div class="view-toggle">
           <button type="button" id="btn-view-grid" class="active" onclick="setView('grid')" title="Grid" aria-label="Grid">
             <i data-lucide="layout-grid"></i>
@@ -200,6 +154,12 @@
             <i data-lucide="list"></i>
           </button>
         </div>
+
+        <!-- + ENTRY BUTTON -->
+        <button type="button" id="btn-add-entry" class="btn btn-primary toolbar-btn" style="display:none;" onclick="openModal()" title="New Entry">
+          <i data-lucide="plus"></i>
+          <span class="btn-label-hide">Entry</span>
+        </button>
       </div>
 
       <div id="media-container" class="media-grid"></div>
@@ -215,9 +175,9 @@
       <div class="filter-bar-single">
         <div class="search-wrap">
           <i data-lucide="search" class="input-icon"></i>
-          <input type="text" id="note-search" class="input" placeholder="Search..." oninput="renderNotes()">
+          <input type="text" id="note-search" class="input" placeholder="Search notes or @tags..." oninput="renderNotes()">
         </div>
-        <button type="button" id="btn-new-note" class="btn btn-primary btn-sm" style="display:none;" onclick="openNoteModal()">
+        <button type="button" id="btn-new-note" class="btn btn-primary toolbar-btn" style="display:none;" onclick="openNoteModal()">
           <i data-lucide="plus"></i>
           <span>Note</span>
         </button>
@@ -240,13 +200,13 @@
           </div>
 
           <div class="ai-topbar-actions">
-            <button type="button" class="btn btn-ghost btn-xs" onclick="clearAiChat()" title="New Chat">
+            <button type="button" class="btn btn-ghost btn-xs" onclick="clearAiChat()" title="Reset Chat">
               <i data-lucide="rotate-ccw"></i>
               <span>Reset</span>
             </button>
-            <button type="button" class="btn btn-ghost btn-xs" onclick="switchPage('settings'); switchSettingsTab('account');" title="Configure API Key">
+            <button type="button" class="btn btn-ghost btn-xs" onclick="switchPage('settings'); switchSettingsTab('account');" title="API Key">
               <i data-lucide="key"></i>
-              <span>API Key</span>
+              <span>Key</span>
             </button>
           </div>
         </div>
@@ -255,13 +215,13 @@
 
         <div class="ai-bottom-dock">
           <div class="ai-quick-row">
-            <button type="button" class="ai-chip" onclick="useQuickPrompt('Summarize my archive stats and suggest what I should watch or read next.')">Archive Insights</button>
-            <button type="button" class="ai-chip" onclick="useQuickPrompt('Set all Planned anime entries to In Progress.')">Bulk Update Status</button>
-            <button type="button" class="ai-chip" onclick="useQuickPrompt('Create a new note summarizing my current progress.')">Draft Note</button>
+            <button type="button" class="ai-chip" onclick="useQuickPrompt('Rekomendasiin tontonan/bacaan baru yang mirip selera top rated gw')">Rekomendasi</button>
+            <button type="button" class="ai-chip" onclick="useQuickPrompt('Analisis pola rating dan streak 9+ di archive gw')">Analisis Stats</button>
+            <button type="button" class="ai-chip" onclick="useQuickPrompt('Buatin note singkat tentang progress tontonan gw')">Draft Note</button>
           </div>
 
           <form onsubmit="handleAiSubmit(event)" class="ai-composer">
-            <textarea id="ai-prompt-input" class="ai-textarea" rows="1" placeholder="Ask about your archive or command updates (e.g., Set Frieren rating to 9.5)..." oninput="autoResizeAiInput(this)" onkeydown="handleAiKeydown(event)"></textarea>
+            <textarea id="ai-prompt-input" class="ai-textarea" rows="1" placeholder="Tanya apa aja atau suruh update data..." oninput="autoResizeAiInput(this)" onkeydown="handleAiKeydown(event)"></textarea>
             <button type="submit" id="btn-ai-send" class="btn btn-primary ai-send-btn" title="Send">
               <i data-lucide="arrow-up"></i>
             </button>
@@ -298,7 +258,7 @@
             <div class="row-between">
               <div>
                 <h3>Account</h3>
-                <p class="muted">Admin authentication</p>
+                <p class="muted">Admin access</p>
               </div>
               <span id="auth-status-text" class="status-pill">Guest</span>
             </div>
@@ -320,22 +280,21 @@
               </button>
             </div>
 
-            <!-- GROQ API CONFIGURATION (STORED LOCALLY IN BROWSER) -->
             <div class="settings-subsection">
               <div class="row-between">
                 <div>
-                  <h4>Groq AI Integration</h4>
-                  <p class="muted">Stored locally in your browser to keep public repositories safe</p>
+                  <h4>Groq AI</h4>
+                  <p class="muted">Stored locally in browser</p>
                 </div>
                 <span id="groq-key-status" class="status-pill">Not Set</span>
               </div>
               <div class="grid-2">
                 <div class="field">
-                  <label>Groq API Key</label>
+                  <label>API Key</label>
                   <input type="password" id="set-groq-key" class="input" placeholder="gsk_...">
                 </div>
                 <div class="field">
-                  <label>Chat Model</label>
+                  <label>Model</label>
                   <div class="c-select" data-cselect="groqModel">
                     <input type="hidden" id="set-groq-model" value="auto">
                     <button type="button" class="c-trigger" onclick="toggleCSelect('groqModel', event)">
@@ -353,8 +312,8 @@
                 </div>
               </div>
               <div class="btn-row">
-                <button type="button" class="btn btn-primary btn-sm" onclick="saveGroqSettings()">Save AI Key</button>
-                <button type="button" class="btn btn-ghost btn-sm" onclick="clearGroqSettings()">Remove Key</button>
+                <button type="button" class="btn btn-primary btn-sm" onclick="saveGroqSettings()">Save Key</button>
+                <button type="button" class="btn btn-ghost btn-sm" onclick="clearGroqSettings()">Remove</button>
               </div>
             </div>
           </div>
@@ -366,7 +325,7 @@
             <div class="row-between">
               <div>
                 <h3>Profile</h3>
-                <p class="muted">Public identity &amp; links</p>
+                <p class="muted">Public identity</p>
               </div>
               <button type="submit" class="btn btn-primary btn-sm">Save</button>
             </div>
@@ -447,7 +406,7 @@
             <div class="row-between">
               <div>
                 <h3>Preferences</h3>
-                <p class="muted">Graph colors &amp; format durations</p>
+                <p class="muted">Graph colors &amp; durations</p>
               </div>
               <button type="submit" class="btn btn-primary btn-sm">Save</button>
             </div>
@@ -465,7 +424,7 @@
 
             <div class="settings-subsection">
               <div class="row-between">
-                <h4>Unit Duration (Minutes)</h4>
+                <h4>Minutes / Unit</h4>
                 <button type="button" class="btn btn-ghost btn-xs" onclick="resetFormatDurations()">Reset</button>
               </div>
               <div id="format-durations-editor" class="durations-grid"></div>
@@ -478,17 +437,17 @@
           <div class="settings-card">
             <div>
               <h3>Backup</h3>
-              <p class="muted">Export or restore archive JSON</p>
+              <p class="muted">JSON export &amp; restore</p>
             </div>
 
             <div class="btn-row">
               <button type="button" class="btn btn-ghost btn-sm" onclick="exportBackup()">
                 <i data-lucide="download"></i>
-                <span>Export JSON</span>
+                <span>Export</span>
               </button>
               <label class="btn btn-ghost btn-sm upload-btn">
                 <i data-lucide="upload"></i>
-                <span>Import JSON</span>
+                <span>Import</span>
                 <input type="file" accept="application/json,.json" hidden onchange="importBackup(this)">
               </label>
             </div>
@@ -499,20 +458,138 @@
     </section>
   </main>
 
-  <!-- BATCH FLOATING ACTION DOCK -->
+  <!-- NON-MODAL FLOATING BATCH DOCK & QUICK EDITOR POPOVER -->
   <div id="batch-floating-bar" class="batch-floating-bar" style="display:none;">
-    <div class="batch-bar-group">
-      <span id="batch-selected-count" class="batch-count-pill">0 selected</span>
-      <span class="batch-bar-divider"></span>
-      <button type="button" class="btn btn-ghost btn-xs" onclick="selectAllFilteredBatch()">Select All</button>
-      <button type="button" class="btn btn-ghost btn-xs" onclick="clearBatchSelection()">Clear</button>
+    <div id="batch-nonmodal-popover" class="batch-nonmodal-popover" style="display:none;" onclick="event.stopPropagation()">
+      <div class="batch-pop-head">
+        <span id="batch-pop-title">Edit 0 Selected</span>
+        <button type="button" class="icon-close-btn" onclick="closeBatchPopover()" aria-label="Close">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+
+      <!-- Step 1: Compact Non-Modal Form -->
+      <div id="batch-step-form" class="batch-pop-body">
+        <div class="batch-pop-grid">
+          <div class="field">
+            <label>Status</label>
+            <div class="c-select" data-cselect="batchStatus">
+              <input type="hidden" id="batch-status-action" value="keep">
+              <button type="button" class="c-trigger open-up-force" onclick="toggleCSelect('batchStatus', event)">
+                <span id="label-batchStatus">No Change</span>
+                <i data-lucide="chevron-down"></i>
+              </button>
+              <div class="c-menu" onclick="event.stopPropagation()">
+                <div class="c-opt active" data-val="keep" onclick="pickCSelect('batchStatus','keep',onBatchFieldChange,'No Change')">No Change</div>
+                <div class="c-opt" data-val="ongoing" onclick="pickCSelect('batchStatus','ongoing',onBatchFieldChange,'In Progress')">In Progress</div>
+                <div class="c-opt" data-val="completed" onclick="pickCSelect('batchStatus','completed',onBatchFieldChange,'Completed (Auto-fill)')">Completed (Auto-fill)</div>
+                <div class="c-opt" data-val="planned" onclick="pickCSelect('batchStatus','planned',onBatchFieldChange,'Planned')">Planned</div>
+                <div class="c-opt" data-val="on_hold" onclick="pickCSelect('batchStatus','on_hold',onBatchFieldChange,'On Hold')">On Hold</div>
+                <div class="c-opt" data-val="dropped" onclick="pickCSelect('batchStatus','dropped',onBatchFieldChange,'Dropped')">Dropped</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>Rating</label>
+            <div class="c-select" data-cselect="batchRating">
+              <input type="hidden" id="batch-rating-action" value="keep">
+              <button type="button" class="c-trigger open-up-force" onclick="toggleCSelect('batchRating', event)">
+                <span id="label-batchRating">No Change</span>
+                <i data-lucide="chevron-down"></i>
+              </button>
+              <div class="c-menu right-align" onclick="event.stopPropagation()">
+                <div class="c-opt active" data-val="keep" onclick="pickCSelect('batchRating','keep',onBatchRatingActionChange,'No Change')">No Change</div>
+                <div class="c-opt" data-val="set" onclick="pickCSelect('batchRating','set',onBatchRatingActionChange,'Set Score')">Set Score</div>
+                <div class="c-opt" data-val="auto_graph" onclick="pickCSelect('batchRating','auto_graph',onBatchRatingActionChange,'Auto from Graph')">Auto from Graph</div>
+                <div class="c-opt" data-val="reset" onclick="pickCSelect('batchRating','reset',onBatchRatingActionChange,'Clear Rating')">Clear Rating</div>
+              </div>
+            </div>
+          </div>
+
+          <div id="batch-rating-val-wrap" class="field" style="display:none;">
+            <label>Score (0–10)</label>
+            <input type="number" id="batch-rating-value" class="input" step="0.1" min="0" max="10" placeholder="8.5" oninput="onBatchFieldChange()">
+          </div>
+
+          <div class="field">
+            <label>Rewatch</label>
+            <div class="c-select" data-cselect="batchRewatch">
+              <input type="hidden" id="batch-rewatch-action" value="keep">
+              <button type="button" class="c-trigger open-up-force" onclick="toggleCSelect('batchRewatch', event)">
+                <span id="label-batchRewatch">No Change</span>
+                <i data-lucide="chevron-down"></i>
+              </button>
+              <div class="c-menu" onclick="event.stopPropagation()">
+                <div class="c-opt active" data-val="keep" onclick="pickCSelect('batchRewatch','keep',onBatchRewatchActionChange,'No Change')">No Change</div>
+                <div class="c-opt" data-val="inc" onclick="pickCSelect('batchRewatch','inc',onBatchRewatchActionChange,'+1 Rewatch')">+1 Rewatch</div>
+                <div class="c-opt" data-val="set" onclick="pickCSelect('batchRewatch','set',onBatchRewatchActionChange,'Set Count')">Set Count</div>
+                <div class="c-opt" data-val="reset" onclick="pickCSelect('batchRewatch','reset',onBatchRewatchActionChange,'Reset (0)')">Reset (0)</div>
+              </div>
+            </div>
+          </div>
+
+          <div id="batch-rewatch-val-wrap" class="field" style="display:none;">
+            <label>Rewatch Count</label>
+            <input type="number" id="batch-rewatch-value" class="input" step="1" min="0" placeholder="1" oninput="onBatchFieldChange()">
+          </div>
+
+          <div class="field">
+            <label>Graph</label>
+            <div class="c-select" data-cselect="batchGraph">
+              <input type="hidden" id="batch-graph-action" value="keep">
+              <button type="button" class="c-trigger open-up-force" onclick="toggleCSelect('batchGraph', event)">
+                <span id="label-batchGraph">No Change</span>
+                <i data-lucide="chevron-down"></i>
+              </button>
+              <div class="c-menu right-align" onclick="event.stopPropagation()">
+                <div class="c-opt active" data-val="keep" onclick="pickCSelect('batchGraph','keep',onBatchFieldChange,'No Change')">No Change</div>
+                <div class="c-opt" data-val="clear_scores" onclick="pickCSelect('batchGraph','clear_scores',onBatchFieldChange,'Clear Scores')">Clear Scores</div>
+                <div class="c-opt" data-val="reset_all" onclick="pickCSelect('batchGraph','reset_all',onBatchFieldChange,'Delete Graph')">Delete Graph</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <button type="button" id="btn-batch-delete-toggle" class="batch-danger-toggle-btn" onclick="toggleBatchDeleteMode()">
+          <i data-lucide="trash-2"></i>
+          <span>Delete Selected</span>
+          <span id="batch-delete-pill" class="status-pill">Off</span>
+        </button>
+
+        <div class="batch-pop-foot">
+          <button type="button" class="btn btn-ghost btn-xs" onclick="closeBatchPopover()">Close</button>
+          <button type="button" id="btn-batch-review" class="btn btn-primary btn-xs" disabled onclick="goToBatchConfirm()">Review</button>
+        </div>
+      </div>
+
+      <!-- Step 2: Inline Confirmation -->
+      <div id="batch-step-confirm" class="batch-pop-body" style="display:none;">
+        <p class="muted" id="batch-confirm-subtitle">Changes:</p>
+        <ul id="batch-confirm-summary-list" class="batch-summary-list"></ul>
+        <div id="batch-confirm-titles" class="batch-titles-preview"></div>
+        <div class="batch-pop-foot">
+          <button type="button" class="btn btn-ghost btn-xs" onclick="backToBatchForm()">Back</button>
+          <button type="button" id="btn-batch-execute" class="btn btn-primary btn-xs" onclick="executeBatchEdit()">Apply</button>
+        </div>
+      </div>
     </div>
-    <div class="batch-bar-group">
-      <button type="button" id="btn-open-batch-modal" class="btn btn-primary btn-xs" disabled onclick="openBatchModal()">
+
+    <!-- Floating Bar Controls -->
+    <div class="batch-bar-left">
+      <span id="batch-selected-count" class="batch-count-pill">0</span>
+      <button type="button" class="btn btn-ghost btn-xs" onclick="selectAllFilteredBatch()" title="Select All">All</button>
+      <button type="button" class="btn btn-ghost btn-xs" onclick="clearBatchSelection()" title="Clear">Clear</button>
+    </div>
+
+    <div class="batch-bar-right">
+      <button type="button" id="btn-open-batch-modal" class="btn btn-primary btn-xs" disabled onclick="toggleBatchPopover(event)">
         <i data-lucide="sliders"></i>
         <span>Edit</span>
       </button>
-      <button type="button" class="btn btn-ghost btn-xs" onclick="toggleBatchMode(false)">Done</button>
+      <button type="button" class="icon-close-btn" onclick="toggleBatchMode(false)" title="Exit Batch">
+        <i data-lucide="x"></i>
+      </button>
     </div>
   </div>
 
@@ -559,13 +636,13 @@
               </div>
               <div id="entry-delete-l2" class="cascade-panel level-2" style="width:205px; display:none;">
                 <div class="cascade-head">
-                  <span>Confirm Delete</span>
+                  <span>Confirm</span>
                 </div>
                 <div class="cascade-confirm-body">
-                  <p class="cascade-confirm-text">Delete this entry permanently?</p>
+                  <p class="cascade-confirm-text">Delete permanently?</p>
                   <div class="cascade-confirm-actions">
                     <button type="button" class="btn btn-ghost btn-xs" onclick="closeDeleteConfirmLevel(event)">Cancel</button>
-                    <button type="button" id="btn-confirm-delete-entry" class="btn btn-danger btn-xs" onclick="handleDelete()">Yes, Delete</button>
+                    <button type="button" id="btn-confirm-delete-entry" class="btn btn-danger btn-xs" onclick="handleDelete()">Delete</button>
                   </div>
                 </div>
               </div>
@@ -627,11 +704,11 @@
                     <label>Rating</label>
                     <button type="button" class="mini-text-btn" onclick="autoCalcRatingFromGraph()" title="Average from Graph">Auto</button>
                   </div>
-                  <input type="number" id="f-rating" class="input" step="0.1" min="0" max="10" placeholder="8.5">
+                  <input type="text" inputmode="decimal" id="f-rating" class="input" placeholder="8.5" onblur="formatDecimalInput(this)">
                 </div>
                 <div class="field">
                   <label>Rewatch</label>
-                  <input type="number" id="f-rewatch" class="input" step="1" min="0" placeholder="0" title="Rewatch count (1 = 2x total units)">
+                  <input type="number" id="f-rewatch" class="input" step="1" min="0" placeholder="0">
                 </div>
               </div>
 
@@ -653,7 +730,7 @@
             </div>
           </div>
 
-          <!-- Sub-Menu Switcher: Entries vs Graph -->
+          <!-- Sub-Menu Switcher -->
           <div class="sub-tabs-bar">
             <button type="button" class="sub-tab-btn active" data-edittab="tracks" onclick="switchEditSubTab('tracks')">
               <i data-lucide="layers"></i>
@@ -680,7 +757,7 @@
           <!-- Sub-Tab 2: Graph -->
           <div id="edit-panel-ratings" class="field" style="display:none;">
             <div class="row-between">
-              <label>Episode / Chapter Groups</label>
+              <label>Groups</label>
               <button type="button" class="btn btn-ghost btn-xs" onclick="addRatingGroup()">
                 <i data-lucide="plus"></i>
                 <span>Add Group</span>
@@ -698,9 +775,9 @@
     </div>
   </div>
 
-  <!-- MODAL 3: NOTE EDITOR -->
+  <!-- MODAL 3: RICH NOTE EDITOR -->
   <div id="note-modal" class="modal-overlay" onclick="if(event.target===this) closeNoteModal()">
-    <div class="modal-card">
+    <div class="modal-card modal-lg">
       <div class="modal-head">
         <h3 id="note-modal-title">New Note</h3>
         <button type="button" class="icon-close-btn" onclick="closeNoteModal()" aria-label="Close">
@@ -710,9 +787,46 @@
       <form onsubmit="saveNote(event)" class="modal-form-shell">
         <div class="modal-body">
           <input type="hidden" id="note-id">
-          <div class="field">
-            <label>Content</label>
-            <textarea id="note-content" class="textarea" rows="6" placeholder="Write..." required></textarea>
+
+          <!-- Rich Formatting Toolbar -->
+          <div class="note-toolbar">
+            <button type="button" class="note-tool-btn" onclick="execNoteCmd('bold')" title="Bold">
+              <i data-lucide="bold"></i>
+            </button>
+            <button type="button" class="note-tool-btn" onclick="execNoteCmd('italic')" title="Italic">
+              <i data-lucide="italic"></i>
+            </button>
+            <button type="button" class="note-tool-btn" onclick="execNoteCmd('underline')" title="Underline">
+              <i data-lucide="underline"></i>
+            </button>
+            <button type="button" class="note-tool-btn" onclick="execNoteCmd('strikeThrough')" title="Strikethrough">
+              <i data-lucide="strikethrough"></i>
+            </button>
+            <span class="bar-divider"></span>
+            <button type="button" class="note-tool-btn" onclick="execNoteCmd('insertUnorderedList')" title="Bullet List">
+              <i data-lucide="list"></i>
+            </button>
+            <button type="button" class="note-tool-btn" onclick="insertNoteQuote()" title="Quote">
+              <i data-lucide="quote"></i>
+            </button>
+            <span class="bar-divider"></span>
+            <label class="note-tool-btn upload-btn" title="Upload Image">
+              <i data-lucide="image-plus"></i>
+              <input type="file" accept="image/*" hidden onchange="uploadNoteImageFile(this)">
+            </label>
+            <button type="button" class="note-tool-btn" onclick="openNoteImageUrlPrompt()" title="Insert Image URL">
+              <i data-lucide="link"></i>
+            </button>
+            <button type="button" class="note-tool-btn note-tag-trigger" onclick="triggerNoteMentionManual(event)" title="Tag Media / Graph">
+              <i data-lucide="at-sign"></i>
+              <span>Tag</span>
+            </button>
+          </div>
+
+          <!-- Rich Contenteditable Area + @Mention Autocomplete -->
+          <div class="note-editor-wrap">
+            <div id="note-rich-editor" class="note-rich-editor" contenteditable="true" data-placeholder="Write note... Type @ to link media or graph" oninput="handleNoteEditorInput()" onkeydown="handleNoteEditorKeydown(event)"></div>
+            <div id="note-mention-menu" class="note-mention-menu" style="display:none;"></div>
           </div>
         </div>
 
@@ -752,135 +866,6 @@
           <button type="submit" class="btn btn-primary">Apply</button>
         </div>
       </form>
-    </div>
-  </div>
-
-  <!-- MODAL 5: BATCH EDIT & CONFIRMATION (CUSTOM CONTROLS ONLY, NO NATIVE SELECTS) -->
-  <div id="batch-modal" class="modal-overlay" onclick="if(event.target===this) closeBatchModal()">
-    <div class="modal-card">
-      <div class="modal-head">
-        <h3 id="batch-modal-title">Batch Edit (0 items)</h3>
-        <button type="button" class="icon-close-btn" onclick="closeBatchModal()" aria-label="Close">
-          <i data-lucide="x"></i>
-        </button>
-      </div>
-
-      <!-- STEP 1: CUSTOM BATCH EDIT OPTIONS -->
-      <div id="batch-step-form" class="modal-form-shell">
-        <div class="modal-body">
-          <div class="field">
-            <label>Status Action</label>
-            <div class="c-select" data-cselect="batchStatus">
-              <input type="hidden" id="batch-status-action" value="keep">
-              <button type="button" class="c-trigger" onclick="toggleCSelect('batchStatus', event)">
-                <span id="label-batchStatus">No Change</span>
-                <i data-lucide="chevron-down"></i>
-              </button>
-              <div class="c-menu" onclick="event.stopPropagation()">
-                <div class="c-opt active" data-val="keep" onclick="pickCSelect('batchStatus','keep',onBatchFieldChange,'No Change')">No Change</div>
-                <div class="c-opt" data-val="ongoing" onclick="pickCSelect('batchStatus','ongoing',onBatchFieldChange,'Set to In Progress')">Set to In Progress</div>
-                <div class="c-opt" data-val="completed" onclick="pickCSelect('batchStatus','completed',onBatchFieldChange,'Set to Completed (Auto-fill)')">Set to Completed (Auto-fill)</div>
-                <div class="c-opt" data-val="planned" onclick="pickCSelect('batchStatus','planned',onBatchFieldChange,'Set to Planned')">Set to Planned</div>
-                <div class="c-opt" data-val="on_hold" onclick="pickCSelect('batchStatus','on_hold',onBatchFieldChange,'Set to On Hold')">Set to On Hold</div>
-                <div class="c-opt" data-val="dropped" onclick="pickCSelect('batchStatus','dropped',onBatchFieldChange,'Set to Dropped')">Set to Dropped</div>
-              </div>
-            </div>
-          </div>
-
-          <div class="field">
-            <label>Rating Action</label>
-            <div class="c-select" data-cselect="batchRating">
-              <input type="hidden" id="batch-rating-action" value="keep">
-              <button type="button" class="c-trigger" onclick="toggleCSelect('batchRating', event)">
-                <span id="label-batchRating">No Change</span>
-                <i data-lucide="chevron-down"></i>
-              </button>
-              <div class="c-menu" onclick="event.stopPropagation()">
-                <div class="c-opt active" data-val="keep" onclick="pickCSelect('batchRating','keep',onBatchRatingActionChange,'No Change')">No Change</div>
-                <div class="c-opt" data-val="set" onclick="pickCSelect('batchRating','set',onBatchRatingActionChange,'Set Specific Rating')">Set Specific Rating</div>
-                <div class="c-opt" data-val="auto_graph" onclick="pickCSelect('batchRating','auto_graph',onBatchRatingActionChange,'Auto-Calculate from Graph')">Auto-Calculate from Graph</div>
-                <div class="c-opt" data-val="reset" onclick="pickCSelect('batchRating','reset',onBatchRatingActionChange,'Reset Rating (Clear)')">Reset Rating (Clear)</div>
-              </div>
-            </div>
-          </div>
-
-          <div id="batch-rating-val-wrap" class="field" style="display:none;">
-            <label>New Rating (0.0 – 10.0)</label>
-            <input type="number" id="batch-rating-value" class="input" step="0.1" min="0" max="10" placeholder="8.5" oninput="onBatchFieldChange()">
-          </div>
-
-          <div class="field">
-            <label>Rewatch Action</label>
-            <div class="c-select" data-cselect="batchRewatch">
-              <input type="hidden" id="batch-rewatch-action" value="keep">
-              <button type="button" class="c-trigger" onclick="toggleCSelect('batchRewatch', event)">
-                <span id="label-batchRewatch">No Change</span>
-                <i data-lucide="chevron-down"></i>
-              </button>
-              <div class="c-menu" onclick="event.stopPropagation()">
-                <div class="c-opt active" data-val="keep" onclick="pickCSelect('batchRewatch','keep',onBatchRewatchActionChange,'No Change')">No Change</div>
-                <div class="c-opt" data-val="inc" onclick="pickCSelect('batchRewatch','inc',onBatchRewatchActionChange,'Increment Rewatch (+1)')">Increment Rewatch (+1)</div>
-                <div class="c-opt" data-val="set" onclick="pickCSelect('batchRewatch','set',onBatchRewatchActionChange,'Set Rewatch Count')">Set Rewatch Count</div>
-                <div class="c-opt" data-val="reset" onclick="pickCSelect('batchRewatch','reset',onBatchRewatchActionChange,'Reset Rewatch (0)')">Reset Rewatch (0)</div>
-              </div>
-            </div>
-          </div>
-
-          <div id="batch-rewatch-val-wrap" class="field" style="display:none;">
-            <label>Rewatch Count</label>
-            <input type="number" id="batch-rewatch-value" class="input" step="1" min="0" placeholder="1" oninput="onBatchFieldChange()">
-          </div>
-
-          <div class="field">
-            <label>Graph Action</label>
-            <div class="c-select" data-cselect="batchGraph">
-              <input type="hidden" id="batch-graph-action" value="keep">
-              <button type="button" class="c-trigger" onclick="toggleCSelect('batchGraph', event)">
-                <span id="label-batchGraph">No Change</span>
-                <i data-lucide="chevron-down"></i>
-              </button>
-              <div class="c-menu" onclick="event.stopPropagation()">
-                <div class="c-opt active" data-val="keep" onclick="pickCSelect('batchGraph','keep',onBatchFieldChange,'No Change')">No Change</div>
-                <div class="c-opt" data-val="clear_scores" onclick="pickCSelect('batchGraph','clear_scores',onBatchFieldChange,'Clear Graph Scores (Keep Groups)')">Clear Graph Scores (Keep Groups)</div>
-                <div class="c-opt" data-val="reset_all" onclick="pickCSelect('batchGraph','reset_all',onBatchFieldChange,'Reset Graph Completely')">Reset Graph Completely</div>
-              </div>
-            </div>
-          </div>
-
-          <div class="settings-subsection">
-            <button type="button" id="btn-batch-delete-toggle" class="batch-danger-toggle-btn" onclick="toggleBatchDeleteMode()">
-              <i data-lucide="trash-2"></i>
-              <span>Delete Selected Entries Permanently</span>
-              <span id="batch-delete-pill" class="status-pill">Off</span>
-            </button>
-          </div>
-        </div>
-
-        <div class="modal-sticky-foot">
-          <button type="button" class="btn btn-ghost" onclick="closeBatchModal()">Cancel</button>
-          <button type="button" id="btn-batch-review" class="btn btn-primary" disabled onclick="goToBatchConfirm()">Review Changes</button>
-        </div>
-      </div>
-
-      <!-- STEP 2: CONFIRMATION BEFORE EXECUTION -->
-      <div id="batch-step-confirm" class="modal-form-shell" style="display:none;">
-        <div class="modal-body">
-          <div class="batch-confirm-box">
-            <div class="row-gap-sm">
-              <i data-lucide="alert-triangle" class="icon-muted"></i>
-              <strong>Confirm Batch Edit</strong>
-            </div>
-            <p class="muted" id="batch-confirm-subtitle">The following changes will be applied:</p>
-            <ul id="batch-confirm-summary-list" class="batch-summary-list"></ul>
-            <div id="batch-confirm-titles" class="batch-titles-preview"></div>
-          </div>
-        </div>
-
-        <div class="modal-sticky-foot">
-          <button type="button" class="btn btn-ghost" onclick="backToBatchForm()">Back</button>
-          <button type="button" id="btn-batch-execute" class="btn btn-primary" onclick="executeBatchEdit()">Confirm &amp; Apply</button>
-        </div>
-      </div>
     </div>
   </div>
 
