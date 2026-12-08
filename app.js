@@ -9,7 +9,6 @@ const GROQ_MODEL_STORAGE = 'ml_groq_model_v1';
 const LOCAL_UI_STORAGE = 'ml_local_ui_prefs_v2';
 const SAVED_VIEWS_STORAGE = 'ml_saved_library_views_v1';
 
-// Urutan model diprioritaskan yang limit TPM-nya tinggi dan stabil di Groq Free/On-Demand Tier
 const FALLBACK_GROQ_MODELS = [
   'llama-3.3-70b-versatile',
   'openai/gpt-oss-20b',
@@ -69,7 +68,7 @@ const FORMAT_CATEGORIES = [
   'Light Novel', 'Web Novel', 'Movie', 'TV Show', 'Visual Novel'
 ];
 
-const GRAPH_GROUP_TYPES = ['Season', 'Volume', 'Arc', 'Part'];
+const GRAPH_UNIT_TYPES = ['Episode', 'Chapter', 'Volume', 'Movie', 'Route'];
 
 const DEFAULT_FORMAT_DURATIONS = {
   'Anime': 24,
@@ -141,7 +140,7 @@ const DEFAULT_LOCAL_UI = {
    ============================================================================ */
 let allEntries = [];
 let allNotes = [];
-let siteProfileColumns = null; // Menyimpan daftar kolom asli di tabel site_profile
+let siteProfileColumns = null;
 let siteProfile = {
   name: 'Archive',
   handle: '',
@@ -685,7 +684,7 @@ async function handleLogout() {
 }
 
 /* ============================================================================
-   10. PROFILE & SYSTEM PREFERENCES (SCHEMA-ADAPTIVE UNTUK DATABASE LAMA)
+   10. PROFILE & SYSTEM PREFERENCES (SCHEMA-ADAPTIVE)
    ============================================================================ */
 async function loadProfile() {
   const { data, error } = await db.from('site_profile').select('*').limit(1);
@@ -711,7 +710,6 @@ async function loadProfile() {
       }
     }
 
-    // Baca dari kolom langsung ATAU dari fallback profile_ext di dalam socials JSON jika kolom tidak ada di tabel
     siteProfile = {
       id: row.id ?? 1,
       name: row.name || row.username || row.display_name || profileExtObj?.name || 'Archive',
@@ -745,7 +743,6 @@ function buildAdaptiveSiteProfilePayload(visibleSocials) {
     }
   ];
 
-  // Jika kita sudah mengetahui kolom apa saja yang ada di tabel site_profile, hanya kirim kolom yang eksis
   if (siteProfileColumns && siteProfileColumns.size > 0) {
     const payload = {};
     if (siteProfileColumns.has('id')) payload.id = siteProfile.id ?? 1;
@@ -763,7 +760,6 @@ function buildAdaptiveSiteProfilePayload(visibleSocials) {
     return payload;
   }
 
-  // Default aman jika row awal kosong
   return {
     id: 1,
     name: siteProfile.name || 'Archive',
@@ -777,7 +773,6 @@ async function persistSiteProfileAdaptive(visibleSocials) {
   let payload = buildAdaptiveSiteProfilePayload(visibleSocials);
   let { error } = await db.from('site_profile').upsert(payload);
 
-  // Jika masih ada kolom yang ditolak schema cache, hapus kolom itu dari payload dan coba ulang otomatis
   let guard = 0;
   while (error && guard < 8) {
     const match = error.message.match(/Could not find the '([^']+)' column/);
@@ -1127,7 +1122,7 @@ async function uploadImageFile(fileInput, targetInputId, folder, previewImgId = 
 }
 
 /* ============================================================================
-   12. MEDIA DATA NORMALIZATION (KOMPATIBEL DENGAN GRAPH & DATA LAMA)
+   12. MEDIA DATA NORMALIZATION (NAMA GRUP BEBAS + JENIS UNIT GRAPH KOLOM)
    ============================================================================ */
 function parseCsvList(str) {
   if (!str) return [];
@@ -1138,12 +1133,26 @@ function parseCsvList(str) {
 function sanitizeTotalUnits(rawVal) {
   if (rawVal === null || rawVal === undefined || rawVal === '') return null;
   const n = Number(rawVal);
-  if (!Number.isFinite(n) || n <= 0) return null; // 0 atau negatif dianggap belum diketahui (null)
+  if (!Number.isFinite(n) || n <= 0) return null;
   return Math.round(n);
 }
 
+function getDefaultUnitLabel(category) {
+  if (category === 'Movie') return 'Movie';
+  if (['Manga', 'Manhwa', 'Manhua', 'Novel', 'Light Novel', 'Web Novel'].includes(category)) return 'Chapter';
+  if (category === 'Visual Novel') return 'Route';
+  return 'Episode';
+}
+
+function getUnitPrefixShort(unitType) {
+  if (unitType === 'Chapter') return 'C';
+  if (unitType === 'Volume') return 'V';
+  if (unitType === 'Movie') return 'M';
+  if (unitType === 'Route') return 'R';
+  return 'E';
+}
+
 function extractLegacyRatingGroups(row, meta) {
-  // 1. Cek array kandidat di metadata_json maupun kolom root row
   const candidateArrays = [
     meta.rating_groups,
     meta.ratingGroups,
@@ -1164,7 +1173,8 @@ function extractLegacyRatingGroups(row, meta) {
     }
   }
 
-  // 2. Jika tersimpan sebagai flat array/object unit_ratings atau episode_ratings
+  const defaultUnitForEntry = getDefaultUnitLabel(row.category || 'Anime');
+
   if (!rawGroups) {
     const flatRaw = meta.unit_ratings || meta.episode_ratings || meta.scores || row.unit_ratings;
     if (Array.isArray(flatRaw) && flatRaw.length > 0) {
@@ -1180,8 +1190,8 @@ function extractLegacyRatingGroups(row, meta) {
         const maxNum = Math.max(...units.map(u => u.num));
         return [{
           id: 'grp_legacy_0',
-          type: 'Season',
           name: 'Season 1',
+          unit_type: defaultUnitForEntry,
           total_units: Math.max(maxNum, Number(row.total_units) || maxNum),
           units
         }];
@@ -1199,8 +1209,8 @@ function extractLegacyRatingGroups(row, meta) {
         const maxNum = Math.max(...units.map(u => u.num));
         return [{
           id: 'grp_legacy_0',
-          type: 'Season',
           name: 'Season 1',
+          unit_type: defaultUnitForEntry,
           total_units: Math.max(maxNum, Number(row.total_units) || maxNum),
           units
         }];
@@ -1209,7 +1219,6 @@ function extractLegacyRatingGroups(row, meta) {
     return [];
   }
 
-  // 3. Normalisasi setiap item group dari skema lama maupun baru
   return rawGroups.map((g, idx) => {
     let units = [];
     const rawUnits = g.units || g.episodes || g.chapters || g.scores || g.ratings || [];
@@ -1243,10 +1252,16 @@ function extractLegacyRatingGroups(row, meta) {
     const rawTotal = Number(g.total_units ?? g.totalUnits ?? g.total ?? g.count ?? g.episodes_count ?? 0);
     const totalUnits = Math.max(1, rawTotal || maxUnitNum || 12);
 
+    let resolvedUnitType = g.unit_type || '';
+    if (!resolvedUnitType) {
+      if (GRAPH_UNIT_TYPES.includes(g.type)) resolvedUnitType = g.type;
+      else resolvedUnitType = defaultUnitForEntry;
+    }
+
     return {
       id: g.id || `grp_${idx}_${row.id || Date.now()}`,
-      type: g.type || g.group_type || 'Season',
-      name: g.name || g.title || `${g.type || 'Season'} ${idx + 1}`,
+      name: g.name || g.title || `Season ${idx + 1}`,
+      unit_type: resolvedUnitType,
       total_units: totalUnits,
       units
     };
@@ -1302,20 +1317,6 @@ function normalizeEntry(row) {
     review: typeof meta.review === 'string' ? meta.review : '',
     personal_notes: typeof meta.personal_notes === 'string' ? meta.personal_notes : ''
   };
-}
-
-function getDefaultUnitLabel(category) {
-  if (category === 'Movie') return 'Movie';
-  if (['Manga', 'Manhwa', 'Manhua', 'Novel', 'Light Novel', 'Web Novel'].includes(category)) return 'Chapter';
-  if (category === 'Visual Novel') return 'Route';
-  return 'Episode';
-}
-
-function getUnitPrefixShort(groupType) {
-  if (groupType === 'Volume') return 'V';
-  if (groupType === 'Arc') return 'A';
-  if (groupType === 'Part') return 'P';
-  return 'E';
 }
 
 function getEntryTotalUnits(entry) {
@@ -1414,7 +1415,7 @@ function updateSidebarSummary() {
 }
 
 /* ============================================================================
-   13. PERSONAL DASHBOARD (HOME) — MULTI-TRACK & PROGRESS BAR YANG AKURAT
+   13. PERSONAL DASHBOARD (HOME)
    ============================================================================ */
 function toggleDashboardConfigPopover(event) {
   event.stopPropagation();
@@ -1557,7 +1558,6 @@ function renderHome() {
     let activeHtml = '';
     if (activeEntries.length > 0) {
       const lead = activeEntries[0];
-      // Tampilkan SEMUA track yang berstatus ongoing pada lead entry (jika tidak ada, tampilkan semua track-nya)
       const leadTracks = lead.tracks.filter(t => t.status === 'ongoing');
       const visibleLeadTracks = leadTracks.length > 0 ? leadTracks : lead.tracks;
       const leadCover = lead.cover_url || fallbackCover;
@@ -2787,7 +2787,8 @@ function buildEntryRatingGraphHtml(entry) {
 
   const flatUnits = [];
   filteredGroups.forEach(g => {
-    const prefix = getUnitPrefixShort(g.type);
+    const unitType = g.unit_type || 'Episode';
+    const prefix = getUnitPrefixShort(unitType);
     const total = Math.max(1, Number(g.total_units) || 1);
     const unitMap = new Map();
     (g.units || []).forEach(u => unitMap.set(Number(u.num), Number(u.score)));
@@ -2797,7 +2798,7 @@ function buildEntryRatingGraphHtml(entry) {
       flatUnits.push({
         num: i,
         shortLabel: `${prefix}${i}`,
-        fullLabel: `${g.name} · ${g.type} ${i}`,
+        fullLabel: `${g.name} · ${unitType} ${i}`,
         groupName: g.name,
         score
       });
@@ -2895,7 +2896,8 @@ function buildEntryRatingGraphHtml(entry) {
   }
 
   const groupCardsHtml = filteredGroups.map(g => {
-    const prefix = getUnitPrefixShort(g.type);
+    const unitType = g.unit_type || 'Episode';
+    const prefix = getUnitPrefixShort(unitType);
     const total = Math.max(1, Number(g.total_units) || 1);
     const unitMap = new Map();
     (g.units || []).forEach(u => unitMap.set(Number(u.num), Number(u.score)));
@@ -2907,7 +2909,7 @@ function buildEntryRatingGraphHtml(entry) {
       if (score !== null) groupScores.push(score);
       const style = getScoreColorStyle(score);
       const displayVal = score !== null ? score.toFixed(1) : '—';
-      const fullLabel = `${g.name} · ${g.type} ${i}`;
+      const fullLabel = `${g.name} · ${unitType} ${i}`;
       const isSel = detailGraphState.selectedUnitLabel === fullLabel;
 
       tiles.push(`
@@ -2928,7 +2930,7 @@ function buildEntryRatingGraphHtml(entry) {
     return `
       <div class="sg-group-card">
         <div class="sg-group-head">
-          <span class="sg-group-title">${escapeHtml(g.name)} (${escapeHtml(g.type)})</span>
+          <span class="sg-group-title">${escapeHtml(g.name)} (${escapeHtml(unitType)})</span>
           <span class="sg-group-avg">Mean ${gAvg} · ${groupScores.length}/${total}</span>
         </div>
         <div class="sg-unified-grid" style="${tileDims}">${tiles.join('')}</div>
@@ -3394,19 +3396,23 @@ function removeTrackRow(btn) {
 }
 
 /* ============================================================================
-   19. RATING GRAPH EDITOR (IN EDIT MODAL)
+   19. RATING GRAPH EDITOR (NAMA GRUP MANUAL + JENIS UNIT GRAPH PER KOLOM)
    ============================================================================ */
 function addRatingGroup(group = {}) {
   const container = document.getElementById('rating-groups-container');
   const existingCount = container.children.length;
   const gid = group.id || `grp_${Date.now()}_${existingCount}`;
-  const gType = group.type || 'Season';
-  const gName = group.name || `${gType} ${existingCount + 1}`;
+
+  const firstTrackCat = document.querySelector('#tracks-container .t-cat')?.value || 'Anime';
+  const defaultUnit = getDefaultUnitLabel(firstTrackCat);
+
+  const gUnitType = group.unit_type || (GRAPH_UNIT_TYPES.includes(group.type) ? group.type : defaultUnit);
+  const gName = group.name || `Season ${existingCount + 1}`;
   const gTotal = Math.max(1, Number(group.total_units) || 12);
   const units = Array.isArray(group.units) ? group.units : [];
 
-  const typeOpts = GRAPH_GROUP_TYPES
-    .map(t => `<div class="c-opt ${t === gType ? 'active' : ''}" data-val="${t}" onclick="pickCSelect('${gid}_type','${t}',onGroupTypeChanged,'${t}')">${t}</div>`)
+  const unitTypeOpts = GRAPH_UNIT_TYPES
+    .map(u => `<div class="c-opt ${u === gUnitType ? 'active' : ''}" data-val="${u}" onclick="pickCSelect('${gid}_unit','${u}',onGroupUnitTypeChanged,'${u}')">${u}</div>`)
     .join('');
 
   const card = document.createElement('div');
@@ -3414,15 +3420,15 @@ function addRatingGroup(group = {}) {
   card.dataset.gid = gid;
   card.innerHTML = `
     <div class="sg-edit-header-full">
-      <input type="text" class="input sg-g-name" placeholder="Title (e.g. Season 1)" value="${escapeHtml(gName)}">
+      <input type="text" class="input sg-g-name" placeholder="Group Name (e.g. Season 2, Part 1, Arc)" value="${escapeHtml(gName)}">
 
-      <div class="c-select" data-cselect="${gid}_type">
-        <input type="hidden" class="sg-g-type" value="${escapeHtml(gType)}">
-        <button type="button" class="c-trigger" onclick="toggleCSelect('${gid}_type', event)">
-          <span>${escapeHtml(gType)}</span>
+      <div class="c-select" data-cselect="${gid}_unit" title="Unit Type for Columns">
+        <input type="hidden" class="sg-g-unit-type" value="${escapeHtml(gUnitType)}">
+        <button type="button" class="c-trigger" onclick="toggleCSelect('${gid}_unit', event)">
+          <span>${escapeHtml(gUnitType)}</span>
           <i data-lucide="chevron-down"></i>
         </button>
-        <div class="c-menu" onclick="event.stopPropagation()">${typeOpts}</div>
+        <div class="c-menu" onclick="event.stopPropagation()">${unitTypeOpts}</div>
       </div>
 
       <input type="number" class="input sg-g-total" min="1" max="500" value="${gTotal}" title="Total Units" oninput="rebuildGroupCells(this.closest('.sg-group-card'))">
@@ -3476,16 +3482,16 @@ function updateGroupMoveButtons() {
   });
 }
 
-function onGroupTypeChanged() {
+function onGroupUnitTypeChanged() {
   const openCard = document.activeElement?.closest('.sg-group-card');
   if (openCard) rebuildGroupCells(openCard);
 }
 
 function rebuildGroupCells(card, presetUnits = null) {
   const grid = card.querySelector('.sg-edit-cells-grid');
-  const gType = card.querySelector('.sg-g-type').value || 'Season';
+  const gUnitType = card.querySelector('.sg-g-unit-type').value || 'Episode';
   const total = Math.min(500, Math.max(1, parseInt(card.querySelector('.sg-g-total').value, 10) || 1));
-  const prefix = getUnitPrefixShort(gType);
+  const prefix = getUnitPrefixShort(gUnitType);
 
   const scoreMap = new Map();
   if (Array.isArray(presetUnits)) {
@@ -3569,8 +3575,8 @@ async function handleSave(e) {
   const ratingGroups = [];
   document.querySelectorAll('#rating-groups-container .sg-group-card').forEach(card => {
     const gid = card.dataset.gid;
-    const gName = card.querySelector('.sg-g-name').value.trim() || 'Season';
-    const gType = card.querySelector('.sg-g-type').value || 'Season';
+    const gName = card.querySelector('.sg-g-name').value.trim() || 'Season 1';
+    const gUnitType = card.querySelector('.sg-g-unit-type').value || 'Episode';
     const gTotal = Math.max(1, parseInt(card.querySelector('.sg-g-total').value, 10) || 1);
     const units = [];
 
@@ -3584,8 +3590,8 @@ async function handleSave(e) {
 
     ratingGroups.push({
       id: gid,
-      type: gType,
       name: gName,
+      unit_type: gUnitType,
       total_units: gTotal,
       units
     });
@@ -3818,7 +3824,7 @@ function applySearchItem(idx, coverOnly = false) {
 }
 
 /* ============================================================================
-   22. STATISTICS, PEAK & STREAK EXPLORER, TOP UNITS & WRAPPED (STRICT DATES)
+   22. STATISTICS, PEAK & STREAK EXPLORER, TOP UNITS & WRAPPED
    ============================================================================ */
 function getMinutesPerUnit(category) {
   return Number(userPreferences.formatDurations[category]) || DEFAULT_FORMAT_DURATIONS[category] || 24;
@@ -3829,7 +3835,8 @@ function getAllTrackedUnitsList() {
   allEntries.forEach(entry => {
     const primaryCat = entry.tracks?.[0]?.category || entry.category || 'Anime';
     (entry.rating_groups || []).forEach(g => {
-      const prefix = getUnitPrefixShort(g.type);
+      const unitType = g.unit_type || 'Episode';
+      const prefix = getUnitPrefixShort(unitType);
       (g.units || []).forEach(u => {
         const sc = Number(u.score);
         if (sc > 0) {
@@ -3840,10 +3847,10 @@ function getAllTrackedUnitsList() {
             category: primaryCat,
             groupId: g.id,
             groupName: g.name,
-            groupType: g.type,
+            unitType: unitType,
             unitNum: Number(u.num),
             unitLabel: `${prefix}${u.num}`,
-            fullLabel: `${g.name} · ${g.type} ${u.num}`,
+            fullLabel: `${g.name} · ${unitType} ${u.num}`,
             score: sc
           });
         }
@@ -3858,6 +3865,7 @@ function detectAllStreaks(threshold = 9.0, minLen = 2) {
   allEntries.forEach(entry => {
     const primaryCat = entry.tracks?.[0]?.category || entry.category || 'Anime';
     (entry.rating_groups || []).forEach(g => {
+      const unitType = g.unit_type || 'Episode';
       const sortedUnits = [...(g.units || [])]
         .filter(u => Number(u.score) > 0)
         .sort((a, b) => Number(a.num) - Number(b.num));
@@ -3866,7 +3874,7 @@ function detectAllStreaks(threshold = 9.0, minLen = 2) {
       const flushRun = () => {
         if (currentRun.length >= minLen) {
           const avg = currentRun.reduce((s, x) => s + Number(x.score), 0) / currentRun.length;
-          const prefix = getUnitPrefixShort(g.type);
+          const prefix = getUnitPrefixShort(unitType);
           const startLbl = `${prefix}${currentRun[0].num}`;
           const endLbl = `${prefix}${currentRun[currentRun.length - 1].num}`;
           streaks.push({
@@ -3877,7 +3885,7 @@ function detectAllStreaks(threshold = 9.0, minLen = 2) {
             category: primaryCat,
             groupId: g.id,
             groupName: g.name,
-            groupType: g.type,
+            unitType: unitType,
             length: currentRun.length,
             avgScore: Number(avg.toFixed(2)),
             rangeLabel: `${startLbl} – ${endLbl}`,
@@ -3906,7 +3914,6 @@ function detectAllStreaks(threshold = 9.0, minLen = 2) {
   return streaks;
 }
 
-// HANYA mengumpulkan tahun dari start_date / finish_date eksplisit (bukan updated_at)
 function getAvailableWrappedPeriods() {
   const years = new Set();
   allEntries.forEach(e => {
@@ -3921,7 +3928,6 @@ function getAvailableWrappedPeriods() {
   return ['all', ...Array.from(years).sort((a, b) => Number(b) - Number(a))];
 }
 
-// HANYA meloloskan entry yang memiliki start_date atau finish_date pada tahun tersebut
 function entryMatchesWrappedPeriod(entry, period) {
   if (period === 'all') return true;
   return (entry.tracks || []).some(t =>
@@ -4213,7 +4219,7 @@ function renderStatsPeaksExplorerTab(container) {
       ${pageItems.length ? `
         <div class="explorer-table-list">
           ${pageItems.map((s, idx) => {
-            const prefix = getUnitPrefixShort(s.groupType);
+            const prefix = getUnitPrefixShort(s.unitType);
             return `
               <div class="explorer-row" onclick="openDetailModal('${s.entryId}', 'graph')">
                 <div class="explorer-row-left">
@@ -4410,7 +4416,7 @@ function renderStatsRankingsTab(container) {
           entryId: entry.id,
           entryTitle: entry.title,
           groupName: g.name,
-          groupType: g.type,
+          unitType: g.unit_type || 'Episode',
           unitCount: scores.length,
           mean
         });
@@ -4471,7 +4477,7 @@ function renderStatsRankingsTab(container) {
                   <span class="top-rank-num">#${idx + 1}</span>
                   <div class="item-info">
                     <div class="item-title">${escapeHtml(g.entryTitle)}</div>
-                    <div class="item-meta">${escapeHtml(g.groupName)} (${escapeHtml(g.groupType)}) · ${g.unitCount} rated units</div>
+                    <div class="item-meta">${escapeHtml(g.groupName)} · ${g.unitCount} ${escapeHtml(g.unitType)}s</div>
                   </div>
                   <span class="unit-pill">${g.mean.toFixed(2)}</span>
                 </div>
@@ -4505,7 +4511,6 @@ function computeWrappedSnapshot(period) {
   let mins = 0;
   entries.forEach(e => {
     (e.tracks || []).forEach(t => {
-      // Jika period bukan 'all', hitung track yang memiliki start_date atau finish_date pada tahun tersebut
       if (period !== 'all') {
         const matchesTrackYear = (t.start_date && t.start_date.startsWith(period)) || (t.finish_date && t.finish_date.startsWith(period));
         if (!matchesTrackYear) return;
@@ -4525,7 +4530,6 @@ function computeWrappedSnapshot(period) {
 }
 
 function renderStatsActivityAndWrappedTab(container) {
-  // Monthly activity breakdown HANYA dari start_date / finish_date eksplisit
   const monthMap = {};
   allEntries.forEach(e => {
     (e.tracks || []).forEach(t => {
@@ -5095,7 +5099,7 @@ async function importBackup(fileInput) {
 }
 
 /* ============================================================================
-   25. GROQ AI ASSISTANT — TOKEN-EFFICIENT ARCHIVE CONTEXT (< 2,500 TOKENS)
+   25. GROQ AI ASSISTANT — TOKEN-EFFICIENT ARCHIVE CONTEXT
    ============================================================================ */
 function getGroqApiKey() {
   return (localStorage.getItem(GROQ_KEY_STORAGE) || '').trim();
@@ -5168,15 +5172,12 @@ function clearAiChat() {
   renderAiChat();
 }
 
-// Kompresi konteks super hemat token (~10-14 token per entry) agar seluruh arsitektur terbaca tanpa menabrak limit 8000 TPM Groq
 function buildTokenEfficientArchiveContext(userQuery = '') {
   const qLower = userQuery.toLowerCase();
 
-  // Ringkasan statistik global
   const rated = allEntries.filter(e => e.rating !== null);
   const mean = rated.length ? (rated.reduce((s, e) => s + e.rating, 0) / rated.length).toFixed(2) : 'N/A';
 
-  // Format baris CSV/piped ultra-ringkas untuk SEMUA entry: id|title|cat|status|prog/tot|score|genres
   const indexLines = allEntries.map(e => {
     const trkSummary = e.tracks.map(t => {
       const tot = sanitizeTotalUnits(t.total_units);
@@ -5188,13 +5189,12 @@ function buildTokenEfficientArchiveContext(userQuery = '') {
       ? `|G:${e.rating_groups.map(g => {
           const uScores = (g.units || []).map(u => u.score).filter(Boolean);
           const gAvg = uScores.length ? (uScores.reduce((a, b) => a + b, 0) / uScores.length).toFixed(1) : '-';
-          return `${g.name}(${gAvg})`;
+          return `${g.name}[${g.unit_type || 'Episode'}](${gAvg})`;
         }).join(',')}`
       : '';
     return `${e.id}|${e.title}|${trkSummary}|R:${sc}${gen ? '|T:' + gen : ''}${grpInfo}`;
   });
 
-  // Potong aman di ~12.000 karakter (~3.000 token) agar selalu jauh di bawah limit 8.000 TPM
   let packedCatalog = '';
   let includedCount = 0;
   for (const line of indexLines) {
@@ -5203,7 +5203,6 @@ function buildTokenEfficientArchiveContext(userQuery = '') {
     includedCount++;
   }
 
-  // Detail tambahan HANYA untuk entry yang disebut secara spesifik dalam pertanyaan user
   const mentionedDetails = allEntries
     .filter(e => qLower.length >= 3 && e.title.toLowerCase().split(/\s+/).some(w => w.length >= 4 && qLower.includes(w)))
     .slice(0, 5)
@@ -5215,6 +5214,7 @@ function buildTokenEfficientArchiveContext(userQuery = '') {
       review: e.review ? e.review.slice(0, 200) : '',
       groups: e.rating_groups.map(g => ({
         name: g.name,
+        unit_type: g.unit_type || 'Episode',
         units: (g.units || []).map(u => `${u.num}:${u.score}`).join(',')
       }))
     }));
@@ -5377,7 +5377,6 @@ Only if the user explicitly asks to add, edit, or delete archive entries, append
 
 ${buildTokenEfficientArchiveContext(promptText)}`;
 
-    // Hanya kirim 4 pesan terakhir (2 giliran chat) agar hemat token
     const historyPayload = [
       { role: 'system', content: systemInstruction },
       ...aiMessages.slice(-4).map(m => ({ role: m.role, content: (m.text || '').slice(0, 800) }))
