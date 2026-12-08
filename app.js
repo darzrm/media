@@ -1,95 +1,61 @@
-// ==============================================================================
-// 1. SUPABASE CONFIGURATION
-// ==============================================================================
 const SUPABASE_URL = 'https://uendrdxiixmikkeanlod.supabase.co';
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVlbmRyZHhpaXhtaWtrZWFubG9kIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ5NDY2MDQsImV4cCI6MjExMDUyMjYwNH0.RDOdaZ9qtcF9oFyvLqQLAHPYQUJLsBfFmGVQa0BLAnI';
-const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InVlbmRyZHhpaXhtaWtrZWFubG9kIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTQ5NDY2MDQsImV4cCI6MjExMDUyMjYwNH0.RDOdaZ9qtcF9oFyvLqQLAHPYQUJLsBfFmGVQa0BLAnI';
 const STORAGE_BUCKET = 'media-images';
 
-// ==============================================================================
-// 2. STATE, CONSTANTS & PREFERENCES
-// ==============================================================================
-let items = [];
-let notes = [];
-let hasLoadedItemsOnce = false;
-let viewMode = 'grid';
-let isAdmin = false;
-let quickResults = [];
-let urlModalContext = { targetInputId: null, previewId: null, mode: 'input' };
-let currentDetailItemId = null;
-let currentDetailTab = 'tracks';
-let currentGraphViewMode = 'seasons'; // 'seasons' | 'wrapped'
+const GROQ_CHAT_URL = 'https://api.groq.com/openai/v1/chat/completions';
+const GROQ_MODELS_URL = 'https://api.groq.com/openai/v1/models';
+const GROQ_KEY_STORAGE = 'ml_groq_api_key_v1';
+const GROQ_MODEL_STORAGE = 'ml_groq_model_v1';
+const LOCAL_UI_STORAGE = 'ml_local_ui_prefs_v2';
+const SAVED_VIEWS_STORAGE = 'ml_saved_library_views_v1';
 
-// Batch Edit State
-let batchMode = false;
-let selectedBatchIds = new Set();
-let pendingBatchPlan = null;
-let batchDeleteEnabled = false;
-
-// Groq Chat Models (Priority Fallback Order)
-const GROQ_CHAT_MODELS = [
-  'openai/gpt-oss-120b',
-  'qwen/qwen3.8-27b',
+// Urutan model diprioritaskan yang limit TPM-nya tinggi dan stabil di Groq Free/On-Demand Tier
+const FALLBACK_GROQ_MODELS = [
+  'llama-3.3-70b-versatile',
   'openai/gpt-oss-20b',
-  'allam-2-7b'
+  'qwen/qwen3.8-27b',
+  'allam-2-7b',
+  'openai/gpt-oss-120b'
 ];
 
-let aiChatHistory = [];
-let aiPendingActions = {};
+const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
-const LIST_BATCH_SIZE = 36;
-let listRenderLimit = LIST_BATCH_SIZE;
-let currentFilteredItems = [];
-
-let wrappedFilter = 'all';
-let wrappedActiveL1 = null;
-
-let filterState = {
-  status: 'all',
-  rating: 'all',
-  cat: 'all',
-  minUnits: '',
-  maxUnits: '',
-  graph: 'all'
-};
-let filterActiveL1 = null;
-
-let sortState = {
-  by: 'rating',
-  dir: 'desc'
+/* ============================================================================
+   1. RATING SCALE (INTEGER 1–10) & DEFINITIONS
+   ============================================================================ */
+const OVERALL_RATING_DEFINITIONS = {
+  1: { score: 1, label: 'Slop', description: 'Truly terrible. Completely broken, unwatchable/unreadable, and devoid of redeeming qualities.' },
+  2: { score: 2, label: 'Horrible', description: 'Painful to experience. Massive flaws in almost every aspect with very little value.' },
+  3: { score: 3, label: 'Very Bad', description: 'Severely lacking. Noticeable structural, writing, or execution problems that ruin the experience.' },
+  4: { score: 4, label: 'Bad', description: 'Below average. Had a few decent ideas or moments, but overall disappointing and flawed.' },
+  5: { score: 5, label: 'Average', description: 'Mediocre and forgettable. Not terrible, not great — purely middle of the road.' },
+  6: { score: 6, label: 'Fine', description: 'Decent enough. Watchable/readable and mildly entertaining, though nothing special.' },
+  7: { score: 7, label: 'Good', description: 'Solid and enjoyable. Well-executed with clear strengths that outweigh minor flaws.' },
+  8: { score: 8, label: 'Great', description: 'Highly compelling and memorable. Strong execution, engaging pacing, and very satisfying.' },
+  9: { score: 9, label: 'Phenomenal', description: 'Exceptional craft. Deeply impactful, standout quality, and easily among the very best.' },
+  10: { score: 10, label: 'Masterpiece', description: 'Peak perfection. An unforgettable benchmark work that excels at the highest level.' }
 };
 
-const DEFAULT_PROFILE = {
-  name: 'Archive',
-  handle: '',
-  avatar: 'https://placehold.co/120x120/121215/52525b?text=+',
-  banner: '',
-  bio: '',
-  socials: []
-};
+function sanitizeOverallRating(val) {
+  if (val === null || val === undefined || val === '') return null;
+  const num = Number(val);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  return Math.min(10, Math.max(1, Math.round(num)));
+}
 
-const LABELS = {
-  anime: 'Anime',
-  donghua: 'Donghua',
-  ova: 'OVA / Special',
-  movie: 'Movie',
-  tv: 'TV Show',
-  drama: 'Drama',
-  manga: 'Manga',
-  manhwa: 'Manhwa',
-  manhua: 'Manhua',
-  webtoon: 'Webtoon',
-  comic: 'Comic',
-  light_novel: 'Light Novel',
-  web_novel: 'Web Novel',
-  novel: 'Novel',
-  book: 'Book',
-  game: 'Game',
-  vn: 'Visual Novel',
-  audiobook: 'Audiobook',
-  podcast: 'Podcast'
-};
+function getRatingMeta(val) {
+  const score = sanitizeOverallRating(val);
+  return score ? (OVERALL_RATING_DEFINITIONS[score] || null) : null;
+}
 
+function formatOverallRatingFull(val) {
+  const meta = getRatingMeta(val);
+  return meta ? `${meta.score}/10 · ${meta.label}` : 'Unrated';
+}
+
+/* ============================================================================
+   2. DOMAIN CONSTANTS & DEFAULT PREFERENCES
+   ============================================================================ */
 const STATUS_LABELS = {
   ongoing: 'In Progress',
   completed: 'Completed',
@@ -98,4460 +64,5442 @@ const STATUS_LABELS = {
   dropped: 'Dropped'
 };
 
-const DEFAULT_UNITS = {
-  anime: 'Episode',
-  donghua: 'Episode',
-  ova: 'Episode',
-  movie: 'Movie',
-  tv: 'Episode',
-  drama: 'Episode',
-  manga: 'Chapter',
-  manhwa: 'Chapter',
-  manhua: 'Chapter',
-  webtoon: 'Episode',
-  comic: 'Issue',
-  light_novel: 'Volume',
-  web_novel: 'Chapter',
-  novel: 'Chapter',
-  book: 'Page',
-  game: 'Hour',
-  vn: 'Route',
-  audiobook: 'Hour',
-  podcast: 'Episode'
-};
+const FORMAT_CATEGORIES = [
+  'Anime', 'Manga', 'Manhwa', 'Manhua', 'Novel',
+  'Light Novel', 'Web Novel', 'Movie', 'TV Show', 'Visual Novel'
+];
+
+const GRAPH_GROUP_TYPES = ['Season', 'Volume', 'Arc', 'Part'];
 
 const DEFAULT_FORMAT_DURATIONS = {
-  anime: 24,
-  donghua: 20,
-  ova: 30,
-  movie: 120,
-  tv: 45,
-  drama: 60,
-  manga: 7,
-  manhwa: 6,
-  manhua: 6,
-  webtoon: 6,
-  comic: 10,
-  light_novel: 180,
-  web_novel: 10,
-  novel: 15,
-  book: 1.5,
-  game: 60,
-  vn: 120,
-  audiobook: 60,
-  podcast: 45
+  'Anime': 24,
+  'Movie': 120,
+  'TV Show': 45,
+  'Manga': 10,
+  'Manhwa': 10,
+  'Manhua': 10,
+  'Novel': 35,
+  'Light Novel': 35,
+  'Web Novel': 25,
+  'Visual Novel': 60
 };
 
-const GRAPH_PRESETS = {
+const GRAPH_COLOR_PRESETS = {
   mono: [
-    { key: '9.7', label: '9.7 – 10', min: 9.7, bg: '#FFFFFF', fg: '#070708' },
-    { key: '9.0', label: '9.0 – 9.6', min: 9.0, bg: '#B8B8B8', fg: '#070708' },
-    { key: '8.0', label: '8.0 – 8.9', min: 8.0, bg: '#929292', fg: '#070708' },
-    { key: '7.0', label: '7.0 – 7.9', min: 7.0, bg: '#707070', fg: '#FFFFFF' },
-    { key: '6.0', label: '6.0 – 6.9', min: 6.0, bg: '#505050', fg: '#FFFFFF' },
-    { key: '5.0', label: '5.0 – 5.9', min: 5.0, bg: '#383838', fg: '#F4F4F5' },
-    { key: '0.0', label: '0 – 4.9', min: 0.0, bg: '#252525', fg: '#F4F4F5' }
+    { key: 't95', label: '9.5 – 10.0', min: 9.5, bg: '#ffffff', text: '#070708' },
+    { key: 't90', label: '9.0 – 9.4', min: 9.0, bg: '#d4d4d8', text: '#070708' },
+    { key: 't80', label: '8.0 – 8.9', min: 8.0, bg: '#a1a1aa', text: '#070708' },
+    { key: 't70', label: '7.0 – 7.9', min: 7.0, bg: '#52525b', text: '#f4f4f5' },
+    { key: 't55', label: '5.5 – 6.9', min: 5.5, bg: '#27272a', text: '#e4e4e7' },
+    { key: 't00', label: '0.1 – 5.4', min: 0.01, bg: '#16161a', text: '#a1a1aa' }
+  ],
+  highcontrast: [
+    { key: 't95', label: '9.5 – 10.0', min: 9.5, bg: '#ffffff', text: '#000000' },
+    { key: 't90', label: '9.0 – 9.4', min: 9.0, bg: '#e4e4e7', text: '#000000' },
+    { key: 't80', label: '8.0 – 8.9', min: 8.0, bg: '#71717a', text: '#ffffff' },
+    { key: 't70', label: '7.0 – 7.9', min: 7.0, bg: '#3f3f46', text: '#ffffff' },
+    { key: 't55', label: '5.5 – 6.9', min: 5.5, bg: '#1f1f24', text: '#d4d4d8' },
+    { key: 't00', label: '0.1 – 5.4', min: 0.01, bg: '#0f0f12', text: '#71717a' }
   ],
   seriesgraph: [
-    { key: '9.7', label: '9.7 – 10', min: 9.7, bg: '#29B6F6', fg: '#070708' },
-    { key: '9.0', label: '9.0 – 9.6', min: 9.0, bg: '#1B7F42', fg: '#FFFFFF' },
-    { key: '8.0', label: '8.0 – 8.9', min: 8.0, bg: '#2E9E5B', fg: '#FFFFFF' },
-    { key: '7.0', label: '7.0 – 7.9', min: 7.0, bg: '#E6D645', fg: '#070708' },
-    { key: '6.0', label: '6.0 – 6.9', min: 6.0, bg: '#E58E26', fg: '#070708' },
-    { key: '5.0', label: '5.0 – 5.9', min: 5.0, bg: '#D64545', fg: '#FFFFFF' },
-    { key: '0.0', label: '0 – 4.9', min: 0.0, bg: '#8E44AD', fg: '#FFFFFF' }
+    { key: 't95', label: '9.5 – 10.0', min: 9.5, bg: '#1d4ed8', text: '#ffffff' },
+    { key: 't90', label: '9.0 – 9.4', min: 9.0, bg: '#15803d', text: '#ffffff' },
+    { key: 't80', label: '8.0 – 8.9', min: 8.0, bg: '#4d7c0f', text: '#ffffff' },
+    { key: 't70', label: '7.0 – 7.9', min: 7.0, bg: '#ca8a04', text: '#ffffff' },
+    { key: 't55', label: '5.5 – 6.9', min: 5.5, bg: '#ea580c', text: '#ffffff' },
+    { key: 't00', label: '0.1 – 5.4', min: 0.01, bg: '#b91c1c', text: '#ffffff' }
   ]
 };
 
-let userPrefs = {
-  graphColors: JSON.parse(JSON.stringify(GRAPH_PRESETS.mono)),
-  formatDurations: { ...DEFAULT_FORMAT_DURATIONS }
-};
-
-const UNIT_OPTIONS = [
-  'Episode', 'Chapter', 'Volume', 'Route', 'Ending', 'Season', 'Part',
-  'Arc', 'Issue', 'Movie', 'Page', 'Stage / Level', 'Achievement',
-  'Hour', 'Session', 'Track', 'Percent'
+const DASHBOARD_WIDGETS_META = [
+  { id: 'kpis', label: 'Archive KPI Summary' },
+  { id: 'shortcuts', label: 'Quick Shortcuts' },
+  { id: 'active', label: 'Currently Watching / Reading' },
+  { id: 'activity', label: 'Recent Completions & Updates' },
+  { id: 'topRated', label: 'Highest Rated Entries' },
+  { id: 'notes', label: 'Latest Notes' }
 ];
 
-const UNIT_PREFIX = {
-  Episode: 'E', Chapter: 'C', Volume: 'V', Route: 'R', Ending: 'ED',
-  Season: 'S', Part: 'P', Arc: 'A', Issue: 'I', Movie: 'M',
-  Page: 'PG', 'Stage / Level': 'ST', Achievement: 'AC', Hour: 'H',
-  Session: 'SS', Track: 'T', Percent: '%'
+const DEFAULT_LOCAL_UI = {
+  contrast: 'obsidian',
+  density: 'comfortable',
+  defaultView: 'grid',
+  defaultSort: 'rating',
+  defaultStreakMin: 9.0,
+  widgets: {
+    kpis: true,
+    shortcuts: true,
+    active: true,
+    activity: true,
+    topRated: true,
+    notes: true
+  }
 };
 
-function getUnitPrefix(unitType) {
-  if (!unitType) return 'E';
-  return UNIT_PREFIX[unitType] || unitType.charAt(0).toUpperCase();
-}
+/* ============================================================================
+   3. APPLICATION STATE
+   ============================================================================ */
+let allEntries = [];
+let allNotes = [];
+let siteProfileColumns = null; // Menyimpan daftar kolom asli di tabel site_profile
+let siteProfile = {
+  name: 'Archive',
+  handle: '',
+  bio: '',
+  avatar_url: '',
+  banner_url: '',
+  socials: []
+};
+let userPreferences = {
+  graphColors: JSON.parse(JSON.stringify(GRAPH_COLOR_PRESETS.mono)),
+  formatDurations: { ...DEFAULT_FORMAT_DURATIONS }
+};
+let localUiPrefs = loadLocalUiPrefs();
+let savedLibraryViews = loadSavedViews();
+let currentUser = null;
+let currentView = localUiPrefs.defaultView || 'grid';
+let activePage = 'home';
+let activeStatsTab = 'overview';
+let wrappedPeriod = 'all';
+let wrappedComparePeriod = 'none';
 
-const BASE_CAT_MAP = {
-  anime: 'anime', donghua: 'anime', ova: 'anime', movie: 'movie',
-  tv: 'tv', drama: 'tv', manga: 'manga', manhwa: 'manga',
-  manhua: 'manga', webtoon: 'manga', comic: 'manga',
-  light_novel: 'book', web_novel: 'book', novel: 'book',
-  book: 'book', audiobook: 'book', podcast: 'tv',
-  game: 'game', vn: 'vn'
+let peaksExplorerState = {
+  search: '',
+  category: 'all',
+  minStreakLen: 2,
+  threshold: localUiPrefs.defaultStreakMin || 9.0,
+  sortBy: 'length',
+  page: 1,
+  pageSize: 12
 };
 
-// Rating formatter: 10 -> "10", 0 -> "0", 8.0 -> "8.0", 9.0 -> "9.0"
-function formatRatingDisplay(val) {
-  if (val === null || val === undefined || val === '' || isNaN(Number(val))) return '—';
-  const num = Number(val);
-  if (Math.abs(num - 10) < 0.001) return '10';
-  if (Math.abs(num) < 0.001) return '0';
-  return num.toFixed(1);
-}
+let unitsExplorerState = {
+  search: '',
+  category: 'all',
+  minScore: 8.5,
+  sortBy: 'score_desc',
+  page: 1,
+  pageSize: 20
+};
 
-function getRatingTier(score) {
-  if (score === null || score === undefined || score === '' || isNaN(Number(score))) {
-    return { bg: '#0f0f12', fg: '#71717a' };
-  }
-  const n = Number(score);
-  const tiers = Array.isArray(userPrefs.graphColors) && userPrefs.graphColors.length
-    ? userPrefs.graphColors
-    : GRAPH_PRESETS.mono;
+let currentDetailEntryId = null;
+let detailGraphState = {
+  mode: 'grouped',
+  groupFilter: 'all',
+  zoom: 'normal',
+  selectedUnitLabel: '',
+  selectedUnitScoreText: '',
+  isFullscreen: false
+};
 
-  for (const t of tiers) {
-    if (n >= Number(t.min)) return { bg: t.bg, fg: t.fg };
-  }
-  const last = tiers[tiers.length - 1];
-  return { bg: last.bg, fg: last.fg };
-}
+let filterState = {
+  status: 'all',
+  category: 'all',
+  genre: 'all',
+  ratingMin: '',
+  ratingMax: '',
+  unitsMin: '',
+  unitsMax: '',
+  graph: 'all'
+};
+let activeQuickFilterId = 'all';
+let activeFilterSubmenu = null;
+let sortState = {
+  field: localUiPrefs.defaultSort || 'rating',
+  dir: (localUiPrefs.defaultSort === 'title') ? 'asc' : 'desc'
+};
 
-let profile = { ...DEFAULT_PROFILE };
+let batchMode = false;
+let batchSelectedIds = new Set();
+let batchDeleteConfirmed = false;
 
-function safeJsonGet(key, fallback) {
+let activeNoteTagFilter = 'all';
+let noteMentionQueryStart = null;
+let aiMessages = [];
+let aiIsGenerating = false;
+let urlModalTarget = { inputId: '', previewId: '' };
+let deferredPwaPrompt = null;
+
+/* ============================================================================
+   4. LOCAL PREFERENCES & PWA BOOTSTRAP
+   ============================================================================ */
+function loadLocalUiPrefs() {
   try {
-    const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : fallback;
+    const raw = localStorage.getItem(LOCAL_UI_STORAGE);
+    if (!raw) return JSON.parse(JSON.stringify(DEFAULT_LOCAL_UI));
+    const parsed = JSON.parse(raw);
+    return {
+      ...DEFAULT_LOCAL_UI,
+      ...parsed,
+      widgets: { ...DEFAULT_LOCAL_UI.widgets, ...(parsed.widgets || {}) }
+    };
   } catch {
-    return fallback;
+    return JSON.parse(JSON.stringify(DEFAULT_LOCAL_UI));
   }
 }
 
-function safeJsonSet(key, val) {
+function saveLocalUiPrefsToStorage() {
   try {
-    localStorage.setItem(key, JSON.stringify(val));
+    localStorage.setItem(LOCAL_UI_STORAGE, JSON.stringify(localUiPrefs));
   } catch {}
 }
 
-function clearLocalCaches() {
+function applyLocalUiPrefs() {
+  document.body.classList.toggle('theme-graphite', localUiPrefs.contrast === 'graphite');
+  document.body.classList.toggle('density-compact', localUiPrefs.density === 'compact');
+  peaksExplorerState.threshold = Number(localUiPrefs.defaultStreakMin) || 9.0;
+}
+
+function loadSavedViews() {
   try {
-    localStorage.removeItem('ml_profile');
-    localStorage.removeItem('ml_notes');
-    localStorage.removeItem('ml_prefs');
+    const raw = localStorage.getItem(SAVED_VIEWS_STORAGE);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr : [];
+  } catch {
+    return [];
+  }
+}
+
+function persistSavedViews() {
+  try {
+    localStorage.setItem(SAVED_VIEWS_STORAGE, JSON.stringify(savedLibraryViews));
   } catch {}
 }
 
-function esc(str) {
-  if (str === null || str === undefined) return '';
-  return String(str)
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
+function initPwaSupport() {
+  try {
+    const svgIcon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#070708"/><rect x="36" y="36" width="440" height="440" rx="88" fill="none" stroke="#34343d" stroke-width="12"/><path d="M148 344V168h44l64 102 64-102h44v176h-40V236l-68 106-68-106v108z" fill="#ffffff"/></svg>`;
+    const iconDataUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgIcon);
 
-function refreshIcons() {
-  if (window.lucide && typeof window.lucide.createIcons === 'function') {
-    window.lucide.createIcons();
-  }
-}
+    const manifest = {
+      name: 'MediaList — Personal Media Archive',
+      short_name: 'MediaList',
+      description: 'Personal media tracking, integer rating archive, and analytics.',
+      start_url: location.href.split('#')[0],
+      display: 'standalone',
+      background_color: '#070708',
+      theme_color: '#070708',
+      icons: [
+        { src: iconDataUrl, sizes: '192x192', type: 'image/svg+xml', purpose: 'any maskable' },
+        { src: iconDataUrl, sizes: '512x512', type: 'image/svg+xml', purpose: 'any maskable' }
+      ]
+    };
 
-window.formatDecimalInput = function (el) {
-  if (!el) return;
-  const raw = el.value.trim().replace(',', '.');
-  if (raw === '') return;
-  const num = Number(raw);
-  if (!isNaN(num)) {
-    const clamped = Math.min(10, Math.max(0, num));
-    el.value = formatRatingDisplay(clamped);
-  }
-};
+    const manifestBlob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+    const linkEl = document.createElement('link');
+    linkEl.rel = 'manifest';
+    linkEl.href = URL.createObjectURL(manifestBlob);
+    document.head.appendChild(linkEl);
 
-function formatPostDate(iso) {
-  if (!iso) return 'Just now';
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return '';
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) +
-    ' · ' + d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
-}
-
-function formatShortDate(iso) {
-  if (!iso) return '';
-  const parts = iso.split('-');
-  if (parts.length === 3) {
-    const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-    if (!isNaN(d.getTime())) {
-      return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+      const swCode = `
+        self.addEventListener('install', () => self.skipWaiting());
+        self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+        self.addEventListener('fetch', e => {
+          if (e.request.method !== 'GET') return;
+          e.respondWith(fetch(e.request).catch(() => caches.match(e.request)));
+        });
+      `;
+      const swBlob = new Blob([swCode], { type: 'application/javascript' });
+      navigator.serviceWorker.register(URL.createObjectURL(swBlob)).catch(() => {});
     }
-  }
-  return iso;
-}
+  } catch {}
 
-function formatDurationMinutes(totalMins) {
-  const mins = Math.round(Number(totalMins) || 0);
-  if (mins <= 0) return '0h';
-  const hours = mins / 60;
-  if (hours >= 48) {
-    const days = (hours / 24).toFixed(1);
-    return `${Math.round(hours).toLocaleString()}h (${days}d)`;
-  }
-  if (hours >= 10) return `${Math.round(hours)}h`;
-  return `${hours.toFixed(1)}h`;
-}
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredPwaPrompt = e;
+    updatePwaUiStatus();
+  });
 
-// ==============================================================================
-// 3. BACK TO TOP, INFINITE BATCH SCROLL & TOAST
-// ==============================================================================
-window.scrollToTop = function () {
-  window.scrollTo({ top: 0, behavior: 'smooth' });
-};
-
-function handleWindowScroll() {
-  const scrollPos = window.scrollY || document.documentElement.scrollTop || 0;
-  const btn = document.getElementById('btn-back-to-top');
-  if (btn) btn.classList.toggle('visible', scrollPos > 280);
-
-  if (
-    listRenderLimit < currentFilteredItems.length &&
-    document.getElementById('page-list')?.classList.contains('active')
-  ) {
-    const scrollBottom = window.innerHeight + scrollPos;
-    const threshold = document.documentElement.scrollHeight - 600;
-    if (scrollBottom >= threshold) {
-      appendNextMediaBatch();
-    }
-  }
-}
-
-window.addEventListener('scroll', handleWindowScroll, { passive: true });
-
-window.showToast = function (message, iconName = 'check') {
-  const container = document.getElementById('toast-container');
-  if (!container) return;
-
-  const toast = document.createElement('div');
-  toast.className = 'toast';
-  toast.innerHTML = `<i data-lucide="${esc(iconName)}"></i><span>${esc(message)}</span>`;
-  container.appendChild(toast);
-  refreshIcons();
-
-  setTimeout(() => {
-    toast.classList.add('hide');
-    toast.addEventListener('animationend', () => toast.remove(), { once: true });
-  }, 2500);
-};
-
-// ==============================================================================
-// 4. NAVIGATION DRAWER, POPOVER CLOSING & CUSTOM SELECTS
-// ==============================================================================
-function syncScrollLock() {
-  const hasModal = Boolean(document.querySelector('.modal-overlay.active'));
-  document.body.classList.toggle('modal-open', hasModal);
-}
-
-window.toggleNavMenu = function (e) {
-  if (e) e.stopPropagation();
-  const drawer = document.getElementById('nav-drawer');
-  const btn = document.getElementById('btn-nav-toggle');
-  const open = !drawer.classList.contains('open');
-  closeAllNonModals();
-  drawer.classList.toggle('open', open);
-  btn.classList.toggle('active', open);
-};
-
-function closeNavMenu() {
-  document.getElementById('nav-drawer')?.classList.remove('open');
-  document.getElementById('btn-nav-toggle')?.classList.remove('active');
-}
-
-function closeEntryContextCascade() {
-  document.getElementById('entry-context-shell')?.classList.remove('open');
-  const l2 = document.getElementById('entry-delete-l2');
-  if (l2) l2.style.display = 'none';
-  document.getElementById('btn-ctx-delete-step1')?.classList.remove('focused');
-}
-
-function closeAllNonModals() {
-  closeNavMenu();
-  document.getElementById('filter-popover-shell')?.classList.remove('open');
-  document.getElementById('sort-popover-shell')?.classList.remove('open');
-  document.getElementById('wrapped-popover-shell')?.classList.remove('open');
-  closeBatchPopover();
-  closeEntryContextCascade();
-  document.querySelectorAll('.c-select.open').forEach(el => {
-    el.classList.remove('open', 'open-up');
+  window.addEventListener('appinstalled', () => {
+    deferredPwaPrompt = null;
+    updatePwaUiStatus();
+    showToast('MediaList installed as an application.');
   });
 }
 
-document.addEventListener('click', (e) => {
-  if (!e.target.closest('.nav-menu-wrap')) closeNavMenu();
-  if (!e.target.closest('#cascading-filter-wrap')) document.getElementById('filter-popover-shell')?.classList.remove('open');
-  if (!e.target.closest('#sort-popover-wrap')) document.getElementById('sort-popover-shell')?.classList.remove('open');
-  if (!e.target.closest('#wrapped-cascade-wrap')) document.getElementById('wrapped-popover-shell')?.classList.remove('open');
-  if (!e.target.closest('#batch-floating-bar')) closeBatchPopover();
-  if (!e.target.closest('#note-mention-menu') && !e.target.closest('.note-tag-trigger')) {
-    const mMenu = document.getElementById('note-mention-menu');
-    if (mMenu) mMenu.style.display = 'none';
+function updatePwaUiStatus() {
+  const titleEl = document.getElementById('pwa-status-title');
+  const descEl = document.getElementById('pwa-status-desc');
+  const btnEl = document.getElementById('btn-install-pwa');
+  if (!titleEl || !descEl || !btnEl) return;
+
+  const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  if (isStandalone) {
+    titleEl.textContent = 'Installed (Standalone Mode)';
+    descEl.textContent = 'MediaList is running as an installed standalone application.';
+    btnEl.disabled = true;
+    btnEl.innerHTML = `<i data-lucide="check"></i><span>Installed</span>`;
+    refreshIcons();
+    return;
   }
+
+  if (deferredPwaPrompt) {
+    titleEl.textContent = 'Ready to Install';
+    descEl.textContent = 'Click Install App to add MediaList to your home screen or desktop.';
+    btnEl.disabled = false;
+  } else {
+    titleEl.textContent = 'Install via Browser Menu';
+    descEl.textContent = 'Use your browser menu ("Install App" or "Add to Home Screen") to install MediaList.';
+    btnEl.disabled = false;
+  }
+}
+
+async function triggerPwaInstall() {
+  if (deferredPwaPrompt) {
+    deferredPwaPrompt.prompt();
+    const choice = await deferredPwaPrompt.userChoice;
+    if (choice && choice.outcome === 'accepted') deferredPwaPrompt = null;
+    updatePwaUiStatus();
+  } else {
+    showToast('Open your browser menu and select "Install App" or "Add to Home Screen".');
+  }
+}
+
+/* ============================================================================
+   5. INITIALIZATION & GLOBAL LISTENERS
+   ============================================================================ */
+document.addEventListener('DOMContentLoaded', async () => {
+  applyLocalUiPrefs();
+  initPwaSupport();
+  renderOverallRatingPickerButtons(null);
+  refreshIcons();
+  initScrollToTopListener();
+  initGroqUiState();
+  syncLocalUiControls();
+
+  const { data: { session } } = await db.auth.getSession();
+  updateAuthState(session?.user || null);
+
+  db.auth.onAuthStateChange((_event, session) => {
+    updateAuthState(session?.user || null);
+  });
+
+  await Promise.all([loadProfile(), loadMedia(), loadNotes()]);
+  renderFilterCascadeL1();
+  renderSortPopoverOptions();
+  renderQuickFilterPills();
+  updatePwaUiStatus();
+
+  const urlInput = document.getElementById('custom-url-input');
+  if (urlInput) {
+    urlInput.addEventListener('input', () => updateUrlLivePreview(urlInput.value));
+  }
+});
+
+document.addEventListener('click', (e) => {
   if (!e.target.closest('.c-select')) {
     document.querySelectorAll('.c-select.open').forEach(el => el.classList.remove('open', 'open-up'));
   }
-  if (!e.target.closest('.context-menu-wrap')) closeEntryContextCascade();
+  if (!e.target.closest('#cascading-filter-wrap')) closeFilterPopover();
+  if (!e.target.closest('#sort-popover-wrap')) closeSortPopover();
+  if (!e.target.closest('#entry-context-wrap')) closeEntryContextMenu();
+  if (!e.target.closest('#batch-floating-bar')) closeBatchPopover();
+  if (!e.target.closest('#dashboard-config-popover') && !e.target.closest('[onclick*="toggleDashboardConfigPopover"]')) {
+    closeDashboardConfigPopover();
+  }
+  if (!e.target.closest('.note-editor-wrap')) {
+    const mm = document.getElementById('note-mention-menu');
+    if (mm) mm.style.display = 'none';
+  }
 });
 
-window.toggleEntryContextMenu = function (e) {
-  if (e) e.stopPropagation();
-  if (!isAdmin) return;
-  const shell = document.getElementById('entry-context-shell');
-  if (!shell) return;
-  const willOpen = !shell.classList.contains('open');
-  closeEntryContextCascade();
-  if (willOpen) {
-    shell.classList.add('open');
-    refreshIcons();
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    closeFilterPopover();
+    closeSortPopover();
+    closeEntryContextMenu();
+    closeBatchPopover();
+    closeDashboardConfigPopover();
+    document.querySelectorAll('.c-select.open').forEach(el => el.classList.remove('open', 'open-up'));
+
+    if (document.getElementById('save-view-modal')?.classList.contains('active')) { closeSaveViewModal(); return; }
+    if (document.getElementById('url-modal')?.classList.contains('active')) { closeUrlModal(); return; }
+    if (document.getElementById('note-modal')?.classList.contains('active')) { closeNoteModal(); return; }
+    if (document.getElementById('entry-modal')?.classList.contains('active')) { closeModal(); return; }
+
+    const detailModal = document.getElementById('detail-modal');
+    if (detailModal?.classList.contains('active')) {
+      if (detailGraphState.isFullscreen) {
+        toggleDetailGraphFullscreen(false);
+        return;
+      }
+      closeDetailModal();
+    }
   }
-};
+});
 
-window.openDeleteConfirmLevel = function (e) {
-  if (e) e.stopPropagation();
-  const l2 = document.getElementById('entry-delete-l2');
-  const btn1 = document.getElementById('btn-ctx-delete-step1');
-  if (l2) l2.style.display = 'flex';
-  if (btn1) btn1.classList.add('focused');
+function refreshIcons() {
+  if (window.lucide) window.lucide.createIcons();
+}
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function showToast(message) {
+  const container = document.getElementById('toast-container');
+  if (!container) return;
+  const toast = document.createElement('div');
+  toast.className = 'toast';
+  toast.innerHTML = `<span>${escapeHtml(message)}</span>`;
+  container.appendChild(toast);
+  setTimeout(() => {
+    toast.classList.add('hide');
+    setTimeout(() => toast.remove(), 220);
+  }, 3200);
+}
+
+function syncModalScrollLock() {
+  const anyOpen = document.querySelectorAll('.modal-overlay.active').length > 0;
+  document.body.classList.toggle('modal-open', anyOpen);
+}
+
+function initScrollToTopListener() {
+  const btn = document.getElementById('btn-back-to-top');
+  if (!btn) return;
+  const toggleVisibility = () => btn.classList.toggle('visible', window.scrollY > 300);
+  window.addEventListener('scroll', toggleVisibility, { passive: true });
+  toggleVisibility();
+}
+
+function scrollToTop() {
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+/* ============================================================================
+   6. NAVIGATION & PAGE ROUTING
+   ============================================================================ */
+function switchPage(page) {
+  activePage = page;
+  document.querySelectorAll('.page').forEach(el => el.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(el => el.classList.toggle('active', el.dataset.page === page));
+  document.querySelectorAll('.mobile-nav-item').forEach(el => el.classList.toggle('active', el.dataset.page === page));
+
+  const targetPage = document.getElementById(`page-${page}`);
+  if (targetPage) targetPage.classList.add('active');
+
+  const profileHeader = document.getElementById('main-profile-header');
+  if (profileHeader) profileHeader.style.display = page === 'ai' ? 'none' : '';
+
+  if (page !== 'list' && batchMode) toggleBatchMode(false);
+
+  if (page === 'home') renderHome();
+  if (page === 'list') renderList();
+  if (page === 'stats') renderStats();
+  if (page === 'notes') renderNotes();
+  if (page === 'ai') renderAiChat();
+  if (page === 'settings') updatePwaUiStatus();
   refreshIcons();
-};
+}
 
-window.closeDeleteConfirmLevel = function (e) {
-  if (e) e.stopPropagation();
-  const l2 = document.getElementById('entry-delete-l2');
-  const btn1 = document.getElementById('btn-ctx-delete-step1');
-  if (l2) l2.style.display = 'none';
-  if (btn1) btn1.classList.remove('focused');
-};
+function switchStatsTab(tabName) {
+  activeStatsTab = tabName;
+  document.querySelectorAll('.analytics-tab-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.statstab === tabName);
+  });
+  renderStats();
+  refreshIcons();
+}
 
-window.toggleCSelect = function (id, e) {
-  if (e) e.stopPropagation();
+function switchSettingsTab(tabName) {
+  document.querySelectorAll('.settings-tab-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.settab === tabName);
+  });
+  document.querySelectorAll('.settings-panel').forEach(panel => {
+    panel.classList.toggle('active', panel.id === `settings-panel-${tabName}`);
+  });
+  refreshIcons();
+}
+
+/* ============================================================================
+   7. CUSTOM DROPDOWN CONTROLS (c-select)
+   ============================================================================ */
+function toggleCSelect(id, event) {
+  event.stopPropagation();
   const target = document.querySelector(`.c-select[data-cselect="${id}"]`);
   if (!target || target.classList.contains('disabled')) return;
   const isOpen = target.classList.contains('open');
-
-  document.querySelectorAll('.c-select.open').forEach(el => {
-    el.classList.remove('open', 'open-up');
-  });
+  document.querySelectorAll('.c-select.open').forEach(el => el.classList.remove('open', 'open-up'));
 
   if (!isOpen) {
-    const trigger = target.querySelector('.c-trigger');
-    const rect = trigger.getBoundingClientRect();
-    const spaceBelow = window.innerHeight - rect.bottom;
-    const isBottomHalf = trigger.classList.contains('open-up-force') || rect.top > window.innerHeight * 0.5 || spaceBelow < 210;
-
-    target.classList.toggle('open-up', isBottomHalf);
     target.classList.add('open');
+    const trigger = target.querySelector('.c-trigger');
+    const menu = target.querySelector('.c-menu');
+    if (trigger && menu) {
+      if (trigger.classList.contains('open-up-force')) {
+        target.classList.add('open-up');
+      } else {
+        const rect = trigger.getBoundingClientRect();
+        const menuHeight = Math.min(menu.scrollHeight || 220, 240);
+        const spaceBelow = window.innerHeight - rect.bottom;
+        if (spaceBelow < menuHeight + 16 && rect.top > menuHeight + 16) {
+          target.classList.add('open-up');
+        }
+      }
+    }
   }
-};
+}
 
-window.pickCSelect = function (id, val, callback = null, labelText = null) {
+function pickCSelect(id, val, callback, customText = null) {
   const wrap = document.querySelector(`.c-select[data-cselect="${id}"]`);
   if (!wrap) return;
   const hiddenInput = wrap.querySelector('input[type="hidden"]');
+  const labelSpan = wrap.querySelector('.c-trigger span');
   if (hiddenInput) hiddenInput.value = val;
 
-  wrap.classList.remove('open', 'open-up');
   wrap.querySelectorAll('.c-opt').forEach(opt => {
-    opt.classList.toggle('active', opt.dataset.val === val);
+    const active = String(opt.dataset.val) === String(val);
+    opt.classList.toggle('active', active);
+    if (active && labelSpan) labelSpan.textContent = customText || opt.textContent.trim();
   });
-
-  if (labelText) {
-    const lbl = document.getElementById(`label-${id}`);
-    if (lbl) lbl.textContent = labelText;
-  }
-  if (typeof callback === 'function') callback();
-};
-
-// ==============================================================================
-// 5. CASCADING NON-MODAL FILTER & SORT POPOVERS
-// ==============================================================================
-const FILTER_DIMENSIONS = [
-  { key: 'status', label: 'Status' },
-  { key: 'rating', label: 'Rating' },
-  { key: 'cat', label: 'Category' },
-  { key: 'graph', label: 'Graph' },
-  { key: 'units', label: 'Units' }
-];
-
-window.toggleFilterPopover = function (e) {
-  if (e) e.stopPropagation();
-  const shell = document.getElementById('filter-popover-shell');
-  if (!shell) return;
-  const willOpen = !shell.classList.contains('open');
-  closeAllNonModals();
-  if (willOpen) {
-    filterActiveL1 = null;
-    renderFilterPopover();
-    shell.classList.add('open');
-    refreshIcons();
-  }
-};
-
-window.selectFilterDimension = function (dimKey, e) {
-  if (e) e.stopPropagation();
-  filterActiveL1 = dimKey;
-  renderFilterPopover();
-  refreshIcons();
-};
-
-function getDimensionTag(dimKey) {
-  if (dimKey === 'status' && filterState.status !== 'all') return STATUS_LABELS[filterState.status] || filterState.status;
-  if (dimKey === 'rating' && filterState.rating !== 'all') return filterState.rating === 'unrated' ? 'Unrated' : `${filterState.rating}.0+`;
-  if (dimKey === 'cat' && filterState.cat !== 'all') return LABELS[filterState.cat] || filterState.cat;
-  if (dimKey === 'graph' && filterState.graph !== 'all') {
-    const map = { has: 'Has', completed: 'Done', incomplete: 'Partial', none: 'None' };
-    return map[filterState.graph] || filterState.graph;
-  }
-  if (dimKey === 'units' && (filterState.minUnits !== '' || filterState.maxUnits !== '')) {
-    const minS = filterState.minUnits !== '' ? filterState.minUnits : '0';
-    const maxS = filterState.maxUnits !== '' ? filterState.maxUnits : '∞';
-    return `${minS}–${maxS}`;
-  }
-  return '';
+  if (customText && labelSpan) labelSpan.textContent = customText;
+  wrap.classList.remove('open', 'open-up');
+  if (typeof callback === 'function') callback(val);
 }
 
-function renderFilterPopover() {
-  const l1Box = document.getElementById('filter-l1-list');
-  const l2Panel = document.getElementById('filter-l2-panel');
-  const l2Title = document.getElementById('filter-l2-title');
-  const l2Body = document.getElementById('filter-l2-body');
-  if (!l1Box || !l2Panel || !l2Body) return;
+/* ============================================================================
+   8. OVERALL RATING PICKER (INTEGER 1–10) & UNIT GRAPH CALCULATOR
+   ============================================================================ */
+function renderOverallRatingPickerButtons(selectedScore) {
+  const container = document.getElementById('overall-rating-buttons');
+  const defBox = document.getElementById('overall-rating-definition-box');
+  const hidden = document.getElementById('f-rating');
+  if (!container || !defBox || !hidden) return;
 
-  l1Box.innerHTML = FILTER_DIMENSIONS.map(d => {
-    const tag = getDimensionTag(d.key);
-    const isFocused = filterActiveL1 === d.key;
+  const cleanScore = sanitizeOverallRating(selectedScore);
+  hidden.value = cleanScore ? String(cleanScore) : '';
+
+  container.innerHTML = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(num => {
+    const def = OVERALL_RATING_DEFINITIONS[num];
+    const isActive = cleanScore === num;
     return `
-      <button type="button" class="cascade-item ${isFocused ? 'focused' : ''} ${tag ? 'has-selection' : ''}" onclick="selectFilterDimension('${d.key}', event)">
-        <span class="cascade-item-left"><span>${esc(d.label)}</span></span>
-        <span class="cascade-item-right">
-          ${tag ? `<span class="cascade-val-tag">${esc(tag)}</span>` : ''}
-          <i data-lucide="chevron-right"></i>
-        </span>
+      <button type="button"
+              class="rating-int-btn ${isActive ? 'active' : ''}"
+              onclick="selectOverallRating(${num})"
+              title="${num}/10 · ${escapeHtml(def.label)}">
+        ${num}
       </button>
     `;
   }).join('');
 
-  if (!filterActiveL1) {
-    l2Panel.style.display = 'none';
-    return;
-  }
-
-  l2Panel.style.display = 'flex';
-  const activeDim = FILTER_DIMENSIONS.find(d => d.key === filterActiveL1);
-  l2Title.textContent = activeDim ? activeDim.label : 'Options';
-
-  if (filterActiveL1 === 'units') {
-    l2Body.innerHTML = `
-      <div class="cascade-range-box">
-        <div class="cascade-range-row">
-          <div class="field">
-            <label>Min</label>
-            <input type="number" id="pop-min-units" class="input" min="0" placeholder="0" value="${esc(filterState.minUnits)}" oninput="onFilterRangeChange()">
-          </div>
-          <div class="field">
-            <label>Max</label>
-            <input type="number" id="pop-max-units" class="input" min="0" placeholder="Any" value="${esc(filterState.maxUnits)}" oninput="onFilterRangeChange()">
-          </div>
-        </div>
-        <button type="button" class="btn btn-ghost btn-xs" onclick="clearUnitRangeFilter(event)">Clear</button>
-      </div>
-    `;
-    return;
-  }
-
-  let options = [];
-  if (filterActiveL1 === 'status') {
-    options = [{ val: 'all', label: 'All' }, ...Object.entries(STATUS_LABELS).map(([k, v]) => ({ val: k, label: v }))];
-  } else if (filterActiveL1 === 'rating') {
-    options = [
-      { val: 'all', label: 'All' }, { val: '9', label: '9.0+' },
-      { val: '8', label: '8.0+' }, { val: '7', label: '7.0+' },
-      { val: '6', label: '6.0+' }, { val: 'unrated', label: 'Unrated' }
-    ];
-  } else if (filterActiveL1 === 'cat') {
-    options = [{ val: 'all', label: 'All' }, ...Object.entries(LABELS).map(([k, v]) => ({ val: k, label: v }))];
-  } else if (filterActiveL1 === 'graph') {
-    options = [
-      { val: 'all', label: 'All' }, { val: 'has', label: 'Has Graph' },
-      { val: 'completed', label: 'Completed' }, { val: 'incomplete', label: 'Incomplete' },
-      { val: 'none', label: 'None' }
-    ];
-  }
-
-  const currentVal = filterState[filterActiveL1];
-  l2Body.innerHTML = options.map(opt => {
-    const isActive = currentVal === opt.val;
-    return `
-      <button type="button" class="cascade-item ${isActive ? 'active' : ''}" onclick="applyCascadingFilter('${filterActiveL1}', '${opt.val}', event)">
-        <span>${esc(opt.label)}</span>
-        ${isActive ? `<i data-lucide="check"></i>` : ''}
-      </button>
-    `;
-  }).join('');
-}
-
-window.applyCascadingFilter = function (dimKey, val, e) {
-  if (e) e.stopPropagation();
-  filterState[dimKey] = val;
-  renderFilterPopover();
-  syncFilterIndicators();
-  renderList();
-  refreshIcons();
-};
-
-window.onFilterRangeChange = function () {
-  filterState.minUnits = document.getElementById('pop-min-units')?.value.trim() || '';
-  filterState.maxUnits = document.getElementById('pop-max-units')?.value.trim() || '';
-  syncFilterIndicators();
-  renderList();
-};
-
-window.clearUnitRangeFilter = function (e) {
-  if (e) e.stopPropagation();
-  filterState.minUnits = '';
-  filterState.maxUnits = '';
-  renderFilterPopover();
-  syncFilterIndicators();
-  renderList();
-  refreshIcons();
-};
-
-window.resetAllFilters = function (e) {
-  if (e) e.stopPropagation();
-  filterState = { status: 'all', rating: 'all', cat: 'all', minUnits: '', maxUnits: '', graph: 'all' };
-  renderFilterPopover();
-  syncFilterIndicators();
-  renderList();
-  refreshIcons();
-};
-
-function syncFilterIndicators() {
-  let count = 0;
-  if (filterState.status !== 'all') count++;
-  if (filterState.rating !== 'all') count++;
-  if (filterState.cat !== 'all') count++;
-  if (filterState.graph !== 'all') count++;
-  if (filterState.minUnits !== '' || filterState.maxUnits !== '') count++;
-
-  const btn = document.getElementById('btn-open-filters');
-  const badge = document.getElementById('filter-active-badge');
-  if (btn) btn.classList.toggle('has-active', count > 0);
-  if (badge) {
-    badge.style.display = count > 0 ? 'inline-block' : 'none';
-    badge.textContent = count;
-  }
-}
-
-const SORT_FIELDS = [
-  { key: 'rating', label: 'Rating', descHint: 'Highest', ascHint: 'Lowest' },
-  { key: 'units', label: 'Units', descHint: 'Most', ascHint: 'Least' },
-  { key: 'updated', label: 'Updated', descHint: 'Newest', ascHint: 'Oldest' },
-  { key: 'title', label: 'Title', descHint: 'Z – A', ascHint: 'A – Z' }
-];
-
-window.toggleSortPopover = function (e) {
-  if (e) e.stopPropagation();
-  const shell = document.getElementById('sort-popover-shell');
-  if (!shell) return;
-  const willOpen = !shell.classList.contains('open');
-  closeAllNonModals();
-  if (willOpen) {
-    renderSortPopover();
-    shell.classList.add('open');
-    refreshIcons();
-  }
-};
-
-window.pickSortField = function (fieldKey, e) {
-  if (e) e.stopPropagation();
-  if (sortState.by === fieldKey) {
-    sortState.dir = sortState.dir === 'desc' ? 'asc' : 'desc';
+  if (cleanScore && OVERALL_RATING_DEFINITIONS[cleanScore]) {
+    const def = OVERALL_RATING_DEFINITIONS[cleanScore];
+    defBox.innerHTML = `<strong>${def.score}/10 — ${escapeHtml(def.label)}:</strong> ${escapeHtml(def.description)}`;
   } else {
-    sortState.by = fieldKey;
-    sortState.dir = fieldKey === 'title' ? 'asc' : 'desc';
-  }
-  syncSortButtonUI();
-  renderSortPopover();
-  renderList();
-  refreshIcons();
-};
-
-window.toggleSortDirection = function (e) {
-  if (e) e.stopPropagation();
-  sortState.dir = sortState.dir === 'desc' ? 'asc' : 'desc';
-  syncSortButtonUI();
-  renderSortPopover();
-  renderList();
-  refreshIcons();
-};
-
-function syncSortButtonUI() {
-  const meta = SORT_FIELDS.find(s => s.key === sortState.by) || SORT_FIELDS[0];
-  const lbl = document.getElementById('sort-btn-label');
-  const icon = document.getElementById('sort-dir-icon');
-  if (lbl) lbl.textContent = meta.label;
-  if (icon) icon.setAttribute('data-lucide', sortState.dir === 'desc' ? 'arrow-down-wide-narrow' : 'arrow-up-narrow-wide');
-}
-
-function renderSortPopover() {
-  const listEl = document.getElementById('sort-options-list');
-  const dirText = document.getElementById('sort-menu-dir-text');
-  const dirIcon = document.getElementById('sort-menu-dir-icon');
-  if (!listEl) return;
-
-  const activeMeta = SORT_FIELDS.find(s => s.key === sortState.by) || SORT_FIELDS[0];
-  if (dirText) dirText.textContent = sortState.dir === 'desc' ? activeMeta.descHint : activeMeta.ascHint;
-  if (dirIcon) dirIcon.setAttribute('data-lucide', sortState.dir === 'desc' ? 'arrow-down' : 'arrow-up');
-
-  listEl.innerHTML = SORT_FIELDS.map(s => {
-    const isActive = sortState.by === s.key;
-    const hint = sortState.dir === 'desc' ? s.descHint : s.ascHint;
-    return `
-      <button type="button" class="cascade-item ${isActive ? 'active' : ''}" onclick="pickSortField('${s.key}', event)">
-        <span>${esc(s.label)}</span>
-        <span class="cascade-item-right">
-          ${isActive ? `<span class="cascade-val-tag">${esc(hint)}</span>` : ''}
-        </span>
-      </button>
-    `;
-  }).join('');
-}
-
-// ==============================================================================
-// 6. NON-MODAL BATCH EDIT ENGINE
-// ==============================================================================
-window.toggleBatchMode = function (forceState = null, triggerEl = null) {
-  if (!isAdmin) return showToast('Admin required', 'lock');
-  if (triggerEl && typeof triggerEl.blur === 'function') triggerEl.blur();
-
-  batchMode = forceState !== null ? Boolean(forceState) : !batchMode;
-  selectedBatchIds.clear();
-  closeBatchPopover();
-
-  const btn = document.getElementById('btn-batch-toggle');
-  if (btn) {
-    btn.classList.toggle('batch-active', batchMode);
-    btn.blur();
-  }
-
-  syncBatchBarUI();
-  renderList();
-  refreshIcons();
-};
-
-window.toggleBatchItem = function (id) {
-  const strId = String(id);
-  if (selectedBatchIds.has(strId)) {
-    selectedBatchIds.delete(strId);
-  } else {
-    selectedBatchIds.add(strId);
-  }
-  syncBatchBarUI();
-  renderList();
-  refreshIcons();
-};
-
-window.selectAllFilteredBatch = function () {
-  currentFilteredItems.forEach(it => selectedBatchIds.add(String(it.id)));
-  syncBatchBarUI();
-  renderList();
-  refreshIcons();
-};
-
-window.clearBatchSelection = function () {
-  selectedBatchIds.clear();
-  closeBatchPopover();
-  syncBatchBarUI();
-  renderList();
-  refreshIcons();
-};
-
-function syncBatchBarUI() {
-  const bar = document.getElementById('batch-floating-bar');
-  const countEl = document.getElementById('batch-selected-count');
-  const editBtn = document.getElementById('btn-open-batch-modal');
-  const isListPage = document.getElementById('page-list')?.classList.contains('active');
-  const isVisible = Boolean(batchMode && isAdmin && isListPage);
-
-  if (bar) bar.style.display = isVisible ? 'flex' : 'none';
-  document.body.classList.toggle('batch-bar-visible', isVisible);
-  if (countEl) countEl.textContent = `${selectedBatchIds.size} selected`;
-  if (editBtn) editBtn.disabled = selectedBatchIds.size === 0;
-}
-
-window.toggleBatchPopover = function (e) {
-  if (e) e.stopPropagation();
-  if (!isAdmin || selectedBatchIds.size === 0) return;
-
-  const pop = document.getElementById('batch-nonmodal-popover');
-  if (!pop) return;
-  const willOpen = pop.style.display === 'none' || !pop.style.display;
-  if (!willOpen) {
-    closeBatchPopover();
-    return;
-  }
-
-  document.getElementById('batch-pop-title').textContent = `Edit ${selectedBatchIds.size} Selected`;
-  pickCSelect('batchStatus', 'keep', null, 'No Change');
-  pickCSelect('batchRating', 'keep', null, 'No Change');
-  document.getElementById('batch-rating-value').value = '';
-  document.getElementById('batch-rating-val-wrap').style.display = 'none';
-
-  pickCSelect('batchRewatch', 'keep', null, 'No Change');
-  document.getElementById('batch-rewatch-value').value = '';
-  document.getElementById('batch-rewatch-val-wrap').style.display = 'none';
-
-  pickCSelect('batchGraph', 'keep', null, 'No Change');
-
-  batchDeleteEnabled = false;
-  syncBatchDeleteUI();
-  onBatchFieldChange();
-  backToBatchForm();
-
-  pop.style.display = 'block';
-  refreshIcons();
-};
-
-window.closeBatchPopover = function () {
-  const pop = document.getElementById('batch-nonmodal-popover');
-  if (pop) pop.style.display = 'none';
-  pendingBatchPlan = null;
-};
-
-window.onBatchRatingActionChange = function () {
-  const act = document.getElementById('batch-rating-action').value;
-  document.getElementById('batch-rating-val-wrap').style.display = act === 'set' ? 'flex' : 'none';
-  onBatchFieldChange();
-};
-
-window.onBatchRewatchActionChange = function () {
-  const act = document.getElementById('batch-rewatch-action').value;
-  document.getElementById('batch-rewatch-val-wrap').style.display = act === 'set' ? 'flex' : 'none';
-  onBatchFieldChange();
-};
-
-window.toggleBatchDeleteMode = function () {
-  batchDeleteEnabled = !batchDeleteEnabled;
-  syncBatchDeleteUI();
-  onBatchFieldChange();
-};
-
-function syncBatchDeleteUI() {
-  const btn = document.getElementById('btn-batch-delete-toggle');
-  const pill = document.getElementById('batch-delete-pill');
-  if (btn) btn.classList.toggle('active', batchDeleteEnabled);
-  if (pill) pill.textContent = batchDeleteEnabled ? 'On' : 'Off';
-
-  ['batchStatus', 'batchRating', 'batchRewatch', 'batchGraph'].forEach(selId => {
-    const el = document.querySelector(`.c-select[data-cselect="${selId}"]`);
-    if (el) el.classList.toggle('disabled', batchDeleteEnabled);
-  });
-  ['batch-rating-value', 'batch-rewatch-value'].forEach(inpId => {
-    const inp = document.getElementById(inpId);
-    if (inp) inp.disabled = batchDeleteEnabled;
-  });
-}
-
-window.onBatchFieldChange = function () {
-  const st = document.getElementById('batch-status-action').value;
-  const rAct = document.getElementById('batch-rating-action').value;
-  const rVal = document.getElementById('batch-rating-value').value.trim();
-  const rwAct = document.getElementById('batch-rewatch-action').value;
-  const rwVal = document.getElementById('batch-rewatch-value').value.trim();
-  const gAct = document.getElementById('batch-graph-action').value;
-
-  let valid = false;
-  if (batchDeleteEnabled) {
-    valid = true;
-  } else {
-    if (st !== 'keep') valid = true;
-    if (rAct === 'reset' || rAct === 'auto_graph') valid = true;
-    if (rAct === 'set' && rVal !== '' && !isNaN(Number(rVal))) valid = true;
-    if (rwAct === 'inc' || rwAct === 'reset') valid = true;
-    if (rwAct === 'set' && rwVal !== '' && !isNaN(Number(rwVal))) valid = true;
-    if (gAct !== 'keep') valid = true;
-  }
-
-  document.getElementById('btn-batch-review').disabled = !valid;
-};
-
-window.goToBatchConfirm = function () {
-  const targetItems = items.filter(it => selectedBatchIds.has(String(it.id)));
-  if (!targetItems.length) return;
-
-  const st = document.getElementById('batch-status-action').value;
-  const rAct = document.getElementById('batch-rating-action').value;
-  const rVal = document.getElementById('batch-rating-value').value.trim();
-  const rwAct = document.getElementById('batch-rewatch-action').value;
-  const rwVal = document.getElementById('batch-rewatch-value').value.trim();
-  const gAct = document.getElementById('batch-graph-action').value;
-
-  const summaryLines = [];
-  if (batchDeleteEnabled) {
-    summaryLines.push(`Delete ${targetItems.length} entries permanently.`);
-  } else {
-    if (st !== 'keep') summaryLines.push(`Status → ${STATUS_LABELS[st] || st}`);
-    if (rAct === 'set') summaryLines.push(`Rating → ${formatRatingDisplay(Number(rVal))}`);
-    if (rAct === 'auto_graph') summaryLines.push(`Rating → Auto from Graph`);
-    if (rAct === 'reset') summaryLines.push(`Rating → Cleared`);
-    if (rwAct === 'inc') summaryLines.push(`Rewatch → +1`);
-    if (rwAct === 'set') summaryLines.push(`Rewatch → ${Math.max(0, Math.floor(Number(rwVal)))}x`);
-    if (rwAct === 'reset') summaryLines.push(`Rewatch → 0`);
-    if (gAct === 'clear_scores') summaryLines.push(`Graph → Clear scores`);
-    if (gAct === 'reset_all') summaryLines.push(`Graph → Delete all`);
-  }
-
-  pendingBatchPlan = {
-    ids: targetItems.map(it => it.id),
-    deleteAll: batchDeleteEnabled,
-    status: st,
-    ratingAction: rAct,
-    ratingValue: rVal !== '' ? Number(rVal) : null,
-    rewatchAction: rwAct,
-    rewatchValue: rwVal !== '' ? Math.max(0, Math.floor(Number(rwVal))) : 0,
-    graphAction: gAct
-  };
-
-  document.getElementById('batch-confirm-subtitle').textContent = `Apply to ${targetItems.length} entries:`;
-  document.getElementById('batch-confirm-summary-list').innerHTML = summaryLines.map(line => `<li>${esc(line)}</li>`).join('');
-  document.getElementById('batch-confirm-titles').textContent = targetItems.map(it => it.title).join(', ');
-
-  const execBtn = document.getElementById('btn-batch-execute');
-  execBtn.className = batchDeleteEnabled ? 'btn btn-danger btn-xs' : 'btn btn-primary btn-xs';
-  execBtn.textContent = batchDeleteEnabled ? `Delete (${targetItems.length})` : `Apply (${targetItems.length})`;
-
-  document.getElementById('batch-step-form').style.display = 'none';
-  document.getElementById('batch-step-confirm').style.display = 'flex';
-};
-
-window.backToBatchForm = function () {
-  document.getElementById('batch-step-confirm').style.display = 'none';
-  document.getElementById('batch-step-form').style.display = 'flex';
-};
-
-window.executeBatchEdit = async function () {
-  if (!isAdmin || !pendingBatchPlan) return;
-  const btn = document.getElementById('btn-batch-execute');
-  btn.disabled = true;
-  btn.textContent = '...';
-
-  try {
-    const plan = pendingBatchPlan;
-    const targetItems = items.filter(it => plan.ids.includes(it.id));
-
-    if (plan.deleteAll) {
-      const covers = targetItems.map(it => it.cover_url).filter(Boolean);
-      const { error } = await db.from('media_logs').delete().in('id', plan.ids);
-      if (error) throw error;
-      if (covers.length) await deleteStorageFilesByUrls(covers);
-      showToast(`Deleted ${targetItems.length}`, 'trash-2');
-    } else {
-      const now = new Date().toISOString();
-      const updates = targetItems.map(item => {
-        const tracks = getTracks(item).map(t => {
-          const updatedTrack = { ...t };
-          if (plan.status !== 'keep') {
-            updatedTrack.status = plan.status;
-            if (plan.status === 'completed' && updatedTrack.total_units > 0) {
-              updatedTrack.progress = updatedTrack.total_units;
-            }
-          }
-          return updatedTrack;
-        });
-
-        let ratingGroups = (item.metadata_json && Array.isArray(item.metadata_json.rating_groups))
-          ? JSON.parse(JSON.stringify(item.metadata_json.rating_groups))
-          : [];
-
-        if (plan.graphAction === 'reset_all') {
-          ratingGroups = [];
-        } else if (plan.graphAction === 'clear_scores') {
-          ratingGroups = ratingGroups.map(g => ({
-            ...g,
-            scores: Array.from({ length: Math.max(1, Number(g.total) || 1) }, () => null)
-          }));
-        }
-
-        let newRating = item.rating;
-        if (plan.ratingAction === 'reset') {
-          newRating = null;
-        } else if (plan.ratingAction === 'set' && plan.ratingValue !== null) {
-          newRating = plan.ratingValue;
-        } else if (plan.ratingAction === 'auto_graph') {
-          const allScores = ratingGroups.flatMap(g => Array.isArray(g.scores) ? g.scores : [])
-            .filter(v => v !== null && v !== '' && !isNaN(Number(v)))
-            .map(Number);
-          newRating = allScores.length
-            ? Number((allScores.reduce((a, b) => a + b, 0) / allScores.length).toFixed(1))
-            : null;
-        }
-
-        let rw = getRewatchCount(item);
-        if (plan.rewatchAction === 'inc') rw += 1;
-        else if (plan.rewatchAction === 'set') rw = plan.rewatchValue;
-        else if (plan.rewatchAction === 'reset') rw = 0;
-
-        const primary = tracks[0];
-        const finalStatus = plan.status !== 'keep' ? plan.status : syncMainStatus(tracks);
-
-        return db.from('media_logs').update({
-          status: finalStatus,
-          progress: primary.progress,
-          rating: newRating,
-          metadata_json: {
-            ...(item.metadata_json || {}),
-            rewatch: rw,
-            tracks,
-            rating_groups: ratingGroups
-          },
-          updated_at: now
-        }).eq('id', item.id);
-      });
-
-      const results = await Promise.all(updates);
-      const firstErr = results.find(r => r.error)?.error;
-      if (firstErr) throw firstErr;
-
-      showToast(`Updated ${targetItems.length}`, 'check');
-    }
-
-    closeBatchPopover();
-    toggleBatchMode(false);
-    await loadItems(true);
-  } catch (err) {
-    showToast(err.message, 'alert-circle');
-  } finally {
-    btn.disabled = false;
-  }
-};
-
-// ==============================================================================
-// 7. STORAGE & IMAGE HELPERS
-// ==============================================================================
-function extractStoragePath(url) {
-  if (!url || typeof url !== 'string') return null;
-  const marker = `/storage/v1/object/public/${STORAGE_BUCKET}/`;
-  const idx = url.indexOf(marker);
-  if (idx === -1) return null;
-  return decodeURIComponent(url.slice(idx + marker.length).split('?')[0]);
-}
-
-async function deleteStorageFilesByUrls(urls = []) {
-  if (!isAdmin || !Array.isArray(urls) || !urls.length) return;
-  const paths = [...new Set(urls.map(extractStoragePath).filter(Boolean))];
-  if (!paths.length) return;
-  try {
-    await db.storage.from(STORAGE_BUCKET).remove(paths);
-  } catch {}
-}
-
-window.openUrlModal = function (targetInputId, previewId, title = 'Image URL', mode = 'input') {
-  if (!isAdmin) return showToast('Admin required', 'lock');
-  urlModalContext = { targetInputId, previewId, mode };
-  document.getElementById('url-modal-title').textContent = title;
-
-  const input = document.getElementById('custom-url-input');
-  const currentVal = (mode === 'input' && targetInputId) ? (document.getElementById(targetInputId)?.value || '') : '';
-  input.value = currentVal;
-
-  updateUrlLivePreview(currentVal);
-  document.getElementById('url-modal').classList.add('active');
-  syncScrollLock();
-  refreshIcons();
-  setTimeout(() => input.focus(), 40);
-};
-
-function updateUrlLivePreview(url) {
-  const box = document.getElementById('url-live-preview-box');
-  const img = document.getElementById('url-live-preview-img');
-  const clean = (url || '').trim();
-  if (clean && /^https?:\/\//i.test(clean)) {
-    img.src = clean;
-    box.style.display = 'block';
-  } else {
-    box.style.display = 'none';
-    img.src = '';
+    defBox.innerHTML = `<span class="muted">Select an integer score from 1 to 10, or leave unrated.</span>`;
   }
 }
 
-document.addEventListener('input', (e) => {
-  if (e.target && e.target.id === 'custom-url-input') updateUrlLivePreview(e.target.value);
-});
-
-window.closeUrlModal = function () {
-  document.getElementById('url-modal').classList.remove('active');
-  syncScrollLock();
-};
-
-window.submitUrlModal = function (e) {
-  e.preventDefault();
-  if (!isAdmin) return closeUrlModal();
-  const url = document.getElementById('custom-url-input').value.trim();
-  if (!url) return;
-
-  if (urlModalContext.mode === 'note_image') {
-    insertImageIntoNoteEditor(url);
-    showToast('Image inserted', 'image');
-  } else if (urlModalContext.targetInputId) {
-    document.getElementById(urlModalContext.targetInputId).value = url;
-    if (urlModalContext.previewId) syncPreviewElement(urlModalContext.previewId, url);
-    showToast('URL applied', 'link');
-  }
-  closeUrlModal();
-};
-
-async function processSingleFileUpload(file, folder = 'general') {
-  if (!isAdmin) throw new Error('Unauthorized');
-  const ext = (file.name.split('.').pop() || 'jpg').replace(/[^a-z0-9]/gi, '').toLowerCase() || 'jpg';
-  const path = `${folder}/${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${ext}`;
-  const { error } = await db.storage.from(STORAGE_BUCKET).upload(path, file, {
-    contentType: file.type || 'image/jpeg',
-    upsert: true
-  });
-  if (error) throw error;
-  const { data } = db.storage.from(STORAGE_BUCKET).getPublicUrl(path);
-  if (!data?.publicUrl) throw new Error('Upload failed');
-  return data.publicUrl;
+function selectOverallRating(score) {
+  renderOverallRatingPickerButtons(score);
 }
 
-function syncPreviewElement(previewId, url) {
-  const img = document.getElementById(previewId);
-  if (!img) return;
-
-  if (previewId === 'preview-set-banner') {
-    const emptyLbl = document.getElementById('banner-empty-label');
-    if (url) {
-      img.src = url;
-      img.style.display = 'block';
-      if (emptyLbl) emptyLbl.style.display = 'none';
-    } else {
-      img.src = '';
-      img.style.display = 'none';
-      if (emptyLbl) emptyLbl.style.display = 'inline';
-    }
-    return;
-  }
-
-  if (previewId === 'f-cover-preview') {
-    img.src = url || 'https://placehold.co/180x250/121215/52525b?text=Cover';
-    return;
-  }
-
-  img.src = url || 'https://placehold.co/120x120/121215/52525b?text=+';
-}
-
-window.uploadImageFile = async function (inputEl, targetInputId, folder = 'general', previewId = null) {
-  if (!isAdmin) {
-    inputEl.value = '';
-    return showToast('Admin required', 'lock');
-  }
-  const file = inputEl.files?.[0];
-  if (!file) return;
-  const span = inputEl.closest('.upload-btn')?.querySelector('span');
-  const orig = span ? span.textContent : 'Upload';
-  if (span) span.textContent = '...';
-
-  try {
-    const prevUrl = document.getElementById(targetInputId)?.value || '';
-    const url = await processSingleFileUpload(file, folder);
-    document.getElementById(targetInputId).value = url;
-    if (previewId) syncPreviewElement(previewId, url);
-
-    if (prevUrl && prevUrl !== url && prevUrl !== profile.avatar && prevUrl !== profile.banner) {
-      const isSavedCover = items.some(it => it.cover_url === prevUrl);
-      if (!isSavedCover) await deleteStorageFilesByUrls([prevUrl]);
-    }
-
-    showToast('Uploaded', 'image');
-  } catch (err) {
-    showToast(err.message, 'alert-circle');
-  } finally {
-    if (span) span.textContent = orig;
-    inputEl.value = '';
-  }
-};
-
-window.clearCoverPreview = function () {
-  if (!isAdmin) return;
-  document.getElementById('f-cover').value = '';
-  syncPreviewElement('f-cover-preview', '');
-};
-
-window.clearAvatarPreview = function () {
-  if (!isAdmin) return;
-  document.getElementById('set-avatar').value = '';
-  syncPreviewElement('preview-set-avatar', '');
-};
-
-window.clearBannerPreview = function () {
-  if (!isAdmin) return;
-  document.getElementById('set-banner').value = '';
-  syncPreviewElement('preview-set-banner', '');
-};
-
-// ==============================================================================
-// 8. DATA HELPERS, COMBINED PROGRESS FIX & AUTH GUARD
-// ==============================================================================
-function getSubtype(item) {
-  const raw = (item.media_subtype || item.category || 'anime').toLowerCase();
-  return LABELS[raw] ? raw : 'anime';
-}
-
-function getRewatchCount(item) {
-  const meta = item.metadata_json || {};
-  const rw = Number(meta.rewatch);
-  return !isNaN(rw) && rw > 0 ? Math.floor(rw) : 0;
-}
-
-function getTracks(item) {
-  const meta = item.metadata_json || {};
-  const sub = getSubtype(item);
-  if (Array.isArray(meta.tracks) && meta.tracks.length > 0) {
-    return meta.tracks.map(t => {
-      const tSub = t.subtype || sub;
-      const defaultDur = userPrefs.formatDurations[tSub] ?? DEFAULT_FORMAT_DURATIONS[tSub] ?? 24;
-      return {
-        subtype: tSub,
-        status: t.status || item.status || 'ongoing',
-        progress: Number(t.progress) || 0,
-        total_units: Number(t.total_units) || 0,
-        unit_label: t.unit_label || DEFAULT_UNITS[tSub] || 'Episode',
-        started_at: t.started_at || '',
-        finished_at: t.finished_at || '',
-        mins_per_unit: t.mins_per_unit !== undefined && t.mins_per_unit !== '' ? Number(t.mins_per_unit) : defaultDur
-      };
+function getAllUnitScoresFromDom() {
+  const scores = [];
+  document.querySelectorAll('#rating-groups-container .sg-group-card').forEach(card => {
+    card.querySelectorAll('.sg-unit-score').forEach(inp => {
+      const val = parseFloat(inp.value);
+      if (!isNaN(val) && val > 0 && val <= 10) scores.push(val);
     });
-  }
-  const defaultDur = userPrefs.formatDurations[sub] ?? DEFAULT_FORMAT_DURATIONS[sub] ?? 24;
-  return [{
-    subtype: sub,
-    status: item.status || 'ongoing',
-    progress: Number(item.progress) || 0,
-    total_units: Number(item.total_units) || 0,
-    unit_label: item.unit_label || DEFAULT_UNITS[sub] || 'Episode',
-    started_at: '',
-    finished_at: '',
-    mins_per_unit: defaultDur
-  }];
-}
-
-function getRatingGroups(item) {
-  const meta = item.metadata_json || {};
-  if (!Array.isArray(meta.rating_groups)) return [];
-  return meta.rating_groups.map((g, gIdx) => {
-    const label = g.label || `Season ${gIdx + 1}`;
-    const unitType = g.unit_type || 'Episode';
-    const prefix = getUnitPrefix(unitType);
-    const total = Math.max(1, Number(g.total) || 1);
-    const rawScores = Array.isArray(g.scores) ? g.scores : [];
-    const scores = Array.from({ length: total }, (_, uIdx) => {
-      const val = rawScores[uIdx];
-      return val !== null && val !== undefined && val !== '' && !isNaN(Number(val)) ? Number(val) : null;
-    });
-    const units = scores.map((score, uIdx) => ({
-      code: `S${gIdx + 1}·${prefix}${uIdx + 1}`,
-      short_code: `${prefix}${uIdx + 1}`,
-      unit_name: `${unitType} ${uIdx + 1}`,
-      group_index: gIdx + 1,
-      unit_index: uIdx + 1,
-      score
-    }));
-    return { group_index: gIdx + 1, label, unit_type: unitType, prefix, total, scores, units };
   });
+  return scores;
 }
 
-function getCombinedProgressMetrics(tracks) {
-  let done = 0;
-  let total = 0;
-  let hasUnknownTotal = false;
-
-  if (tracks.length === 1 && tracks[0].unit_label === 'Percent') {
-    const p = Math.min(100, Math.max(0, Number(tracks[0].progress) || 0));
-    return { done: p, total: 100, compact: `${p}%`, pct: p, isUnknownTotal: false };
+function autoCalcRatingFromGraph() {
+  const scores = getAllUnitScoresFromDom();
+  if (!scores.length) {
+    showToast('Add individual unit scores in the Unit Graph tab first.');
+    return;
   }
+  const exactMean = scores.reduce((a, b) => a + b, 0) / scores.length;
+  const roundedInt = sanitizeOverallRating(Math.round(exactMean));
+  selectOverallRating(roundedInt);
+  showToast(`Mean unit score ${exactMean.toFixed(2)} rounded to ${roundedInt}/10 (${OVERALL_RATING_DEFINITIONS[roundedInt].label}).`);
+}
 
-  tracks.forEach(t => {
-    if (t.unit_label === 'Percent') return;
-    const p = Number(t.progress) || 0;
-    const tot = Number(t.total_units) || 0;
-    done += p;
-    if (tot <= 0) {
-      hasUnknownTotal = true;
-    } else {
-      total += tot;
-    }
+/* ============================================================================
+   9. AUTHENTICATION & ACCESS CONTROL
+   ============================================================================ */
+function updateAuthState(user) {
+  currentUser = user;
+  const isLogged = Boolean(user);
+
+  const loginForm = document.getElementById('login-form');
+  const loggedPanel = document.getElementById('logged-panel');
+  const authText = document.getElementById('auth-status-text');
+  const emailDisplay = document.getElementById('admin-email-display');
+  const sidebarRole = document.getElementById('sidebar-role-badge');
+
+  if (loginForm) loginForm.style.display = isLogged ? 'none' : 'grid';
+  if (loggedPanel) loggedPanel.style.display = isLogged ? 'flex' : 'none';
+  if (authText) authText.textContent = isLogged ? 'Authenticated' : 'Guest';
+  if (emailDisplay) emailDisplay.textContent = isLogged ? user.email : '';
+  if (sidebarRole) sidebarRole.textContent = isLogged ? 'Admin Authenticated' : 'Guest Mode';
+
+  const adminEls = [
+    'btn-add-entry',
+    'btn-sidebar-add',
+    'btn-mobile-quick-add',
+    'btn-new-note',
+    'btn-batch-toggle',
+    'tab-btn-prefs',
+    'tab-btn-profile',
+    'tab-btn-data'
+  ];
+  adminEls.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = isLogged ? 'inline-flex' : 'none';
   });
 
-  const compact = hasUnknownTotal ? `${done}/?` : `${done}/${total}`;
-  let pct = 0;
-  if (!hasUnknownTotal && total > 0) {
-    pct = Math.min(100, Math.max(0, Math.round((done / total) * 100)));
-  } else if (hasUnknownTotal && done > 0) {
-    pct = Math.min(85, Math.max(15, Math.round((done / (done + 12)) * 100)));
-  }
+  if (!isLogged && batchMode) toggleBatchMode(false);
 
-  return { done, total, compact, pct, isUnknownTotal: hasUnknownTotal };
-}
-
-function getCombinedCompactUnits(tracks) {
-  return getCombinedProgressMetrics(tracks).compact;
-}
-
-function getSortableUnitsValue(tracks) {
-  return tracks.reduce((sum, t) => {
-    if (t.unit_label === 'Percent') return sum;
-    const prog = Number(t.progress) || 0;
-    const tot = Number(t.total_units) || 0;
-    return sum + (tot > 0 ? tot : prog);
-  }, 0);
-}
-
-function getNumericTotalUnits(tracks) {
-  return tracks.reduce((sum, t) => sum + (Number(t.total_units) || 0), 0);
-}
-
-function syncMainStatus(tracks) {
-  const sts = tracks.map(t => t.status);
-  if (sts.includes('ongoing')) return 'ongoing';
-  if (sts.every(s => s === 'completed')) return 'completed';
-  if (sts.includes('on_hold')) return 'on_hold';
-  if (sts.every(s => s === 'dropped')) return 'dropped';
-  return 'planned';
-}
-
-document.addEventListener('DOMContentLoaded', async () => {
-  syncSortButtonUI();
-  loadGroqSettingsUI();
-  initAiChatWelcome();
+  renderHome();
+  renderList();
+  renderNotes();
+  renderAiChat();
   refreshIcons();
-  await checkAuth();
-  renderProfile();
-  await Promise.all([loadProfileDb(), loadItems(false), loadNotes(false)]);
-});
+}
 
-async function checkAuth() {
-  const { data } = await db.auth.getSession();
-  const user = data?.session?.user || null;
-  isAdmin = Boolean(user);
-
-  if (isAdmin) {
-    profile = safeJsonGet('ml_profile', { ...DEFAULT_PROFILE });
-    const cachedPrefs = safeJsonGet('ml_prefs', null);
-    if (cachedPrefs) {
-      if (Array.isArray(cachedPrefs.graphColors)) userPrefs.graphColors = cachedPrefs.graphColors;
-      if (cachedPrefs.formatDurations) userPrefs.formatDurations = { ...DEFAULT_FORMAT_DURATIONS, ...cachedPrefs.formatDurations };
-    }
+async function handleLogin(e) {
+  e.preventDefault();
+  const email = document.getElementById('admin-email').value.trim();
+  const password = document.getElementById('admin-password').value;
+  const { error } = await db.auth.signInWithPassword({ email, password });
+  if (error) {
+    showToast(`Sign in failed: ${error.message}`);
   } else {
-    clearLocalCaches();
-    profile = { ...DEFAULT_PROFILE };
-    if (batchMode) toggleBatchMode(false);
-    closeModal();
-    closeNoteModal();
-    closeUrlModal();
-    switchSettingsTab('account');
-  }
-
-  document.getElementById('btn-add-entry').style.display = isAdmin ? 'inline-flex' : 'none';
-  document.getElementById('btn-new-note').style.display = isAdmin ? 'inline-flex' : 'none';
-  document.getElementById('btn-batch-toggle').style.display = isAdmin ? 'inline-flex' : 'none';
-
-  document.getElementById('tab-btn-profile').style.display = isAdmin ? 'inline-flex' : 'none';
-  document.getElementById('tab-btn-prefs').style.display = isAdmin ? 'inline-flex' : 'none';
-  document.getElementById('tab-btn-data').style.display = isAdmin ? 'inline-flex' : 'none';
-
-  document.getElementById('login-form').style.display = isAdmin ? 'none' : 'grid';
-  document.getElementById('logged-panel').style.display = isAdmin ? 'flex' : 'none';
-  document.getElementById('auth-status-text').textContent = isAdmin ? 'Admin' : 'Guest';
-  if (user) {
-    document.getElementById('admin-email-display').textContent = user.email;
-  } else {
-    document.getElementById('admin-email-display').textContent = '';
-    document.getElementById('socials-editor').innerHTML = '';
+    showToast('Signed in successfully.');
   }
 }
 
-window.handleLogin = async function (e) {
-  e.preventDefault();
-  const { error } = await db.auth.signInWithPassword({
-    email: document.getElementById('admin-email').value.trim(),
-    password: document.getElementById('admin-password').value
-  });
-  if (error) return showToast(error.message, 'alert-circle');
-  document.getElementById('admin-password').value = '';
-  await checkAuth();
-  await Promise.all([loadProfileDb(), loadItems(false), loadNotes(false)]);
-  switchPage('home');
-  showToast('Signed in', 'shield-check');
-};
-
-window.handleLogout = async function () {
+async function handleLogout() {
   await db.auth.signOut();
-  clearLocalCaches();
-  await checkAuth();
-  await Promise.all([loadProfileDb(), loadItems(false), loadNotes(false)]);
-  showToast('Signed out', 'log-out');
-};
-
-// ==============================================================================
-// 9. GROQ AI SETTINGS & SMART INTENT-AWARE ASSISTANT
-// ==============================================================================
-const GROQ_MODEL_LIMITS = {
-  'openai/gpt-oss-120b': { safeInputTokens: 5400 },
-  'qwen/qwen3.8-27b': { safeInputTokens: 5400 },
-  'openai/gpt-oss-20b': { safeInputTokens: 5400 },
-  'allam-2-7b': { safeInputTokens: 3800 }
-};
-
-function estimateTokens(text) {
-  return Math.ceil((text || '').length / 3.5);
+  switchSettingsTab('account');
+  showToast('Signed out.');
 }
 
-function getGroqConfig() {
-  const savedModel = localStorage.getItem('ml_groq_model') || 'auto';
-  const validModels = ['auto', ...GROQ_CHAT_MODELS];
-  return {
-    apiKey: localStorage.getItem('ml_groq_key') || '',
-    model: validModels.includes(savedModel) ? savedModel : 'auto'
-  };
-}
-
-function getModelDisplayName(modelVal) {
-  return modelVal === 'auto' ? 'Auto (Best Available)' : modelVal;
-}
-
-function loadGroqSettingsUI() {
-  const cfg = getGroqConfig();
-  const keyInp = document.getElementById('set-groq-key');
-  const statusPill = document.getElementById('groq-key-status');
-  const subTitle = document.getElementById('ai-model-subtitle');
-
-  if (keyInp) keyInp.value = cfg.apiKey;
-  pickCSelect('groqModel', cfg.model, null, getModelDisplayName(cfg.model));
-
-  if (statusPill) statusPill.textContent = cfg.apiKey ? 'Connected' : 'Not Set';
-  if (subTitle) {
-    const modelShort = cfg.model === 'auto' ? 'Auto · Smart Context' : cfg.model;
-    subTitle.textContent = `${modelShort} · ${cfg.apiKey ? 'Ready' : 'Key Required'}`;
-  }
-}
-
-window.saveGroqSettings = function () {
-  const key = document.getElementById('set-groq-key')?.value.trim() || '';
-  const model = document.getElementById('set-groq-model')?.value || 'auto';
-  if (!key) return showToast('Enter API Key first', 'alert-circle');
-  localStorage.setItem('ml_groq_key', key);
-  localStorage.setItem('ml_groq_model', model);
-  loadGroqSettingsUI();
-  showToast('Key saved', 'sparkles');
-};
-
-window.clearGroqSettings = function () {
-  localStorage.removeItem('ml_groq_key');
-  localStorage.removeItem('ml_groq_model');
-  loadGroqSettingsUI();
-  showToast('Key removed', 'trash-2');
-};
-
-function initAiChatWelcome() {
-  aiChatHistory = [];
-  aiPendingActions = {};
-  const feed = document.getElementById('ai-chat-feed');
-  if (!feed) return;
-  feed.innerHTML = `
-    <div class="ai-msg assistant">
-      <span class="ai-sender-tag">Assistant</span>
-      <div class="ai-bubble">Halo! Gw AI Assistant buat archive lu. Bisa ngobrol santai soal fiksi, minta rekomendasi, analisis stats, atau langsung suruh update data kayak:
-• "Set rating Frieren jadi 9.5 dan tandai Completed"
-• "Reset graph untuk Naruto"
-• "Buatin note baru tentang maraton hari ini"</div>
-    </div>
-  `;
-}
-
-window.clearAiChat = function () {
-  initAiChatWelcome();
-  const inp = document.getElementById('ai-prompt-input');
-  if (inp) {
-    inp.value = '';
-    inp.style.height = 'auto';
-  }
-  refreshIcons();
-  showToast('Chat reset', 'rotate-ccw');
-};
-
-window.useQuickPrompt = function (text) {
-  const inp = document.getElementById('ai-prompt-input');
-  if (!inp) return;
-  inp.value = text;
-  autoResizeAiInput(inp);
-  inp.focus();
-};
-
-window.autoResizeAiInput = function (el) {
-  el.style.height = 'auto';
-  el.style.height = Math.min(el.scrollHeight, 110) + 'px';
-};
-
-window.handleAiKeydown = function (e) {
-  if (e.key === 'Enter' && !e.shiftKey) {
-    e.preventDefault();
-    handleAiSubmit(e);
-  }
-};
-
-function buildSmartArchiveContextForAi(userQuery = '', maxEntries = 85) {
-  const qLower = (userQuery || '').toLowerCase();
-  const stats = computeMediaStats('all');
-
-  const needsFullArchive = /(archive|list|data|entry|entries|stats|statistik|rating|skor|score|streak|top|rekomendasi|recommend|mirip|set|ubah|update|hapus|delete|reset|tambah|add|buat|note|catatan|completed|ongoing|planned|watch|nonton|baca)/i.test(qLower)
-    || items.some(it => it.title && qLower.includes(it.title.toLowerCase().slice(0, 6)));
-
-  const topCats = stats.categoriesSorted.slice(0, 5).map(c => `${c.label}:${c.titleCount}`).join(', ');
-  const summaryHeader = `ADMIN:${isAdmin} | TOTAL:${stats.totalTitles} | DONE:${stats.statusCounts.completed} | IN_PROGRESS:${stats.statusCounts.ongoing} | PLANNED:${stats.statusCounts.planned} | AVG:${stats.avgRating.toFixed(2)} | HOURS:${Math.round(stats.totalMinutesSpent / 60)}h | STREAK_9+:${stats.maxStreak9} | FORMATS:[${topCats}]`;
-
-  if (!needsFullArchive) {
-    return `${summaryHeader}\n(User is chatting casually. Do NOT force mention their archive entries unless they ask.)`;
+/* ============================================================================
+   10. PROFILE & SYSTEM PREFERENCES (SCHEMA-ADAPTIVE UNTUK DATABASE LAMA)
+   ============================================================================ */
+async function loadProfile() {
+  const { data, error } = await db.from('site_profile').select('*').limit(1);
+  if (error) {
+    console.warn('loadProfile error:', error.message);
   }
 
-  const queryTokens = qLower
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .split(/\s+/)
-    .filter(w => w.length >= 2);
+  const row = Array.isArray(data) && data.length > 0 ? data[0] : null;
+  if (row) {
+    siteProfileColumns = new Set(Object.keys(row));
 
-  const scoredItems = items.map(it => {
-    const titleLower = (it.title || '').toLowerCase();
-    const subLower = getSubtype(it).toLowerCase();
-    const tracks = getTracks(it);
-    const st = syncMainStatus(tracks);
+    const rawSocials = Array.isArray(row.socials) ? row.socials : [];
+    const sysObj = rawSocials.find(s => s && s._type === 'system_prefs');
+    const profileExtObj = rawSocials.find(s => s && s._type === 'profile_ext');
+    const visibleSocials = rawSocials.filter(s => s && !s._type);
 
-    let score = 0;
-    for (const tok of queryTokens) {
-      if (titleLower.includes(tok)) score += 12;
-      if (subLower.includes(tok)) score += 4;
-      if (st.includes(tok)) score += 3;
-    }
-    if (st === 'ongoing') score += 2;
-    if (Number(it.rating) >= 9) score += 1;
-
-    return { item: it, tracks, status: st, score };
-  });
-
-  scoredItems.sort((a, b) => b.score - a.score || (Number(b.item.rating) || 0) - (Number(a.item.rating) || 0));
-
-  const selectedMedia = scoredItems.slice(0, maxEntries).map(({ item, tracks, status }) => {
-    const groups = getRatingGroups(item);
-    const prog = getCombinedCompactUnits(tracks);
-    const r = (item.rating !== null && item.rating !== '') ? formatRatingDisplay(item.rating) : '-';
-    const rw = getRewatchCount(item);
-    return `${item.id}|${item.title}|${getSubtype(item)}|${status}|${prog}|R:${r}|RW:${rw}|G:${groups.length}`;
-  });
-
-  const selectedNotes = notes.slice(0, 8).map(note => {
-    const plain = stripHtmlTags(note.content || '').replace(/\s+/g, ' ').slice(0, 100);
-    return `${note.id}|${plain}`;
-  });
-
-  return [
-    summaryHeader,
-    `ALL_ENTRIES (${selectedMedia.length}/${items.length}):`,
-    selectedMedia.length ? selectedMedia.join('\n') : '(empty)',
-    `NOTES (${selectedNotes.length}/${notes.length}):`,
-    selectedNotes.length ? selectedNotes.join('\n') : '(empty)'
-  ].join('\n');
-}
-
-function appendAiMessageBubble(role, text, actionBundle = null, usedModel = '') {
-  const feed = document.getElementById('ai-chat-feed');
-  if (!feed) return;
-
-  const msgEl = document.createElement('div');
-  msgEl.className = `ai-msg ${role}`;
-
-  const senderLabel = role === 'user'
-    ? 'You'
-    : (usedModel ? `Assistant · ${usedModel}` : 'Assistant');
-
-  let actionHtml = '';
-  if (actionBundle && Array.isArray(actionBundle.actions) && actionBundle.actions.length > 0) {
-    const bundleId = `act_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    aiPendingActions[bundleId] = actionBundle;
-
-    const listItems = actionBundle.actions.map(act => `
-      <div class="ai-action-item">
-        <strong>${esc(act.label || act.type)}</strong>
-        ${act.detail ? `<span>${esc(act.detail)}</span>` : ''}
-      </div>
-    `).join('');
-
-    actionHtml = `
-      <div class="ai-action-card" id="card-${bundleId}">
-        <div class="ai-action-head">
-          <span>Action Plan (${actionBundle.actions.length})</span>
-          <span class="status-pill" id="status-${bundleId}">Pending</span>
-        </div>
-        <div class="ai-action-list">${listItems}</div>
-        <div class="ai-action-footer" id="footer-${bundleId}">
-          <button type="button" class="btn btn-ghost btn-xs" onclick="cancelAiAction('${bundleId}')">Cancel</button>
-          <button type="button" class="btn btn-primary btn-xs" onclick="confirmAndRunAiAction('${bundleId}')">Confirm</button>
-        </div>
-      </div>
-    `;
-  }
-
-  msgEl.innerHTML = `
-    <span class="ai-sender-tag">${esc(senderLabel)}</span>
-    <div class="ai-bubble">${esc(text)}</div>
-    ${actionHtml}
-  `;
-
-  feed.appendChild(msgEl);
-  feed.scrollTop = feed.scrollHeight;
-  refreshIcons();
-}
-
-window.cancelAiAction = function (bundleId) {
-  const statusEl = document.getElementById(`status-${bundleId}`);
-  const footerEl = document.getElementById(`footer-${bundleId}`);
-  if (statusEl) statusEl.textContent = 'Cancelled';
-  if (footerEl) footerEl.style.display = 'none';
-  delete aiPendingActions[bundleId];
-};
-
-window.confirmAndRunAiAction = async function (bundleId) {
-  if (!isAdmin) return showToast('Sign in as Admin first', 'lock');
-  const bundle = aiPendingActions[bundleId];
-  if (!bundle || !Array.isArray(bundle.actions)) return;
-
-  const statusEl = document.getElementById(`status-${bundleId}`);
-  const footerEl = document.getElementById(`footer-${bundleId}`);
-  if (statusEl) statusEl.textContent = 'Running...';
-  if (footerEl) footerEl.querySelectorAll('button').forEach(b => b.disabled = true);
-
-  try {
-    let mediaChanged = false;
-    let notesChanged = false;
-    const now = new Date().toISOString();
-
-    for (const act of bundle.actions) {
-      if (act.type === 'update_media') {
-        const target = items.find(it => String(it.id) === String(act.id))
-          || items.find(it => (it.title || '').toLowerCase() === String(act.title || '').toLowerCase());
-        if (!target) continue;
-
-        const tracks = getTracks(target);
-        let ratingGroups = (target.metadata_json && Array.isArray(target.metadata_json.rating_groups))
-          ? JSON.parse(JSON.stringify(target.metadata_json.rating_groups))
-          : [];
-        let rw = getRewatchCount(target);
-        let rating = target.rating;
-
-        if (act.status && STATUS_LABELS[act.status]) {
-          tracks.forEach(t => {
-            t.status = act.status;
-            if (act.status === 'completed' && t.total_units > 0) t.progress = t.total_units;
-          });
-        }
-        if (act.progress !== undefined && act.progress !== null && !isNaN(Number(act.progress))) {
-          tracks[0].progress = Math.max(0, Number(act.progress));
-          if (tracks[0].total_units > 0 && tracks[0].progress >= tracks[0].total_units) {
-            tracks[0].status = 'completed';
-          }
-        }
-        if (act.total_units !== undefined && act.total_units !== null && !isNaN(Number(act.total_units))) {
-          tracks[0].total_units = Math.max(0, Number(act.total_units));
-        }
-        if (act.rating !== undefined) {
-          rating = (act.rating === null || act.rating === '') ? null : Number(act.rating);
-        }
-        if (act.rewatch !== undefined && !isNaN(Number(act.rewatch))) {
-          rw = Math.max(0, Math.floor(Number(act.rewatch)));
-        }
-        if (act.graph_action === 'reset_all') {
-          ratingGroups = [];
-        } else if (act.graph_action === 'clear_scores') {
-          ratingGroups = ratingGroups.map(g => ({
-            ...g,
-            scores: Array.from({ length: Math.max(1, Number(g.total) || 1) }, () => null)
-          }));
-        } else if (act.graph_action === 'add_group' && act.group) {
-          const gTotal = Math.max(1, Number(act.group.total) || 12);
-          const gScores = Array.isArray(act.group.scores)
-            ? Array.from({ length: gTotal }, (_, i) => act.group.scores[i] ?? null)
-            : Array.from({ length: gTotal }, () => null);
-          ratingGroups.push({
-            label: act.group.label || `Season ${ratingGroups.length + 1}`,
-            unit_type: act.group.unit_type || 'Episode',
-            total: gTotal,
-            scores: gScores
-          });
-        }
-
-        const primary = tracks[0];
-        const { error } = await db.from('media_logs').update({
-          title: act.new_title ? String(act.new_title).trim() : target.title,
-          status: act.status && STATUS_LABELS[act.status] ? act.status : syncMainStatus(tracks),
-          progress: primary.progress,
-          total_units: primary.total_units,
-          rating,
-          metadata_json: {
-            ...(target.metadata_json || {}),
-            rewatch: rw,
-            tracks,
-            rating_groups: ratingGroups
-          },
-          updated_at: now
-        }).eq('id', target.id);
-        if (error) throw error;
-        mediaChanged = true;
-
-      } else if (act.type === 'create_media') {
-        const sub = LABELS[act.subtype] ? act.subtype : 'anime';
-        const st = STATUS_LABELS[act.status] ? act.status : 'planned';
-        const tot = Number(act.total_units) || 0;
-        const prog = st === 'completed' && tot > 0 ? tot : (Number(act.progress) || 0);
-        const unitLabel = DEFAULT_UNITS[sub] || 'Episode';
-        const defaultDur = userPrefs.formatDurations[sub] ?? DEFAULT_FORMAT_DURATIONS[sub] ?? 24;
-
-        const track = {
-          subtype: sub,
-          status: st,
-          progress: prog,
-          total_units: tot,
-          unit_label: unitLabel,
-          started_at: '',
-          finished_at: '',
-          mins_per_unit: defaultDur
-        };
-
-        const { error } = await db.from('media_logs').insert([{
-          title: String(act.title || 'Untitled').trim(),
-          category: BASE_CAT_MAP[sub] || 'anime',
-          media_subtype: sub,
-          status: st,
-          progress: prog,
-          total_units: tot,
-          unit_label: unitLabel,
-          rating: (act.rating !== undefined && act.rating !== null && act.rating !== '') ? Number(act.rating) : null,
-          cover_url: act.cover_url || '',
-          metadata_json: { rewatch: 0, tracks: [track], rating_groups: [] },
-          updated_at: now
-        }]);
-        if (error) throw error;
-        mediaChanged = true;
-
-      } else if (act.type === 'delete_media') {
-        const target = items.find(it => String(it.id) === String(act.id))
-          || items.find(it => (it.title || '').toLowerCase() === String(act.title || '').toLowerCase());
-        if (!target) continue;
-        const { error } = await db.from('media_logs').delete().eq('id', target.id);
-        if (error) throw error;
-        if (target.cover_url) await deleteStorageFilesByUrls([target.cover_url]);
-        mediaChanged = true;
-
-      } else if (act.type === 'create_note') {
-        if (!act.content) continue;
-        const { error } = await db.from('notes').insert([{
-          content: esc(String(act.content).trim()),
-          created_at: now,
-          updated_at: now
-        }]);
-        if (error) throw error;
-        notesChanged = true;
-
-      } else if (act.type === 'update_note') {
-        const targetNote = notes.find(n => String(n.id) === String(act.id));
-        if (!targetNote || !act.content) continue;
-        const { error } = await db.from('notes').update({
-          content: esc(String(act.content).trim()),
-          updated_at: now
-        }).eq('id', targetNote.id);
-        if (error) throw error;
-        notesChanged = true;
-
-      } else if (act.type === 'delete_note') {
-        const targetNote = notes.find(n => String(n.id) === String(act.id));
-        if (!targetNote) continue;
-        const { error } = await db.from('notes').delete().eq('id', targetNote.id);
-        if (error) throw error;
-        notesChanged = true;
+    if (sysObj) {
+      if (Array.isArray(sysObj.graphColors) && sysObj.graphColors.length) {
+        userPreferences.graphColors = sysObj.graphColors;
+      }
+      if (sysObj.formatDurations && typeof sysObj.formatDurations === 'object') {
+        userPreferences.formatDurations = { ...DEFAULT_FORMAT_DURATIONS, ...sysObj.formatDurations };
       }
     }
 
-    if (mediaChanged) await loadItems(true);
-    if (notesChanged) await loadNotes(true);
-
-    if (statusEl) statusEl.textContent = 'Done';
-    if (footerEl) footerEl.style.display = 'none';
-    delete aiPendingActions[bundleId];
-    showToast('Action applied', 'check');
-  } catch (err) {
-    if (statusEl) statusEl.textContent = 'Failed';
-    if (footerEl) footerEl.querySelectorAll('button').forEach(b => b.disabled = false);
-    showToast(err.message, 'alert-circle');
+    // Baca dari kolom langsung ATAU dari fallback profile_ext di dalam socials JSON jika kolom tidak ada di tabel
+    siteProfile = {
+      id: row.id ?? 1,
+      name: row.name || row.username || row.display_name || profileExtObj?.name || 'Archive',
+      handle: row.handle || row.subtitle || profileExtObj?.handle || '',
+      bio: row.bio || row.description || profileExtObj?.bio || '',
+      avatar_url: row.avatar_url || row.avatar || row.image_url || profileExtObj?.avatar_url || '',
+      banner_url: row.banner_url || row.banner || row.cover_url || profileExtObj?.banner_url || '',
+      socials: visibleSocials
+    };
   }
-};
-
-function parseAiResponseText(rawContent) {
-  const actionRegex = /```action_json\s*([\s\S]*?)```/i;
-  const match = rawContent.match(actionRegex);
-  let cleanText = rawContent.replace(actionRegex, '').trim();
-  let actionBundle = null;
-
-  if (match && match[1]) {
-    try {
-      const parsed = JSON.parse(match[1].trim());
-      if (parsed && Array.isArray(parsed.actions) && parsed.actions.length > 0) {
-        actionBundle = parsed;
-      }
-    } catch {}
-  }
-  return { cleanText, actionBundle };
+  renderProfileHeader();
+  populateProfileSettings();
+  renderPreferencesEditors();
 }
 
-function buildCompactSystemPrompt(userQuery, maxEntries = 85) {
-  return `You are an AI assistant inside the personal media archive app "MediaList".
-LANGUAGE: Always reply in natural, casual Indonesian mixed with common English terms (e.g., "lu", "gw", "rating", "completed", "season", "episode").
-BEHAVIOR:
-- Answer directly, concisely, and naturally without robotic filler.
-- Do NOT obsessively list or bring up the user's archive entries if the user is just chatting casually or asking general questions. Only reference their archive data when relevant to their question or request.
-- When the user asks to MODIFY, CREATE, RESET, or DELETE entries or notes, briefly explain the plan and append this exact JSON block at the end:
-\`\`\`action_json
-{"actions":[{"type":"update_media","id":"ID","title":"Title","label":"Short title","detail":"What changes","status":"completed","rating":9.5,"progress":12,"total_units":12,"rewatch":0,"graph_action":"keep"}]}
-\`\`\`
-Supported types:
-- "update_media": id, title, new_title, status ("ongoing"|"completed"|"planned"|"on_hold"|"dropped"), rating (number|null), progress, total_units, rewatch, graph_action ("keep"|"clear_scores"|"reset_all"|"add_group"), group ({label,unit_type,total,scores}).
-- "create_media": title, subtype ("anime"|"manga"|"manhwa"|"movie"|"tv"|"drama"|"novel"|"light_novel"|"book"|"game"|"vn"), status, progress, total_units, rating, label, detail.
-- "delete_media": id, title, label, detail.
-- "create_note" | "update_note" | "delete_note": id, content, label, detail.
-
-CONTEXT:
-${buildSmartArchiveContextForAi(userQuery, maxEntries)}`;
-}
-
-async function callGroqSmartRouter(apiKey, selectedModel, userQuery, historyMessages) {
-  const candidates = selectedModel === 'auto'
-    ? [...GROQ_CHAT_MODELS]
-    : [selectedModel, ...GROQ_CHAT_MODELS.filter(m => m !== selectedModel)];
-
-  let lastError = null;
-
-  for (const modelId of candidates) {
-    const limitCfg = GROQ_MODEL_LIMITS[modelId] || { safeInputTokens: 4800 };
-    let entryBudget = modelId === 'allam-2-7b' ? 35 : 85;
-    let sysPrompt = buildCompactSystemPrompt(userQuery, entryBudget);
-    let trimmedHistory = historyMessages.slice(-4);
-
-    while (
-      estimateTokens(sysPrompt + trimmedHistory.map(m => m.content).join('')) > limitCfg.safeInputTokens &&
-      entryBudget > 10
-    ) {
-      entryBudget = Math.floor(entryBudget / 2);
-      sysPrompt = buildCompactSystemPrompt(userQuery, entryBudget);
-      trimmedHistory = historyMessages.slice(-2);
-    }
-
-    try {
-      const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${apiKey}`
-        },
-        body: JSON.stringify({
-          model: modelId,
-          temperature: 0.4,
-          max_tokens: 900,
-          messages: [{ role: 'system', content: sysPrompt }, ...trimmedHistory]
-        })
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        const errMsg = data?.error?.message || `Groq API Error (${res.status})`;
-        lastError = new Error(errMsg);
-        if (res.status === 413 || res.status === 429 || /too large|tokens per minute|rate limit/i.test(errMsg)) {
-          continue;
-        }
-        if (selectedModel !== 'auto') throw lastError;
-        continue;
-      }
-
-      const content = data.choices?.[0]?.message?.content;
-      if (!content) {
-        lastError = new Error('Empty response');
-        continue;
-      }
-
-      return { content, usedModel: modelId };
-    } catch (err) {
-      lastError = err;
-      if (selectedModel !== 'auto' && !/too large|tokens per minute|rate limit|413|429/i.test(err.message)) {
-        throw err;
-      }
-    }
-  }
-
-  throw lastError || new Error('Rate limit reached. Coba lagi beberapa detik.');
-}
-
-window.handleAiSubmit = async function (e) {
-  e.preventDefault();
-  const inp = document.getElementById('ai-prompt-input');
-  const sendBtn = document.getElementById('btn-ai-send');
-  const userText = inp.value.trim();
-  if (!userText) return;
-
-  const cfg = getGroqConfig();
-  if (!cfg.apiKey) {
-    showToast('Set Groq API Key in Settings first', 'key');
-    switchPage('settings');
-    switchSettingsTab('account');
-    return;
-  }
-
-  inp.value = '';
-  inp.style.height = 'auto';
-  appendAiMessageBubble('user', userText);
-  aiChatHistory.push({ role: 'user', content: userText });
-
-  sendBtn.disabled = true;
-  const feed = document.getElementById('ai-chat-feed');
-  const typingEl = document.createElement('div');
-  typingEl.className = 'ai-msg assistant';
-  typingEl.id = 'ai-typing-indicator';
-  typingEl.innerHTML = `<span class="ai-sender-tag">Assistant</span><div class="ai-bubble"><span class="muted">Thinking...</span></div>`;
-  feed.appendChild(typingEl);
-  feed.scrollTop = feed.scrollHeight;
-
-  try {
-    const recentMessages = aiChatHistory.slice(-6);
-    const { content: replyRaw, usedModel } = await callGroqSmartRouter(
-      cfg.apiKey,
-      cfg.model,
-      userText,
-      recentMessages
-    );
-
-    document.getElementById('ai-typing-indicator')?.remove();
-    aiChatHistory.push({ role: 'assistant', content: replyRaw });
-
-    const { cleanText, actionBundle } = parseAiResponseText(replyRaw);
-    appendAiMessageBubble('assistant', cleanText || 'Cek rencana update di bawah ini ya:', actionBundle, usedModel);
-  } catch (err) {
-    document.getElementById('ai-typing-indicator')?.remove();
-    appendAiMessageBubble('assistant', `Error: ${err.message}`);
-  } finally {
-    sendBtn.disabled = false;
-  }
-};
-
-// ==============================================================================
-// 10. SETTINGS TABS, PROFILE & PREFERENCES
-// ==============================================================================
-window.switchSettingsTab = function (tab) {
-  document.querySelectorAll('.settings-tab-btn').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.settab === tab);
-  });
-  document.querySelectorAll('.settings-panel').forEach(p => {
-    p.classList.toggle('active', p.id === `settings-panel-${tab}`);
-  });
-  refreshIcons();
-};
-
-async function loadProfileDb() {
-  try {
-    const { data, error } = await db.from('site_profile').select('*').eq('id', 'main').single();
-    if (!error && data) {
-      const rawSocials = Array.isArray(data.socials) ? data.socials : [];
-      const sysPrefsRow = rawSocials.find(s => s && s._type === 'system_prefs');
-      const publicSocials = rawSocials.filter(s => s && s._type !== 'system_prefs');
-
-      if (sysPrefsRow) {
-        if (Array.isArray(sysPrefsRow.graphColors) && sysPrefsRow.graphColors.length) {
-          userPrefs.graphColors = sysPrefsRow.graphColors;
-        }
-        if (sysPrefsRow.formatDurations && typeof sysPrefsRow.formatDurations === 'object') {
-          userPrefs.formatDurations = { ...DEFAULT_FORMAT_DURATIONS, ...sysPrefsRow.formatDurations };
-        }
-      }
-
-      profile = {
-        name: data.name || 'Archive',
-        handle: data.handle || '',
-        avatar: data.avatar || 'https://placehold.co/120x120/121215/52525b?text=+',
-        banner: data.banner || '',
-        bio: data.bio || '',
-        socials: publicSocials
-      };
-
-      if (isAdmin) {
-        safeJsonSet('ml_profile', profile);
-        safeJsonSet('ml_prefs', userPrefs);
-      }
-      renderProfile();
-      renderPreferencesEditor();
-      renderHome();
-      renderStats();
-      renderNotes();
-    }
-  } catch {}
-}
-
-function buildSocialsPayloadForSupabase() {
-  const publicLinks = (profile.socials || []).filter(s => s && s.url && s._type !== 'system_prefs');
-  return [
-    ...publicLinks,
+function buildAdaptiveSiteProfilePayload(visibleSocials) {
+  const mergedSocials = [
+    ...visibleSocials,
+    {
+      _type: 'profile_ext',
+      name: siteProfile.name || 'Archive',
+      handle: siteProfile.handle || '',
+      bio: siteProfile.bio || '',
+      avatar_url: siteProfile.avatar_url || '',
+      banner_url: siteProfile.banner_url || ''
+    },
     {
       _type: 'system_prefs',
-      graphColors: userPrefs.graphColors,
-      formatDurations: userPrefs.formatDurations
+      graphColors: userPreferences.graphColors,
+      formatDurations: userPreferences.formatDurations
     }
   ];
+
+  // Jika kita sudah mengetahui kolom apa saja yang ada di tabel site_profile, hanya kirim kolom yang eksis
+  if (siteProfileColumns && siteProfileColumns.size > 0) {
+    const payload = {};
+    if (siteProfileColumns.has('id')) payload.id = siteProfile.id ?? 1;
+    if (siteProfileColumns.has('name')) payload.name = siteProfile.name || 'Archive';
+    if (siteProfileColumns.has('username')) payload.username = siteProfile.name || 'Archive';
+    if (siteProfileColumns.has('display_name')) payload.display_name = siteProfile.name || 'Archive';
+    if (siteProfileColumns.has('handle')) payload.handle = siteProfile.handle || '';
+    if (siteProfileColumns.has('bio')) payload.bio = siteProfile.bio || '';
+    if (siteProfileColumns.has('description')) payload.description = siteProfile.bio || '';
+    if (siteProfileColumns.has('avatar_url')) payload.avatar_url = siteProfile.avatar_url || '';
+    if (siteProfileColumns.has('avatar')) payload.avatar = siteProfile.avatar_url || '';
+    if (siteProfileColumns.has('banner_url')) payload.banner_url = siteProfile.banner_url || '';
+    if (siteProfileColumns.has('banner')) payload.banner = siteProfile.banner_url || '';
+    if (siteProfileColumns.has('socials')) payload.socials = mergedSocials;
+    return payload;
+  }
+
+  // Default aman jika row awal kosong
+  return {
+    id: 1,
+    name: siteProfile.name || 'Archive',
+    handle: siteProfile.handle || '',
+    bio: siteProfile.bio || '',
+    socials: mergedSocials
+  };
 }
 
-function renderProfile() {
-  const safeName = profile.name || 'Archive';
-  const safeAvatar = profile.avatar || 'https://placehold.co/120x120/121215/52525b?text=+';
+async function persistSiteProfileAdaptive(visibleSocials) {
+  let payload = buildAdaptiveSiteProfilePayload(visibleSocials);
+  let { error } = await db.from('site_profile').upsert(payload);
 
-  document.getElementById('topbar-name').textContent = safeName;
-  document.getElementById('topbar-avatar').src = safeAvatar;
+  // Jika masih ada kolom yang ditolak schema cache, hapus kolom itu dari payload dan coba ulang otomatis
+  let guard = 0;
+  while (error && guard < 8) {
+    const match = error.message.match(/Could not find the '([^']+)' column/);
+    if (!match) break;
+    const missingCol = match[1];
+    delete payload[missingCol];
+    if (siteProfileColumns) siteProfileColumns.delete(missingCol);
+    const retry = await db.from('site_profile').upsert(payload);
+    error = retry.error;
+    guard++;
+  }
+  return error;
+}
 
-  document.getElementById('prof-name').textContent = safeName;
-  document.getElementById('prof-handle').textContent = profile.handle || '';
-  document.getElementById('prof-avatar').src = safeAvatar;
+function renderProfileHeader() {
+  const fallbackAvatar = 'https://placehold.co/120x120/121215/52525b?text=+';
+  const avatarSrc = siteProfile.avatar_url || fallbackAvatar;
+  const displayName = siteProfile.name || 'Archive';
+
+  document.getElementById('prof-name').textContent = displayName;
+  document.getElementById('prof-handle').textContent = siteProfile.handle || '';
+  document.getElementById('prof-avatar').src = avatarSrc;
+
+  const sbName = document.getElementById('sidebar-name');
+  const sbAvatar = document.getElementById('sidebar-avatar');
+  const mbName = document.getElementById('mobile-topbar-name');
+  const mbAvatar = document.getElementById('mobile-topbar-avatar');
+  if (sbName) sbName.textContent = displayName;
+  if (sbAvatar) sbAvatar.src = avatarSrc;
+  if (mbName) mbName.textContent = displayName;
+  if (mbAvatar) mbAvatar.src = avatarSrc;
+
+  const bioEl = document.getElementById('prof-bio');
+  if (siteProfile.bio) {
+    bioEl.textContent = siteProfile.bio;
+    bioEl.style.display = 'block';
+  } else {
+    bioEl.style.display = 'none';
+  }
 
   const bannerWrap = document.getElementById('prof-banner-wrap');
-  const bannerEl = document.getElementById('prof-banner');
-  if (profile.banner) {
-    bannerEl.src = profile.banner;
+  const bannerImg = document.getElementById('prof-banner');
+  if (siteProfile.banner_url) {
+    bannerImg.src = siteProfile.banner_url;
     bannerWrap.style.display = 'block';
   } else {
     bannerWrap.style.display = 'none';
   }
 
-  const bioEl = document.getElementById('prof-bio');
-  bioEl.textContent = profile.bio || '';
-  bioEl.style.display = profile.bio ? 'block' : 'none';
-
-  const socials = (profile.socials || []).filter(s => s && s.url && s._type !== 'system_prefs');
-  const socEl = document.getElementById('prof-socials');
-  socEl.style.display = socials.length ? 'flex' : 'none';
-  socEl.innerHTML = socials.map(s => `<a href="${esc(s.url)}" target="_blank" rel="noopener noreferrer" class="social-link">${esc(s.label || 'Link')}</a>`).join('');
-
-  if (isAdmin) {
-    document.getElementById('set-name').value = profile.name || '';
-    document.getElementById('set-handle').value = profile.handle || '';
-    document.getElementById('set-avatar').value = profile.avatar || '';
-    document.getElementById('set-banner').value = profile.banner || '';
-    document.getElementById('set-bio').value = profile.bio || '';
-
-    syncPreviewElement('preview-set-avatar', profile.avatar);
-    syncPreviewElement('preview-set-banner', profile.banner);
-
-    const ed = document.getElementById('socials-editor');
-    ed.innerHTML = '';
-    (socials.length ? socials : [{ label: '', url: '' }]).forEach(s => addSocialRow(s));
-    renderPreferencesEditor();
+  const socialsEl = document.getElementById('prof-socials');
+  if (siteProfile.socials.length > 0) {
+    socialsEl.innerHTML = siteProfile.socials
+      .filter(s => s.label && s.url)
+      .map(s => `<a class="social-link" href="${escapeHtml(s.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(s.label)}</a>`)
+      .join('');
+    socialsEl.style.display = 'flex';
+  } else {
+    socialsEl.style.display = 'none';
   }
+}
+
+function syncLocalUiControls() {
+  const contrastMap = { obsidian: 'Obsidian (Pure Dark)', graphite: 'Graphite (Elevated Contrast)' };
+  const densityMap = { comfortable: 'Comfortable', compact: 'Compact' };
+  const viewMap = { grid: 'Grid View', list: 'List View' };
+  const sortMap = { rating: 'Overall Rating', updated: 'Last Updated', units: 'Total Units', title: 'Title' };
+
+  pickCSelect('uiThemeContrast', localUiPrefs.contrast, null, contrastMap[localUiPrefs.contrast] || 'Obsidian (Pure Dark)');
+  pickCSelect('uiDensity', localUiPrefs.density, null, densityMap[localUiPrefs.density] || 'Comfortable');
+  pickCSelect('defLibView', localUiPrefs.defaultView, null, viewMap[localUiPrefs.defaultView] || 'Grid View');
+  pickCSelect('defLibSort', localUiPrefs.defaultSort, null, sortMap[localUiPrefs.defaultSort] || 'Overall Rating');
+  pickCSelect('defStreakMin', String(localUiPrefs.defaultStreakMin), null, `${Number(localUiPrefs.defaultStreakMin).toFixed(1)}+ Units`);
+}
+
+function saveLocalUiSettings() {
+  localUiPrefs.contrast = document.getElementById('set-ui-contrast')?.value || 'obsidian';
+  localUiPrefs.density = document.getElementById('set-ui-density')?.value || 'comfortable';
+  localUiPrefs.defaultView = document.getElementById('set-def-lib-view')?.value || 'grid';
+  localUiPrefs.defaultSort = document.getElementById('set-def-lib-sort')?.value || 'rating';
+  localUiPrefs.defaultStreakMin = parseFloat(document.getElementById('set-def-streak-min')?.value) || 9.0;
+
+  saveLocalUiPrefsToStorage();
+  applyLocalUiPrefs();
+  setView(localUiPrefs.defaultView);
+  selectSortField(localUiPrefs.defaultSort);
+  showToast('Display & default preferences updated.');
+}
+
+function populateProfileSettings() {
+  document.getElementById('set-name').value = siteProfile.name || '';
+  document.getElementById('set-handle').value = siteProfile.handle || '';
+  document.getElementById('set-bio').value = siteProfile.bio || '';
+  document.getElementById('set-avatar').value = siteProfile.avatar_url || '';
+  document.getElementById('set-banner').value = siteProfile.banner_url || '';
+
+  const fallbackAvatar = 'https://placehold.co/120x120/121215/52525b?text=+';
+  document.getElementById('preview-set-avatar').src = siteProfile.avatar_url || fallbackAvatar;
+
+  const bannerPrev = document.getElementById('preview-set-banner');
+  const bannerLbl = document.getElementById('banner-empty-label');
+  if (siteProfile.banner_url) {
+    bannerPrev.src = siteProfile.banner_url;
+    bannerPrev.style.display = 'block';
+    bannerLbl.style.display = 'none';
+  } else {
+    bannerPrev.style.display = 'none';
+    bannerLbl.style.display = 'block';
+  }
+
+  const editor = document.getElementById('socials-editor');
+  editor.innerHTML = '';
+  siteProfile.socials.forEach(s => addSocialRow(s.label, s.url));
   refreshIcons();
 }
 
-function renderPreferencesEditor() {
-  if (!isAdmin) return;
-  const colorBox = document.getElementById('graph-colors-editor');
-  if (colorBox) {
-    colorBox.innerHTML = userPrefs.graphColors.map((tier, idx) => `
-      <div class="color-tier-row">
-        <span class="color-tier-label">${esc(tier.label)}</span>
+function renderPreferencesEditors() {
+  const colorsEditor = document.getElementById('graph-colors-editor');
+  if (colorsEditor) {
+    colorsEditor.innerHTML = userPreferences.graphColors.map((tier, idx) => `
+      <div class="color-tier-row" data-tier-idx="${idx}">
+        <span class="color-tier-label">${escapeHtml(tier.label)}</span>
         <div class="color-pickers-pair">
           <label class="color-picker-wrap">
-            <span>BG</span>
-            <input type="color" data-tier-idx="${idx}" data-prop="bg" value="${esc(tier.bg)}">
+            <span>Tile</span>
+            <input type="color" class="tier-bg-input" value="${escapeHtml(tier.bg)}">
           </label>
           <label class="color-picker-wrap">
-            <span>Txt</span>
-            <input type="color" data-tier-idx="${idx}" data-prop="fg" value="${esc(tier.fg)}">
+            <span>Text</span>
+            <input type="color" class="tier-text-input" value="${escapeHtml(tier.text)}">
           </label>
         </div>
       </div>
     `).join('');
   }
 
-  const durBox = document.getElementById('format-durations-editor');
-  if (durBox) {
-    durBox.innerHTML = Object.entries(LABELS).map(([subKey, label]) => {
-      const val = userPrefs.formatDurations[subKey] ?? DEFAULT_FORMAT_DURATIONS[subKey] ?? 24;
+  const durEditor = document.getElementById('format-durations-editor');
+  if (durEditor) {
+    durEditor.innerHTML = FORMAT_CATEGORIES.map(fmt => {
+      const val = userPreferences.formatDurations[fmt] ?? DEFAULT_FORMAT_DURATIONS[fmt] ?? 24;
       return `
         <div class="duration-item-box">
-          <span title="${esc(label)}">${esc(label)}</span>
-          <input type="number" step="0.5" min="0" class="input dur-format-input" data-sub="${esc(subKey)}" value="${val}">
+          <span title="${escapeHtml(fmt)}">${escapeHtml(fmt)}</span>
+          <input type="number" class="input fmt-dur-input" data-fmt="${escapeHtml(fmt)}" min="1" max="1000" value="${val}">
         </div>
       `;
     }).join('');
   }
 }
 
-window.applyGraphPreset = function (presetKey) {
-  if (!isAdmin || !GRAPH_PRESETS[presetKey]) return;
-  userPrefs.graphColors = JSON.parse(JSON.stringify(GRAPH_PRESETS[presetKey]));
-  renderPreferencesEditor();
-  showToast('Preset applied', 'palette');
-};
+function applyGraphPreset(presetName) {
+  const preset = GRAPH_COLOR_PRESETS[presetName];
+  if (!preset) return;
+  userPreferences.graphColors = JSON.parse(JSON.stringify(preset));
+  renderPreferencesEditors();
+  showToast(`Applied ${presetName} palette.`);
+}
 
-window.resetFormatDurations = function () {
-  if (!isAdmin) return;
-  userPrefs.formatDurations = { ...DEFAULT_FORMAT_DURATIONS };
-  renderPreferencesEditor();
-  showToast('Reset', 'rotate-ccw');
-};
+function resetFormatDurations() {
+  userPreferences.formatDurations = { ...DEFAULT_FORMAT_DURATIONS };
+  renderPreferencesEditors();
+  showToast('Reset unit durations to default.');
+}
 
-window.savePreferences = async function (e) {
+async function savePreferences(e) {
   e.preventDefault();
-  if (!isAdmin) return showToast('Admin required', 'lock');
+  if (!currentUser) return showToast('Sign in required.');
 
-  document.querySelectorAll('#graph-colors-editor input[type="color"]').forEach(inp => {
-    const idx = Number(inp.dataset.tierIdx);
-    const prop = inp.dataset.prop;
-    if (userPrefs.graphColors[idx] && (prop === 'bg' || prop === 'fg')) {
-      userPrefs.graphColors[idx][prop] = inp.value;
+  const updatedColors = [...userPreferences.graphColors];
+  document.querySelectorAll('#graph-colors-editor .color-tier-row').forEach(row => {
+    const idx = parseInt(row.dataset.tierIdx, 10);
+    const bg = row.querySelector('.tier-bg-input').value;
+    const text = row.querySelector('.tier-text-input').value;
+    if (updatedColors[idx]) {
+      updatedColors[idx].bg = bg;
+      updatedColors[idx].text = text;
     }
   });
 
-  document.querySelectorAll('#format-durations-editor .dur-format-input').forEach(inp => {
-    const sub = inp.dataset.sub;
-    const num = Number(inp.value);
-    if (sub && !isNaN(num) && num >= 0) {
-      userPrefs.formatDurations[sub] = num;
-    }
+  const updatedDurations = {};
+  document.querySelectorAll('#format-durations-editor .fmt-dur-input').forEach(inp => {
+    const fmt = inp.dataset.fmt;
+    const mins = Math.max(1, parseInt(inp.value, 10) || DEFAULT_FORMAT_DURATIONS[fmt] || 24);
+    updatedDurations[fmt] = mins;
   });
 
-  safeJsonSet('ml_prefs', userPrefs);
+  userPreferences.graphColors = updatedColors;
+  userPreferences.formatDurations = updatedDurations;
 
-  const { error } = await db.from('site_profile').upsert({
-    id: 'main',
-    name: profile.name || 'Archive',
-    handle: profile.handle || '',
-    avatar: profile.avatar || '',
-    banner: profile.banner || '',
-    bio: profile.bio || '',
-    socials: buildSocialsPayloadForSupabase(),
-    updated_at: new Date().toISOString()
-  });
+  const error = await persistSiteProfileAdaptive(siteProfile.socials.filter(s => s && !s._type));
+  if (error) {
+    showToast(`Failed to save preferences: ${error.message}`);
+  } else {
+    showToast('Graph & duration preferences saved.');
+    if (activePage === 'stats') renderStats();
+  }
+}
 
-  if (error) return showToast(error.message, 'alert-circle');
-  renderHome();
-  renderStats();
-  showToast('Saved');
-};
+function clearAvatarPreview() {
+  document.getElementById('set-avatar').value = '';
+  document.getElementById('preview-set-avatar').src = 'https://placehold.co/120x120/121215/52525b?text=+';
+}
 
-window.addSocialRow = function (s = { label: '', url: '' }) {
-  if (!isAdmin) return;
+function clearBannerPreview() {
+  document.getElementById('set-banner').value = '';
+  document.getElementById('preview-set-banner').style.display = 'none';
+  document.getElementById('banner-empty-label').style.display = 'block';
+}
+
+function addSocialRow(label = '', url = '') {
+  const editor = document.getElementById('socials-editor');
   const row = document.createElement('div');
   row.className = 'social-edit-row';
   row.innerHTML = `
-    <input type="text" class="input s-label" placeholder="Label" value="${esc(s.label)}">
-    <input type="url" class="input s-url" placeholder="https://..." value="${esc(s.url)}">
-    <button type="button" class="btn-del-track" onclick="this.parentElement.remove()">
+    <input type="text" class="input soc-label" placeholder="Label" value="${escapeHtml(label)}">
+    <input type="url" class="input soc-url" placeholder="https://..." value="${escapeHtml(url)}">
+    <button type="button" class="btn-del-track" onclick="this.parentElement.remove()" title="Remove">
       <i data-lucide="x"></i>
     </button>
   `;
-  document.getElementById('socials-editor').appendChild(row);
+  editor.appendChild(row);
   refreshIcons();
-};
+}
 
-window.saveProfile = async function (e) {
+async function saveProfile(e) {
   e.preventDefault();
-  if (!isAdmin) return showToast('Admin required', 'lock');
-
-  const oldAvatar = profile.avatar || '';
-  const oldBanner = profile.banner || '';
+  if (!currentUser) return showToast('Sign in required.');
 
   const socials = [];
-  document.querySelectorAll('#socials-editor .social-edit-row').forEach(r => {
-    const label = r.querySelector('.s-label').value.trim();
-    const url = r.querySelector('.s-url').value.trim();
-    if (url) socials.push({ label: label || 'Link', url });
+  document.querySelectorAll('#socials-editor .social-edit-row').forEach(row => {
+    const label = row.querySelector('.soc-label').value.trim();
+    const url = row.querySelector('.soc-url').value.trim();
+    if (label && url) socials.push({ label, url });
   });
 
-  const newAvatar = document.getElementById('set-avatar').value.trim() || 'https://placehold.co/120x120/121215/52525b?text=+';
-  const newBanner = document.getElementById('set-banner').value.trim();
+  siteProfile.name = document.getElementById('set-name').value.trim() || 'Archive';
+  siteProfile.handle = document.getElementById('set-handle').value.trim();
+  siteProfile.bio = document.getElementById('set-bio').value.trim();
+  siteProfile.avatar_url = document.getElementById('set-avatar').value.trim();
+  siteProfile.banner_url = document.getElementById('set-banner').value.trim();
+  siteProfile.socials = socials;
 
-  profile = {
-    name: document.getElementById('set-name').value.trim() || 'Archive',
-    handle: document.getElementById('set-handle').value.trim(),
-    avatar: newAvatar,
-    banner: newBanner,
-    bio: document.getElementById('set-bio').value.trim(),
-    socials
-  };
-
-  safeJsonSet('ml_profile', profile);
-  renderProfile();
-  renderHome();
-  renderNotes();
-
-  const { error } = await db.from('site_profile').upsert({
-    id: 'main',
-    name: profile.name,
-    handle: profile.handle,
-    avatar: profile.avatar,
-    banner: profile.banner,
-    bio: profile.bio,
-    socials: buildSocialsPayloadForSupabase(),
-    updated_at: new Date().toISOString()
-  });
-  if (error) return showToast(error.message, 'alert-circle');
-
-  const staleUrls = [];
-  if (oldAvatar && oldAvatar !== newAvatar) staleUrls.push(oldAvatar);
-  if (oldBanner && oldBanner !== newBanner) staleUrls.push(oldBanner);
-  if (staleUrls.length) await deleteStorageFilesByUrls(staleUrls);
-
-  showToast('Saved');
-};
-
-// ==============================================================================
-// 11. NAVIGATION & DEEP ANALYTICS ENGINE
-// ==============================================================================
-window.switchPage = function (page) {
-  closeAllNonModals();
-  if (page !== 'list' && batchMode) {
-    toggleBatchMode(false);
+  const error = await persistSiteProfileAdaptive(socials);
+  if (error) {
+    showToast(`Failed to save profile: ${error.message}`);
+  } else {
+    renderProfileHeader();
+    renderNotes();
+    showToast('Profile saved.');
   }
-  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
-  const targetPage = document.getElementById(`page-${page}`);
-  if (targetPage) targetPage.classList.add('active');
+}
 
-  const profHeader = document.getElementById('main-profile-header');
-  if (profHeader) profHeader.style.display = page === 'ai' ? 'none' : 'block';
+/* ============================================================================
+   11. URL MODAL & IMAGE UPLOADS
+   ============================================================================ */
+function openUrlModal(inputId, previewId, titleText = 'Image URL') {
+  urlModalTarget = { inputId, previewId };
+  document.getElementById('url-modal-title').textContent = titleText;
+  const existingVal = document.getElementById(inputId)?.value || '';
+  const urlInput = document.getElementById('custom-url-input');
+  urlInput.value = existingVal;
+  updateUrlLivePreview(existingVal);
+  document.getElementById('url-modal').classList.add('active');
+  syncModalScrollLock();
+  refreshIcons();
+  setTimeout(() => urlInput.focus(), 50);
+}
 
-  document.querySelectorAll('.nav-drawer-item').forEach(t => {
-    t.classList.toggle('active', t.dataset.page === page);
+function updateUrlLivePreview(urlStr) {
+  const box = document.getElementById('url-live-preview-box');
+  const img = document.getElementById('url-live-preview-img');
+  if (!box || !img) return;
+  const trimmed = (urlStr || '').trim();
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    img.src = trimmed;
+    box.style.display = 'block';
+  } else {
+    box.style.display = 'none';
+  }
+}
+
+function closeUrlModal() {
+  document.getElementById('url-modal').classList.remove('active');
+  syncModalScrollLock();
+}
+
+function submitUrlModal(e) {
+  e.preventDefault();
+  const url = document.getElementById('custom-url-input').value.trim();
+  if (!url) return;
+  const targetInput = document.getElementById(urlModalTarget.inputId);
+  if (targetInput) targetInput.value = url;
+
+  if (urlModalTarget.previewId === 'NOTE_EDITOR_INSERT') {
+    insertImageIntoNoteEditor(url);
+  } else if (urlModalTarget.previewId) {
+    const prevImg = document.getElementById(urlModalTarget.previewId);
+    if (prevImg) {
+      prevImg.src = url;
+      prevImg.style.display = 'block';
+      if (urlModalTarget.previewId === 'preview-set-banner') {
+        const lbl = document.getElementById('banner-empty-label');
+        if (lbl) lbl.style.display = 'none';
+      }
+    }
+  }
+  closeUrlModal();
+}
+
+async function uploadImageFile(fileInput, targetInputId, folder, previewImgId = null) {
+  if (!currentUser) return showToast('Sign in required to upload images.');
+  const file = fileInput.files?.[0];
+  if (!file) return;
+
+  const ext = file.name.split('.').pop() || 'jpg';
+  const filePath = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+
+  showToast('Uploading image...');
+  const { error } = await db.storage.from(STORAGE_BUCKET).upload(filePath, file, {
+    cacheControl: '3600',
+    upsert: false
   });
 
-  syncBatchBarUI();
-  if (page === 'home') renderHome();
-  if (page === 'stats') renderStats();
-  window.scrollTo({ top: 0, behavior: 'instant' });
-  refreshIcons();
-};
+  if (error) {
+    showToast(`Upload failed: ${error.message}`);
+    fileInput.value = '';
+    return;
+  }
 
-window.setView = function (mode) {
-  viewMode = mode;
-  document.getElementById('btn-view-list').classList.toggle('active', mode === 'list');
-  document.getElementById('btn-view-grid').classList.toggle('active', mode === 'grid');
+  const { data } = db.storage.from(STORAGE_BUCKET).getPublicUrl(filePath);
+  const publicUrl = data.publicUrl;
+
+  if (targetInputId) document.getElementById(targetInputId).value = publicUrl;
+  if (previewImgId) {
+    const imgEl = document.getElementById(previewImgId);
+    if (imgEl) {
+      imgEl.src = publicUrl;
+      imgEl.style.display = 'block';
+      if (previewImgId === 'preview-set-banner') {
+        const lbl = document.getElementById('banner-empty-label');
+        if (lbl) lbl.style.display = 'none';
+      }
+    }
+  }
+  fileInput.value = '';
+  showToast('Image uploaded.');
+  return publicUrl;
+}
+
+/* ============================================================================
+   12. MEDIA DATA NORMALIZATION (KOMPATIBEL DENGAN GRAPH & DATA LAMA)
+   ============================================================================ */
+function parseCsvList(str) {
+  if (!str) return [];
+  if (Array.isArray(str)) return str.map(s => String(s).trim()).filter(Boolean);
+  return String(str).split(',').map(s => s.trim()).filter(Boolean);
+}
+
+function sanitizeTotalUnits(rawVal) {
+  if (rawVal === null || rawVal === undefined || rawVal === '') return null;
+  const n = Number(rawVal);
+  if (!Number.isFinite(n) || n <= 0) return null; // 0 atau negatif dianggap belum diketahui (null)
+  return Math.round(n);
+}
+
+function extractLegacyRatingGroups(row, meta) {
+  // 1. Cek array kandidat di metadata_json maupun kolom root row
+  const candidateArrays = [
+    meta.rating_groups,
+    meta.ratingGroups,
+    meta.seasons,
+    meta.arcs,
+    meta.volumes,
+    meta.graph_groups,
+    meta.graph,
+    row.rating_groups,
+    row.unit_ratings
+  ];
+
+  let rawGroups = null;
+  for (const cand of candidateArrays) {
+    if (Array.isArray(cand) && cand.length > 0) {
+      rawGroups = cand;
+      break;
+    }
+  }
+
+  // 2. Jika tersimpan sebagai flat array/object unit_ratings atau episode_ratings
+  if (!rawGroups) {
+    const flatRaw = meta.unit_ratings || meta.episode_ratings || meta.scores || row.unit_ratings;
+    if (Array.isArray(flatRaw) && flatRaw.length > 0) {
+      const units = flatRaw
+        .map((u, i) => {
+          if (typeof u === 'number') return { num: i + 1, score: u };
+          const num = Number(u?.num ?? u?.episode ?? u?.chapter ?? u?.unit ?? (i + 1));
+          const sc = Number(u?.score ?? u?.rating ?? u?.val ?? 0);
+          return sc > 0 ? { num, score: sc } : null;
+        })
+        .filter(Boolean);
+      if (units.length > 0) {
+        const maxNum = Math.max(...units.map(u => u.num));
+        return [{
+          id: 'grp_legacy_0',
+          type: 'Season',
+          name: 'Season 1',
+          total_units: Math.max(maxNum, Number(row.total_units) || maxNum),
+          units
+        }];
+      }
+    } else if (flatRaw && typeof flatRaw === 'object' && !Array.isArray(flatRaw)) {
+      const units = Object.entries(flatRaw)
+        .map(([k, v]) => {
+          const num = parseInt(String(k).replace(/\D/g, ''), 10);
+          const sc = Number(typeof v === 'object' ? (v.score ?? v.rating) : v);
+          return (!isNaN(num) && num > 0 && sc > 0) ? { num, score: sc } : null;
+        })
+        .filter(Boolean)
+        .sort((a, b) => a.num - b.num);
+      if (units.length > 0) {
+        const maxNum = Math.max(...units.map(u => u.num));
+        return [{
+          id: 'grp_legacy_0',
+          type: 'Season',
+          name: 'Season 1',
+          total_units: Math.max(maxNum, Number(row.total_units) || maxNum),
+          units
+        }];
+      }
+    }
+    return [];
+  }
+
+  // 3. Normalisasi setiap item group dari skema lama maupun baru
+  return rawGroups.map((g, idx) => {
+    let units = [];
+    const rawUnits = g.units || g.episodes || g.chapters || g.scores || g.ratings || [];
+
+    if (Array.isArray(rawUnits)) {
+      units = rawUnits
+        .map((u, uIdx) => {
+          if (typeof u === 'number') {
+            return u > 0 ? { num: uIdx + 1, score: u } : null;
+          }
+          if (u && typeof u === 'object') {
+            const num = Number(u.num ?? u.episode ?? u.chapter ?? u.unit ?? (uIdx + 1));
+            const sc = Number(u.score ?? u.rating ?? u.val ?? 0);
+            return (num > 0 && sc > 0) ? { num, score: sc } : null;
+          }
+          return null;
+        })
+        .filter(Boolean);
+    } else if (rawUnits && typeof rawUnits === 'object') {
+      units = Object.entries(rawUnits)
+        .map(([k, v]) => {
+          const num = parseInt(String(k).replace(/\D/g, ''), 10);
+          const sc = Number(typeof v === 'object' ? (v.score ?? v.rating) : v);
+          return (!isNaN(num) && num > 0 && sc > 0) ? { num, score: sc } : null;
+        })
+        .filter(Boolean)
+        .sort((a, b) => a.num - b.num);
+    }
+
+    const maxUnitNum = units.length ? Math.max(...units.map(u => u.num)) : 0;
+    const rawTotal = Number(g.total_units ?? g.totalUnits ?? g.total ?? g.count ?? g.episodes_count ?? 0);
+    const totalUnits = Math.max(1, rawTotal || maxUnitNum || 12);
+
+    return {
+      id: g.id || `grp_${idx}_${row.id || Date.now()}`,
+      type: g.type || g.group_type || 'Season',
+      name: g.name || g.title || `${g.type || 'Season'} ${idx + 1}`,
+      total_units: totalUnits,
+      units
+    };
+  });
+}
+
+function normalizeEntry(row) {
+  let meta = {};
+  if (row.metadata_json && typeof row.metadata_json === 'object') {
+    meta = row.metadata_json;
+  } else if (typeof row.metadata_json === 'string') {
+    try { meta = JSON.parse(row.metadata_json); } catch { meta = {}; }
+  }
+
+  let tracks = Array.isArray(meta.tracks) ? meta.tracks : null;
+
+  if (!tracks || tracks.length === 0) {
+    tracks = [{
+      category: row.category || 'Anime',
+      status: row.status || 'ongoing',
+      progress: Number(row.progress) || 0,
+      total_units: sanitizeTotalUnits(row.total_units),
+      unit_label: row.unit_label || getDefaultUnitLabel(row.category || 'Anime'),
+      start_date: meta.start_date || row.start_date || '',
+      finish_date: meta.finish_date || row.finish_date || ''
+    }];
+  } else {
+    tracks = tracks.map(t => ({
+      category: t.category || row.category || 'Anime',
+      status: t.status || 'ongoing',
+      progress: Number(t.progress) || 0,
+      total_units: sanitizeTotalUnits(t.total_units),
+      unit_label: t.unit_label || getDefaultUnitLabel(t.category || 'Anime'),
+      start_date: t.start_date || '',
+      finish_date: t.finish_date || ''
+    }));
+  }
+
+  const ratingGroups = extractLegacyRatingGroups(row, meta);
+  const rewatchCount = Math.max(0, parseInt(meta.rewatch ?? meta.rewatches ?? 0, 10) || 0);
+  const overallRating = sanitizeOverallRating(row.rating);
+
+  return {
+    ...row,
+    metadata_json: meta,
+    rating: overallRating,
+    tracks,
+    rating_groups: ratingGroups,
+    rewatch: rewatchCount,
+    alt_titles: parseCsvList(meta.alt_titles),
+    genres: parseCsvList(meta.genres),
+    tags: parseCsvList(meta.tags),
+    review: typeof meta.review === 'string' ? meta.review : '',
+    personal_notes: typeof meta.personal_notes === 'string' ? meta.personal_notes : ''
+  };
+}
+
+function getDefaultUnitLabel(category) {
+  if (category === 'Movie') return 'Movie';
+  if (['Manga', 'Manhwa', 'Manhua', 'Novel', 'Light Novel', 'Web Novel'].includes(category)) return 'Chapter';
+  if (category === 'Visual Novel') return 'Route';
+  return 'Episode';
+}
+
+function getUnitPrefixShort(groupType) {
+  if (groupType === 'Volume') return 'V';
+  if (groupType === 'Arc') return 'A';
+  if (groupType === 'Part') return 'P';
+  return 'E';
+}
+
+function getEntryTotalUnits(entry) {
+  return (entry.tracks || []).reduce((sum, t) => sum + (Number(t.progress) || 0), 0);
+}
+
+function formatTrackProgressText(track) {
+  const prog = Number(track.progress) || 0;
+  const tot = sanitizeTotalUnits(track.total_units);
+  const label = track.unit_label || getDefaultUnitLabel(track.category);
+  if (tot) {
+    return `${prog} / ${tot} ${label}`;
+  }
+  return `${prog} ${label}${prog !== 1 && !label.endsWith('s') ? 's' : ''}`;
+}
+
+function formatTrackProgressCompact(track) {
+  const prog = Number(track.progress) || 0;
+  const tot = sanitizeTotalUnits(track.total_units);
+  return tot ? `${prog}/${tot}` : `${prog}u`;
+}
+
+function getEntryStatusSet(entry) {
+  return new Set((entry.tracks || []).map(t => t.status));
+}
+
+function getEntryPrimaryStatus(entry) {
+  const s = getEntryStatusSet(entry);
+  if (s.has('ongoing')) return 'ongoing';
+  if (s.has('completed')) return 'completed';
+  if (s.has('on_hold')) return 'on_hold';
+  if (s.has('planned')) return 'planned';
+  return (entry.tracks?.[0]?.status) || 'planned';
+}
+
+function hasUnitRatings(entry) {
+  return (entry.rating_groups || []).some(g =>
+    (g.units || []).some(u => Number(u.score) > 0)
+  );
+}
+
+function formatDateShort(dateStr) {
+  if (!dateStr) return '';
+  const d = new Date(dateStr + 'T00:00:00');
+  if (isNaN(d.getTime())) return dateStr;
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function formatRelativeTime(isoStr) {
+  if (!isoStr) return '';
+  const d = new Date(isoStr);
+  if (isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+async function loadMedia() {
+  let { data, error } = await db
+    .from('media_logs')
+    .select('*')
+    .order('updated_at', { ascending: false });
+
+  if (error) {
+    const retry = await db.from('media_logs').select('*');
+    data = retry.data;
+    error = retry.error;
+  }
+
+  if (error) {
+    showToast(`Failed to load library: ${error.message}`);
+    return;
+  }
+
+  allEntries = (data || []).map(normalizeEntry);
+  updateSidebarSummary();
+
+  if (activePage === 'home') renderHome();
   renderList();
+  if (activePage === 'stats') renderStats();
+  if (activePage === 'notes') renderNotes();
+}
+
+function updateSidebarSummary() {
+  const totalBadge = document.getElementById('total-badge');
+  if (totalBadge) totalBadge.textContent = allEntries.length;
+
+  const completed = allEntries.filter(e => getEntryStatusSet(e).has('completed')).length;
+  const rated = allEntries.filter(e => sanitizeOverallRating(e.rating) !== null);
+  const mean = rated.length
+    ? (rated.reduce((sum, e) => sum + Number(e.rating), 0) / rated.length).toFixed(2)
+    : '—';
+
+  const sbComp = document.getElementById('sidebar-completed-count');
+  const sbMean = document.getElementById('sidebar-mean-rating');
+  if (sbComp) sbComp.textContent = completed;
+  if (sbMean) sbMean.textContent = mean;
+}
+
+/* ============================================================================
+   13. PERSONAL DASHBOARD (HOME) — MULTI-TRACK & PROGRESS BAR YANG AKURAT
+   ============================================================================ */
+function toggleDashboardConfigPopover(event) {
+  event.stopPropagation();
+  const pop = document.getElementById('dashboard-config-popover');
+  if (!pop) return;
+  const isOpen = pop.style.display === 'block';
+  pop.style.display = isOpen ? 'none' : 'block';
+  if (!isOpen) renderDashboardConfigToggles();
   refreshIcons();
-};
-
-function getExplicitTrackDates(tracks) {
-  const dates = [];
-  tracks.forEach(t => {
-    if (t.started_at && /^\d{4}-\d{2}-\d{2}$/.test(t.started_at)) dates.push(t.started_at);
-    if (t.finished_at && /^\d{4}-\d{2}-\d{2}$/.test(t.finished_at)) dates.push(t.finished_at);
-  });
-  return dates;
 }
 
-function getAvailableWrappedPeriods() {
-  const years = new Set();
-  const months = new Set();
-  let hasUndated = false;
-
-  items.forEach(item => {
-    const tracks = getTracks(item);
-    const dates = getExplicitTrackDates(tracks);
-    if (!dates.length) {
-      hasUndated = true;
-    } else {
-      dates.forEach(dt => {
-        years.add(dt.slice(0, 4));
-        months.add(dt.slice(0, 7));
-      });
-    }
-  });
-
-  return {
-    sortedYears: [...years].sort((a, b) => b.localeCompare(a)),
-    sortedMonths: [...months].sort((a, b) => b.localeCompare(a)),
-    hasUndated
-  };
+function closeDashboardConfigPopover() {
+  const pop = document.getElementById('dashboard-config-popover');
+  if (pop) pop.style.display = 'none';
 }
 
-function matchesWrappedPeriod(tracks, period) {
-  if (!period || period === 'all') return true;
-  const dates = getExplicitTrackDates(tracks);
-  if (period === 'undated') return dates.length === 0;
-  return dates.some(d => d.startsWith(period));
-}
-
-function computeMediaStats(period = 'all') {
-  const statusCounts = { ongoing: 0, completed: 0, planned: 0, on_hold: 0, dropped: 0 };
-  const categoryMap = {};
-  const unitTotals = {};
-  const ratingBuckets = { 10: 0, 9: 0, 8: 0, 7: 0, 6: 0, 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
-  const ratedGraphUnits = [];
-  const topSeasons = [];
-  const allMainRatings = [];
-
-  let totalTitles = 0;
-  let totalTracks = 0;
-  let totalUnitsDone = 0;
-  let totalMinutesSpent = 0;
-  let totalRewatches = 0;
-  let ratingSum = 0;
-  let ratedCount = 0;
-  const topCandidates = [];
-
-  let maxStreak9 = 0;
-  let maxStreak9Title = '';
-  let maxStreak95 = 0;
-  let maxStreak95Title = '';
-  let most97Title = '';
-  let most97Count = 0;
-  let total9PlusUnits = 0;
-  let total97PlusUnits = 0;
-
-  items.forEach(item => {
-    const tracks = getTracks(item);
-    if (!matchesWrappedPeriod(tracks, period)) return;
-
-    const rwCount = getRewatchCount(item);
-    const multiplier = 1 + rwCount;
-    totalRewatches += rwCount;
-
-    totalTitles++;
-    topCandidates.push(item);
-
-    const mainSt = syncMainStatus(tracks);
-    if (statusCounts[mainSt] !== undefined) statusCounts[mainSt]++;
-
-    const r = Number(item.rating);
-    const hasRating = item.rating !== null && item.rating !== '' && !isNaN(r) && r > 0;
-    if (hasRating) {
-      ratingSum += r;
-      ratedCount++;
-      allMainRatings.push(r);
-      const bucket = Math.min(10, Math.max(1, Math.round(r)));
-      ratingBuckets[bucket] = (ratingBuckets[bucket] || 0) + 1;
-    }
-
-    const groups = getRatingGroups(item);
-    let itemCur9 = 0;
-    let itemMax9 = 0;
-    let itemCur95 = 0;
-    let itemMax95 = 0;
-    let item97Count = 0;
-
-    groups.forEach(g => {
-      const validScores = g.scores.filter(s => s !== null && !isNaN(s));
-      // Must have EVERY episode/unit in the season/arc rated before entering Best Seasons / Arcs
-      if (g.total > 0 && validScores.length === g.total) {
-        const sAvg = validScores.reduce((a, b) => a + b, 0) / validScores.length;
-        topSeasons.push({
-          itemId: item.id,
-          title: item.title,
-          cover_url: item.cover_url,
-          groupLabel: g.label,
-          count: validScores.length,
-          avg: sAvg
-        });
-      }
-
-      g.units.forEach(u => {
-        if (u.score !== null && !isNaN(u.score)) {
-          ratedGraphUnits.push({
-            itemId: item.id,
-            title: item.title,
-            cover_url: item.cover_url,
-            groupLabel: g.label,
-            unitName: u.unit_name,
-            score: u.score
-          });
-
-          if (u.score >= 9.0) {
-            total9PlusUnits++;
-            itemCur9++;
-            if (itemCur9 > itemMax9) itemMax9 = itemCur9;
-          } else {
-            itemCur9 = 0;
-          }
-
-          if (u.score >= 9.5) {
-            itemCur95++;
-            if (itemCur95 > itemMax95) itemMax95 = itemCur95;
-          } else {
-            itemCur95 = 0;
-          }
-
-          if (u.score >= 9.7) {
-            total97PlusUnits++;
-            item97Count++;
-          }
-        }
-      });
-    });
-
-    if (itemMax9 > maxStreak9) {
-      maxStreak9 = itemMax9;
-      maxStreak9Title = item.title;
-    }
-    if (itemMax95 > maxStreak95) {
-      maxStreak95 = itemMax95;
-      maxStreak95Title = item.title;
-    }
-    if (item97Count > most97Count) {
-      most97Count = item97Count;
-      most97Title = item.title;
-    }
-
-    const seenSubtypesForItem = new Set();
-    tracks.forEach(t => {
-      if (period !== 'all' && period !== 'undated') {
-        const tDates = getExplicitTrackDates([t]);
-        if (!tDates.some(d => d.startsWith(period))) return;
-      }
-
-      totalTracks++;
-      const prog = (Number(t.progress) || 0) * multiplier;
-      const minsPerUnit = Number(t.mins_per_unit) || 0;
-      const trackMinutes = t.unit_label === 'Percent' ? 0 : prog * minsPerUnit;
-      totalMinutesSpent += trackMinutes;
-
-      if (t.unit_label !== 'Percent') {
-        totalUnitsDone += prog;
-        const uKey = t.unit_label || 'Unit';
-        unitTotals[uKey] = (unitTotals[uKey] || 0) + prog;
-      }
-
-      const sub = t.subtype || 'anime';
-      if (!categoryMap[sub]) {
-        categoryMap[sub] = {
-          subtype: sub,
-          label: LABELS[sub] || sub,
-          titleCount: 0,
-          trackCount: 0,
-          unitsDone: 0,
-          minutesSpent: 0,
-          ratingSum: 0,
-          ratedCount: 0
-        };
-      }
-      categoryMap[sub].trackCount++;
-      categoryMap[sub].minutesSpent += trackMinutes;
-      if (t.unit_label !== 'Percent') categoryMap[sub].unitsDone += prog;
-
-      if (!seenSubtypesForItem.has(sub)) {
-        seenSubtypesForItem.add(sub);
-        categoryMap[sub].titleCount++;
-        if (hasRating) {
-          categoryMap[sub].ratingSum += r;
-          categoryMap[sub].ratedCount++;
-        }
-      }
-    });
-  });
-
-  const avgRating = ratedCount > 0 ? (ratingSum / ratedCount) : 0;
-  const graphAvgRating = ratedGraphUnits.length > 0
-    ? (ratedGraphUnits.reduce((acc, u) => acc + u.score, 0) / ratedGraphUnits.length)
-    : 0;
-  const completionRate = totalTitles > 0 ? Math.round((statusCounts.completed / totalTitles) * 100) : 0;
-
-  let medianRating = 0;
-  if (allMainRatings.length > 0) {
-    const sortedR = [...allMainRatings].sort((a, b) => a - b);
-    const mid = Math.floor(sortedR.length / 2);
-    medianRating = sortedR.length % 2 !== 0 ? sortedR[mid] : (sortedR[mid - 1] + sortedR[mid]) / 2;
-  }
-
-  const categoriesSorted = Object.values(categoryMap).sort((a, b) => b.minutesSpent - a.minutesSpent || b.titleCount - a.titleCount);
-  const topRated = topCandidates
-    .filter(x => Number(x.rating) > 0)
-    .sort((a, b) => Number(b.rating) - Number(a.rating))
-    .slice(0, 5);
-
-  const topGraphUnits = [...ratedGraphUnits].sort((a, b) => b.score - a.score).slice(0, 5);
-  const topSeasonsSorted = [...topSeasons].sort((a, b) => b.avg - a.avg || b.count - a.count).slice(0, 5);
-
-  return {
-    totalTitles, totalTracks, statusCounts, completionRate,
-    avgRating, medianRating, graphAvgRating, ratedCount,
-    totalUnitsDone, totalMinutesSpent, totalRewatches,
-    unitTotals, ratingBuckets, categoriesSorted,
-    topRated, topGraphUnits, topSeasonsSorted, totalGraphRated: ratedGraphUnits.length,
-    maxStreak9, maxStreak9Title, maxStreak95, maxStreak95Title,
-    most97Title, most97Count, total9PlusUnits, total97PlusUnits
-  };
-}
-
-function buildScoreLineChartSvg(ratingBuckets) {
-  const scores = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
-  const counts = scores.map(s => ratingBuckets[s] || 0);
-  const maxVal = Math.max(1, ...counts);
-
-  const width = 420;
-  const height = 140;
-  const padX = 16;
-  const padTop = 20;
-  const padBottom = 12;
-  const usableW = width - padX * 2;
-  const usableH = height - padTop - padBottom;
-
-  const pts = scores.map((s, idx) => {
-    const x = padX + (idx / (scores.length - 1)) * usableW;
-    const y = padTop + usableH - (counts[idx] / maxVal) * usableH;
-    return { x, y, score: s, count: counts[idx] };
-  });
-
-  const linePath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
-  const areaPath = `${linePath} L ${pts[pts.length - 1].x.toFixed(1)} ${(padTop + usableH).toFixed(1)} L ${pts[0].x.toFixed(1)} ${(padTop + usableH).toFixed(1)} Z`;
-
-  const gridLines = [0, 0.5, 1].map(ratio => {
-    const gy = padTop + usableH * (1 - ratio);
-    return `<line x1="${padX}" y1="${gy.toFixed(1)}" x2="${width - padX}" y2="${gy.toFixed(1)}" stroke="#222227" stroke-dasharray="3 3" stroke-width="1" />`;
+function renderDashboardConfigToggles() {
+  const wrap = document.getElementById('dashboard-widget-toggles');
+  if (!wrap) return;
+  wrap.innerHTML = DASHBOARD_WIDGETS_META.map(w => {
+    const active = localUiPrefs.widgets[w.id] !== false;
+    return `
+      <button type="button" class="widget-toggle-item ${active ? 'active' : ''}" onclick="toggleDashboardWidget('${w.id}')">
+        <span>${escapeHtml(w.label)}</span>
+        <i data-lucide="${active ? 'check-circle-2' : 'circle'}"></i>
+      </button>
+    `;
   }).join('');
-
-  const dotsAndLabels = pts.map(p => `
-    <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${p.count > 0 ? 3.5 : 2}" fill="${p.count > 0 ? '#ffffff' : '#3f3f46'}" stroke="#0f0f12" stroke-width="1.5" />
-    ${p.count > 0 ? `<text x="${p.x.toFixed(1)}" y="${(p.y - 7).toFixed(1)}" text-anchor="middle" fill="#f4f4f5" font-size="10" font-weight="700">${p.count}</text>` : ''}
-  `).join('');
-
-  return `
-    <div class="line-chart-box">
-      <svg class="line-chart-svg" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none">
-        <defs>
-          <linearGradient id="scoreAreaGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#ffffff" stop-opacity="0.22" />
-            <stop offset="100%" stop-color="#ffffff" stop-opacity="0.0" />
-          </linearGradient>
-        </defs>
-        ${gridLines}
-        <path d="${areaPath}" fill="url(#scoreAreaGrad)" />
-        <path d="${linePath}" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
-        ${dotsAndLabels}
-      </svg>
-      <div class="line-chart-labels">
-        ${scores.map(s => `<span>${s}</span>`).join('')}
-      </div>
-    </div>
-  `;
+  refreshIcons();
 }
 
-// ==============================================================================
-// 12. HOME PAGE RENDERER
-// ==============================================================================
-window.renderHome = function () {
-  const container = document.getElementById('home-dashboard');
-  if (!container) return;
+function toggleDashboardWidget(widgetId) {
+  localUiPrefs.widgets[widgetId] = !(localUiPrefs.widgets[widgetId] !== false);
+  saveLocalUiPrefsToStorage();
+  renderDashboardConfigToggles();
+  renderHome();
+  refreshIcons();
+}
 
-  const stats = computeMediaStats('all');
-  const ongoingItems = items.filter(it => syncMainStatus(getTracks(it)) === 'ongoing');
-  const plannedItems = items.filter(it => syncMainStatus(getTracks(it)) === 'planned');
-  const spotlightItem = ongoingItems[0] || plannedItems[0] || items[0] || null;
-  const queueItems = [...ongoingItems, ...plannedItems]
-    .filter(it => !spotlightItem || it.id !== spotlightItem.id)
-    .slice(0, 4);
+function buildMultiTrackBarsHtml(tracks, maxVisible = 4) {
+  const list = tracks.slice(0, maxVisible);
+  const extraCount = tracks.length - list.length;
 
-  const railItems = [...items]
-    .sort((a, b) => (Number(b.rating) || 0) - (Number(a.rating) || 0) || new Date(b.updated_at || 0) - new Date(a.updated_at || 0))
-    .slice(0, 6);
+  const rowsHtml = list.map(t => {
+    const prog = Number(t.progress) || 0;
+    const tot = sanitizeTotalUnits(t.total_units);
+    const hasMax = Boolean(tot && tot > 0);
+    const pct = hasMax ? Math.min(100, Math.round((prog / tot) * 100)) : 100;
+    const labelText = formatTrackProgressText(t);
+    const rightBadge = hasMax ? `${pct}%` : 'Ongoing';
 
-  let spotlightHtml = `<div class="empty-state">No entries yet.</div>`;
-  if (spotlightItem) {
-    const tracks = getTracks(spotlightItem);
-    const mainSt = syncMainStatus(tracks);
-    const stLabel = STATUS_LABELS[mainSt] || mainSt;
-    const catsLabel = [...new Set(tracks.map(t => LABELS[t.subtype] || t.subtype))].join(' · ');
-    const cover = spotlightItem.cover_url || 'https://placehold.co/180x260/121215/52525b?text=+';
-    const progMetrics = getCombinedProgressMetrics(tracks);
-    const ratingStr = Number(spotlightItem.rating) > 0 ? ` · ★ ${formatRatingDisplay(spotlightItem.rating)}` : '';
-
-    spotlightHtml = `
-      <div class="home-spotlight-card" onclick="openDetailModal('${esc(spotlightItem.id)}')">
-        <img class="home-spotlight-cover" src="${esc(cover)}" alt="" loading="lazy">
-        <div class="home-spotlight-info">
-          <div class="home-spotlight-tag">
-            <i data-lucide="play-circle"></i>
-            <span>${esc(stLabel)}</span>
-          </div>
-          <div class="home-spotlight-title" title="${esc(spotlightItem.title)}">${esc(spotlightItem.title)}</div>
-          <div class="home-spotlight-meta">${esc(catsLabel)} · ${tracks.length} track${tracks.length > 1 ? 's' : ''}${ratingStr}</div>
-          <div class="home-spotlight-prog-row">
-            <span>Progress (${progMetrics.compact})</span>
-            <span>${progMetrics.isUnknownTotal ? 'Ongoing' : `${progMetrics.pct}%`}</span>
-          </div>
-          <div class="progress-track-bar">
-            <div class="progress-track-fill ${progMetrics.isUnknownTotal ? 'unknown-total' : ''}" style="width:${progMetrics.pct}%"></div>
-          </div>
+    return `
+      <div style="display:flex; flex-direction:column; gap:4px;">
+        <div class="home-spotlight-prog-row">
+          <span>${tracks.length > 1 ? `<strong>${escapeHtml(t.category)}:</strong> ` : ''}${escapeHtml(labelText)}</span>
+          <span>${rightBadge}</span>
+        </div>
+        <div class="progress-track-bar">
+          <div class="progress-track-fill ${!hasMax ? 'unknown-total' : ''}" style="width:${pct}%;"></div>
         </div>
       </div>
     `;
-  }
+  }).join('');
 
-  const queueHtml = queueItems.length
-    ? `<div class="home-queue-list">${queueItems.map(item => {
-        const tracks = getTracks(item);
-        const mainSt = syncMainStatus(tracks);
-        const catsLabel = [...new Set(tracks.map(t => LABELS[t.subtype] || t.subtype))].join(' · ');
-        const cover = item.cover_url || 'https://placehold.co/90x130/121215/52525b?text=+';
-        const progMetrics = getCombinedProgressMetrics(tracks);
+  const extraHtml = extraCount > 0
+    ? `<div class="muted" style="font-size:11px;">+${extraCount} more format track${extraCount > 1 ? 's' : ''}</div>`
+    : '';
 
-        return `
-          <div class="home-media-card" onclick="openDetailModal('${esc(item.id)}')">
-            <img class="home-media-thumb" src="${esc(cover)}" alt="" loading="lazy">
-            <div class="home-media-info">
-              <div class="home-media-top">
-                <div class="home-media-title" title="${esc(item.title)}">${esc(item.title)}</div>
-                <span class="unit-pill">${esc(progMetrics.compact)}</span>
-              </div>
-              <div class="home-media-sub">${esc(catsLabel)} · ${esc(STATUS_LABELS[mainSt] || mainSt)}</div>
-              <div class="progress-track-bar">
-                <div class="progress-track-fill ${progMetrics.isUnknownTotal ? 'unknown-total' : ''}" style="width:${progMetrics.pct}%"></div>
-              </div>
-            </div>
-          </div>
-        `;
-      }).join('')}</div>`
-    : `<div class="empty-state">Queue empty.</div>`;
+  return `<div style="display:flex; flex-direction:column; gap:7px; margin-top:4px;">${rowsHtml}${extraHtml}</div>`;
+}
 
-  const railHtml = railItems.length
-    ? `<div class="home-poster-rail">${railItems.map(item => {
-        const cover = item.cover_url || 'https://placehold.co/180x270/121215/52525b?text=+';
-        const hasR = Number(item.rating) > 0;
-        return `
-          <div class="home-rail-card" onclick="openDetailModal('${esc(item.id)}')">
-            <div class="home-rail-cover">
-              <img src="${esc(cover)}" alt="" loading="lazy">
-              ${hasR ? `<span class="grid-rating-tag">${formatRatingDisplay(item.rating)}</span>` : ''}
-            </div>
-            <div class="home-rail-title" title="${esc(item.title)}">${esc(item.title)}</div>
-          </div>
-        `;
-      }).join('')}</div>`
-    : `<div class="empty-state">No entries.</div>`;
+function renderHome() {
+  const container = document.getElementById('home-dashboard');
+  if (!container) return;
 
-  const recentNotes = notes.slice(0, 2);
-  const notesHtml = recentNotes.length
-    ? `<div class="home-notes-grid">${recentNotes.map(n => `
-        <div class="home-note-card" onclick="switchPage('notes')">
-          <div class="home-note-date">${esc(formatPostDate(n.created_at || n.updated_at))}</div>
-          <div class="home-note-text">${esc(stripHtmlTags(n.content))}</div>
+  const fallbackCover = 'https://placehold.co/300x450/121215/3f3f46?text=No+Cover';
+  const totalCount = allEntries.length;
+  const activeEntries = allEntries.filter(e => getEntryStatusSet(e).has('ongoing'));
+  const completedEntries = allEntries.filter(e => getEntryStatusSet(e).has('completed'));
+  const ratedEntries = allEntries.filter(e => sanitizeOverallRating(e.rating) !== null);
+  const avgScore = ratedEntries.length
+    ? (ratedEntries.reduce((s, e) => s + Number(e.rating), 0) / ratedEntries.length).toFixed(2)
+    : '—';
+  const totalUnitsAll = allEntries.reduce((sum, e) => sum + getEntryTotalUnits(e), 0);
+
+  const w = localUiPrefs.widgets;
+  const sections = [];
+
+  if (w.kpis !== false) {
+    sections.push(`
+      <div class="home-kpi-strip">
+        <div class="stat-mini-card">
+          <div class="stat-mini-val">${totalCount}</div>
+          <div class="stat-mini-label">Total Entries</div>
         </div>
-      `).join('')}</div>`
-    : `<div class="empty-state">No notes yet.</div>`;
-
-  container.innerHTML = `
-    <div class="home-kpi-strip">
-      <div class="stat-mini-card">
-        <span class="stat-mini-val">${stats.totalTitles}</span>
-        <span class="stat-mini-label">Entries</span>
+        <div class="stat-mini-card">
+          <div class="stat-mini-val">${activeEntries.length}</div>
+          <div class="stat-mini-label">In Progress</div>
+        </div>
+        <div class="stat-mini-card">
+          <div class="stat-mini-val">${completedEntries.length}</div>
+          <div class="stat-mini-label">Completed</div>
+        </div>
+        <div class="stat-mini-card">
+          <div class="stat-mini-val">${avgScore}</div>
+          <div class="stat-mini-label">Mean Rating (1–10)</div>
+        </div>
+        <div class="stat-mini-card">
+          <div class="stat-mini-val">${totalUnitsAll.toLocaleString()}</div>
+          <div class="stat-mini-label">Total Units Logged</div>
+        </div>
       </div>
-      <div class="stat-mini-card">
-        <span class="stat-mini-val">${stats.statusCounts.completed}</span>
-        <span class="stat-mini-label">Completed (${stats.completionRate}%)</span>
-      </div>
-      <div class="stat-mini-card">
-        <span class="stat-mini-val">${stats.avgRating > 0 ? formatRatingDisplay(stats.avgRating) : '—'}</span>
-        <span class="stat-mini-label">Mean Score</span>
-      </div>
-      <div class="stat-mini-card">
-        <span class="stat-mini-val">${formatDurationMinutes(stats.totalMinutesSpent)}</span>
-        <span class="stat-mini-label">Time Spent</span>
-      </div>
-    </div>
-
-    <div class="home-block">
-      <div class="section-header-row">
-        <h2 class="section-title">Active Rotation</h2>
-        <button type="button" class="link-action-btn" onclick="switchPage('list')">
-          <span>All List</span>
-          <i data-lucide="arrow-right"></i>
-        </button>
-      </div>
-      <div class="home-bento-grid">
-        ${spotlightHtml}
-        ${queueHtml}
-      </div>
-    </div>
-
-    <div class="home-block">
-      <div class="section-header-row">
-        <h2 class="section-title">Top Rated</h2>
-        <button type="button" class="link-action-btn" onclick="switchPage('stats')">
-          <span>Stats</span>
-          <i data-lucide="arrow-right"></i>
-        </button>
-      </div>
-      ${railHtml}
-    </div>
-
-    <div class="home-block">
-      <div class="section-header-row">
-        <h2 class="section-title">Recent Notes</h2>
-        <button type="button" class="link-action-btn" onclick="switchPage('notes')">
-          <span>Notes</span>
-          <i data-lucide="arrow-right"></i>
-        </button>
-      </div>
-      ${notesHtml}
-    </div>
-  `;
-  refreshIcons();
-};
-
-// ==============================================================================
-// 13. CASCADING WRAPPED SELECTOR & FULL-WIDTH RICH STATS PAGE
-// ==============================================================================
-window.toggleWrappedPopover = function (e) {
-  if (e) e.stopPropagation();
-  const shell = document.getElementById('wrapped-popover-shell');
-  if (!shell) return;
-  const willOpen = !shell.classList.contains('open');
-  closeAllNonModals();
-  if (willOpen) {
-    wrappedActiveL1 = null;
-    renderWrappedPopover();
-    shell.classList.add('open');
-    refreshIcons();
+    `);
   }
-};
 
-window.selectWrappedDimension = function (dim, e) {
-  if (e) e.stopPropagation();
-  if (dim === 'all' || dim === 'undated') {
-    wrappedFilter = dim;
-    wrappedActiveL1 = null;
-    document.getElementById('wrapped-popover-shell')?.classList.remove('open');
-    renderStats();
-    return;
+  if (w.shortcuts !== false) {
+    sections.push(`
+      <div class="shortcuts-strip">
+        <button type="button" class="shortcut-tile" onclick="applyQuickFilterAndGo('ongoing')">
+          <span class="shortcut-icon-box"><i data-lucide="play"></i></span>
+          <span>Active Rotation (${activeEntries.length})</span>
+        </button>
+        <button type="button" class="shortcut-tile" onclick="applyQuickFilterAndGo('top_rated')">
+          <span class="shortcut-icon-box"><i data-lucide="star"></i></span>
+          <span>9–10 Masterpieces</span>
+        </button>
+        <button type="button" class="shortcut-tile" onclick="switchPage('stats'); switchStatsTab('peaks');">
+          <span class="shortcut-icon-box"><i data-lucide="flame"></i></span>
+          <span>Peaks &amp; Streaks</span>
+        </button>
+        <button type="button" class="shortcut-tile" onclick="switchPage('notes')">
+          <span class="shortcut-icon-box"><i data-lucide="notebook-pen"></i></span>
+          <span>Notes &amp; Journal (${allNotes.length})</span>
+        </button>
+      </div>
+    `);
   }
-  wrappedActiveL1 = dim;
-  renderWrappedPopover();
+
+  if (w.active !== false) {
+    let activeHtml = '';
+    if (activeEntries.length > 0) {
+      const lead = activeEntries[0];
+      // Tampilkan SEMUA track yang berstatus ongoing pada lead entry (jika tidak ada, tampilkan semua track-nya)
+      const leadTracks = lead.tracks.filter(t => t.status === 'ongoing');
+      const visibleLeadTracks = leadTracks.length > 0 ? leadTracks : lead.tracks;
+      const leadCover = lead.cover_url || fallbackCover;
+      const leadCats = [...new Set(lead.tracks.map(t => t.category))].join(' / ');
+      const queueList = activeEntries.slice(1, 5);
+
+      activeHtml = `
+        <div class="home-bento-grid">
+          <article class="home-spotlight-card" onclick="openDetailModal('${lead.id}')">
+            <img class="home-spotlight-cover" src="${escapeHtml(leadCover)}" alt="${escapeHtml(lead.title)}" onerror="this.src='${fallbackCover}'">
+            <div class="home-spotlight-info">
+              <div class="home-spotlight-tag">
+                <i data-lucide="play"></i>
+                <span>Active Spotlight${visibleLeadTracks.length > 1 ? ` · ${visibleLeadTracks.length} Tracks` : ''}</span>
+              </div>
+              <div class="home-spotlight-title">${escapeHtml(lead.title)}</div>
+              <div class="home-spotlight-meta">${escapeHtml(leadCats)}${lead.rating ? ` · ${formatOverallRatingFull(lead.rating)}` : ''}</div>
+              ${buildMultiTrackBarsHtml(visibleLeadTracks, 4)}
+            </div>
+          </article>
+
+          <div class="home-queue-list">
+            ${queueList.length > 0 ? queueList.map(item => {
+              const activeTrks = item.tracks.filter(tr => tr.status === 'ongoing');
+              const trks = activeTrks.length > 0 ? activeTrks : item.tracks;
+              const badgeStr = trks.map(t => `${trks.length > 1 ? t.category + ' ' : ''}${formatTrackProgressCompact(t)}`).join(' · ');
+
+              const miniBars = trks.slice(0, 3).map(t => {
+                const prog = Number(t.progress) || 0;
+                const tot = sanitizeTotalUnits(t.total_units);
+                const hasMax = Boolean(tot && tot > 0);
+                const pct = hasMax ? Math.min(100, Math.round((prog / tot) * 100)) : 100;
+                return `
+                  <div class="progress-track-bar" title="${escapeHtml(t.category)}: ${escapeHtml(formatTrackProgressText(t))}">
+                    <div class="progress-track-fill ${!hasMax ? 'unknown-total' : ''}" style="width:${pct}%;"></div>
+                  </div>
+                `;
+              }).join('');
+
+              return `
+                <article class="home-media-card" onclick="openDetailModal('${item.id}')">
+                  <img class="home-media-thumb" src="${escapeHtml(item.cover_url || fallbackCover)}" alt="${escapeHtml(item.title)}" onerror="this.src='${fallbackCover}'">
+                  <div class="home-media-info">
+                    <div class="home-media-top">
+                      <span class="home-media-title">${escapeHtml(item.title)}</span>
+                      <span class="unit-pill">${escapeHtml(badgeStr)}</span>
+                    </div>
+                    <div style="display:flex; flex-direction:column; gap:4px;">
+                      ${miniBars}
+                    </div>
+                  </div>
+                </article>
+              `;
+            }).join('') : `
+              <div class="stats-empty-box">
+                <span>No additional active items in rotation.</span>
+              </div>
+            `}
+          </div>
+        </div>
+      `;
+    } else {
+      activeHtml = `
+        <div class="empty-state">
+          <p>No active entries in progress.</p>
+          ${currentUser ? `<button type="button" class="btn btn-primary btn-sm" onclick="openModal()"><i data-lucide="plus"></i><span>Add Entry</span></button>` : ''}
+        </div>
+      `;
+    }
+
+    sections.push(`
+      <section class="home-block">
+        <div class="section-header-row">
+          <h3 class="section-title">Currently Watching &amp; Reading</h3>
+          <button type="button" class="link-action-btn" onclick="applyQuickFilterAndGo('ongoing')">
+            <span>View All (${activeEntries.length})</span>
+            <i data-lucide="arrow-right"></i>
+          </button>
+        </div>
+        ${activeHtml}
+      </section>
+    `);
+  }
+
+  if (w.activity !== false) {
+    const recentUpdated = allEntries.slice(0, 5);
+    const recentCompleted = [...completedEntries]
+      .sort((a, b) => new Date(b.updated_at || 0) - new Date(a.updated_at || 0))
+      .slice(0, 5);
+
+    sections.push(`
+      <section class="home-dual-columns">
+        <div class="home-panel-box">
+          <div class="section-header-row">
+            <h3 class="section-title">Recently Updated</h3>
+            <button type="button" class="link-action-btn" onclick="switchPage('list')">
+              <span>Library</span>
+              <i data-lucide="arrow-right"></i>
+            </button>
+          </div>
+          ${recentUpdated.length ? `
+            <div class="home-queue-list">
+              ${recentUpdated.map(e => {
+                const cats = [...new Set(e.tracks.map(t => t.category))].join(' / ');
+                return `
+                  <article class="home-media-card" onclick="openDetailModal('${e.id}')">
+                    <img class="home-media-thumb" src="${escapeHtml(e.cover_url || fallbackCover)}" alt="" onerror="this.src='${fallbackCover}'">
+                    <div class="home-media-info">
+                      <div class="home-media-top">
+                        <span class="home-media-title">${escapeHtml(e.title)}</span>
+                        <span class="unit-pill">${e.rating ? `${e.rating}/10` : `${getEntryTotalUnits(e)}u`}</span>
+                      </div>
+                      <div class="home-media-sub">${escapeHtml(cats)} · ${escapeHtml(STATUS_LABELS[getEntryPrimaryStatus(e)] || '')}</div>
+                    </div>
+                  </article>
+                `;
+              }).join('')}
+            </div>
+          ` : `<div class="stats-empty-box">No entries logged yet.</div>`}
+        </div>
+
+        <div class="home-panel-box">
+          <div class="section-header-row">
+            <h3 class="section-title">Recently Completed</h3>
+            <button type="button" class="link-action-btn" onclick="applyQuickFilterAndGo('completed')">
+              <span>Completed (${completedEntries.length})</span>
+              <i data-lucide="arrow-right"></i>
+            </button>
+          </div>
+          ${recentCompleted.length ? `
+            <div class="home-queue-list">
+              ${recentCompleted.map(e => {
+                const cats = [...new Set(e.tracks.map(t => t.category))].join(' / ');
+                return `
+                  <article class="home-media-card" onclick="openDetailModal('${e.id}')">
+                    <img class="home-media-thumb" src="${escapeHtml(e.cover_url || fallbackCover)}" alt="" onerror="this.src='${fallbackCover}'">
+                    <div class="home-media-info">
+                      <div class="home-media-top">
+                        <span class="home-media-title">${escapeHtml(e.title)}</span>
+                        <span class="unit-pill">${e.rating ? `${e.rating}/10` : 'Done'}</span>
+                      </div>
+                      <div class="home-media-sub">${escapeHtml(cats)} · ${getEntryTotalUnits(e)} units</div>
+                    </div>
+                  </article>
+                `;
+              }).join('')}
+            </div>
+          ` : `<div class="stats-empty-box">No completed entries yet.</div>`}
+        </div>
+      </section>
+    `);
+  }
+
+  if (w.topRated !== false) {
+    const topRatedList = [...ratedEntries]
+      .sort((a, b) => (Number(b.rating) - Number(a.rating)) || (getEntryTotalUnits(b) - getEntryTotalUnits(a)))
+      .slice(0, 6);
+
+    sections.push(`
+      <section class="home-block">
+        <div class="section-header-row">
+          <h3 class="section-title">Highest Rated Entries</h3>
+          <button type="button" class="link-action-btn" onclick="switchPage('stats'); switchStatsTab('rankings');">
+            <span>Rankings</span>
+            <i data-lucide="arrow-right"></i>
+          </button>
+        </div>
+        ${topRatedList.length ? `
+          <div class="home-poster-rail">
+            ${topRatedList.map(item => {
+              const cat = item.tracks[0]?.category || 'Media';
+              return `
+                <article class="home-rail-card" onclick="openDetailModal('${item.id}')">
+                  <div class="home-rail-cover">
+                    <img src="${escapeHtml(item.cover_url || fallbackCover)}" alt="${escapeHtml(item.title)}" loading="lazy" onerror="this.src='${fallbackCover}'">
+                    <span class="grid-badge">${escapeHtml(cat)}</span>
+                    <span class="grid-rating-tag">${item.rating}/10</span>
+                  </div>
+                  <div class="home-rail-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</div>
+                </article>
+              `;
+            }).join('')}
+          </div>
+        ` : `<div class="stats-empty-box">Rate entries from 1 to 10 to showcase your top shelf.</div>`}
+      </section>
+    `);
+  }
+
+  if (w.notes !== false) {
+    const recentNotes = allNotes.slice(0, 2);
+    sections.push(`
+      <section class="home-block">
+        <div class="section-header-row">
+          <h3 class="section-title">Latest Notes &amp; Reflections</h3>
+          <button type="button" class="link-action-btn" onclick="switchPage('notes')">
+            <span>All Notes (${allNotes.length})</span>
+            <i data-lucide="arrow-right"></i>
+          </button>
+        </div>
+        ${recentNotes.length ? `
+          <div class="home-notes-grid">
+            ${recentNotes.map(n => {
+              const parsed = parseNotePayload(n.content);
+              const plain = stripHtmlToText(parsed.bodyHtml).trim();
+              return `
+                <article class="home-note-card" onclick="switchPage('notes')">
+                  <div class="home-note-meta-top">
+                    <span class="note-cat-pill">${escapeHtml(parsed.category)}</span>
+                    <span class="home-note-date">${formatRelativeTime(n.created_at)}</span>
+                  </div>
+                  <div class="home-note-text">${escapeHtml(plain || 'Media note entry')}</div>
+                </article>
+              `;
+            }).join('')}
+          </div>
+        ` : `<div class="stats-empty-box">No notes published yet.</div>`}
+      </section>
+    `);
+  }
+
+  container.innerHTML = sections.join('');
   refreshIcons();
-};
+}
 
-window.pickWrappedPeriod = function (val, e) {
-  if (e) e.stopPropagation();
-  wrappedFilter = val;
-  wrappedActiveL1 = null;
-  document.getElementById('wrapped-popover-shell')?.classList.remove('open');
-  renderStats();
-};
+function applyQuickFilterAndGo(quickId) {
+  switchPage('list');
+  applyQuickFilter(quickId);
+}
 
-function renderWrappedPopover() {
-  const l1Box = document.getElementById('wrapped-l1-list');
-  const l2Panel = document.getElementById('wrapped-l2-panel');
-  const l2Title = document.getElementById('wrapped-l2-title');
-  const l2Body = document.getElementById('wrapped-l2-body');
-  if (!l1Box || !l2Panel || !l2Body) return;
+/* ============================================================================
+   14. LIBRARY FILTERING, QUICK PILLS, CUSTOM SAVED VIEWS & SORTING
+   ============================================================================ */
+function renderQuickFilterPills() {
+  const container = document.getElementById('quick-filter-pills');
+  if (!container) return;
 
-  const { sortedYears, sortedMonths, hasUndated } = getAvailableWrappedPeriods();
-  const isYearSelected = /^\d{4}$/.test(wrappedFilter);
-  const isMonthSelected = /^\d{4}-\d{2}$/.test(wrappedFilter);
-
-  const l1Options = [
-    { key: 'all', label: 'All Time', hasArrow: false, active: wrappedFilter === 'all', focused: false, tag: '' },
-    ...(hasUndated ? [{ key: 'undated', label: 'Undated', hasArrow: false, active: wrappedFilter === 'undated', focused: false, tag: '' }] : []),
-    ...(sortedYears.length ? [{ key: 'year', label: 'By Year', hasArrow: true, active: false, focused: wrappedActiveL1 === 'year', tag: isYearSelected ? wrappedFilter : '' }] : []),
-    ...(sortedMonths.length ? [{ key: 'month', label: 'By Month', hasArrow: true, active: false, focused: wrappedActiveL1 === 'month', tag: isMonthSelected ? formatWrappedShortTag(wrappedFilter) : '' }] : [])
+  const builtIn = [
+    { id: 'all', label: 'All' },
+    { id: 'ongoing', label: 'In Progress' },
+    { id: 'completed', label: 'Completed' },
+    { id: 'planned', label: 'Planned' },
+    { id: 'top_rated', label: '9–10 Score' },
+    { id: 'has_graph', label: 'With Unit Graph' },
+    { id: 'unrated', label: 'Unrated' }
   ];
 
-  l1Box.innerHTML = l1Options.map(o => `
-    <button type="button" class="cascade-item ${o.active ? 'active' : ''} ${o.focused ? 'focused' : ''} ${o.tag ? 'has-selection' : ''}" onclick="selectWrappedDimension('${o.key}', event)">
-      <span>${esc(o.label)}</span>
-      <span class="cascade-item-right">
-        ${o.tag ? `<span class="cascade-val-tag">${esc(o.tag)}</span>` : ''}
-        ${o.hasArrow ? `<i data-lucide="chevron-right"></i>` : (o.active ? `<i data-lucide="check"></i>` : '')}
+  const builtInHtml = builtIn.map(p => `
+    <button type="button" class="quick-pill ${activeQuickFilterId === p.id ? 'active' : ''}" onclick="applyQuickFilter('${p.id}')">
+      <span>${escapeHtml(p.label)}</span>
+    </button>
+  `).join('');
+
+  const customHtml = savedLibraryViews.map(v => `
+    <button type="button" class="quick-pill ${activeQuickFilterId === v.id ? 'active' : ''}" onclick="applySavedCustomView('${v.id}')">
+      <i data-lucide="bookmark"></i>
+      <span>${escapeHtml(v.name)}</span>
+      <span class="pill-del-x" onclick="deleteSavedCustomView('${v.id}', event)" title="Delete View">
+        <i data-lucide="x"></i>
       </span>
     </button>
   `).join('');
 
-  if (!wrappedActiveL1 || (wrappedActiveL1 !== 'year' && wrappedActiveL1 !== 'month')) {
-    l2Panel.style.display = 'none';
-    return;
-  }
+  container.innerHTML = builtInHtml + customHtml;
+  refreshIcons();
+}
 
-  l2Panel.style.display = 'flex';
-  if (wrappedActiveL1 === 'year') {
-    l2Title.textContent = 'Year';
-    l2Body.innerHTML = sortedYears.map(y => {
-      const isAct = wrappedFilter === y;
-      return `
-        <button type="button" class="cascade-item ${isAct ? 'active' : ''}" onclick="pickWrappedPeriod('${y}', event)">
-          <span>${esc(y)}</span>
-          ${isAct ? `<i data-lucide="check"></i>` : ''}
-        </button>
-      `;
-    }).join('');
+function applyQuickFilter(id) {
+  activeQuickFilterId = id;
+  filterState = {
+    status: 'all',
+    category: 'all',
+    genre: 'all',
+    ratingMin: '',
+    ratingMax: '',
+    unitsMin: '',
+    unitsMax: '',
+    graph: 'all'
+  };
+
+  if (id === 'ongoing') filterState.status = 'ongoing';
+  if (id === 'completed') filterState.status = 'completed';
+  if (id === 'planned') filterState.status = 'planned';
+  if (id === 'top_rated') { filterState.ratingMin = '9'; filterState.ratingMax = '10'; }
+  if (id === 'has_graph') filterState.graph = 'has_graph';
+  if (id === 'unrated') filterState.graph = 'unrated';
+
+  renderQuickFilterPills();
+  renderFilterCascadeL1();
+  renderList();
+}
+
+function openSaveViewModal() {
+  const modal = document.getElementById('save-view-modal');
+  const inp = document.getElementById('custom-view-name');
+  const summary = document.getElementById('custom-view-summary');
+  if (!modal || !inp || !summary) return;
+
+  inp.value = '';
+  const parts = [];
+  if (filterState.status !== 'all') parts.push(`Status: ${STATUS_LABELS[filterState.status]}`);
+  if (filterState.category !== 'all') parts.push(`Format: ${filterState.category}`);
+  if (filterState.genre !== 'all') parts.push(`Genre/Tag: ${filterState.genre}`);
+  if (filterState.ratingMin || filterState.ratingMax) parts.push(`Score: ${filterState.ratingMin || 1}–${filterState.ratingMax || 10}`);
+  if (filterState.graph !== 'all') parts.push(`Graph: ${filterState.graph}`);
+  parts.push(`Sort: ${sortState.field} (${sortState.dir})`);
+  summary.textContent = parts.join(' · ');
+
+  modal.classList.add('active');
+  syncModalScrollLock();
+  setTimeout(() => inp.focus(), 50);
+}
+
+function closeSaveViewModal() {
+  document.getElementById('save-view-modal')?.classList.remove('active');
+  syncModalScrollLock();
+}
+
+function confirmSaveCustomView(e) {
+  e.preventDefault();
+  const name = document.getElementById('custom-view-name')?.value.trim();
+  if (!name) return;
+
+  const newView = {
+    id: 'view_' + Date.now(),
+    name,
+    filters: { ...filterState },
+    sort: { ...sortState }
+  };
+  savedLibraryViews.push(newView);
+  persistSavedViews();
+  activeQuickFilterId = newView.id;
+  closeSaveViewModal();
+  renderQuickFilterPills();
+  showToast(`Saved view "${name}".`);
+}
+
+function applySavedCustomView(viewId) {
+  const view = savedLibraryViews.find(v => v.id === viewId);
+  if (!view) return;
+  activeQuickFilterId = view.id;
+  filterState = { ...filterState, ...(view.filters || {}) };
+  if (view.sort) sortState = { ...sortState, ...view.sort };
+  renderQuickFilterPills();
+  renderFilterCascadeL1();
+  renderSortPopoverOptions();
+  renderList();
+}
+
+function deleteSavedCustomView(viewId, event) {
+  event.stopPropagation();
+  savedLibraryViews = savedLibraryViews.filter(v => v.id !== viewId);
+  persistSavedViews();
+  if (activeQuickFilterId === viewId) {
+    applyQuickFilter('all');
   } else {
-    l2Title.textContent = 'Month';
-    l2Body.innerHTML = sortedMonths.map(ym => {
-      const [y, m] = ym.split('-');
-      const mName = new Date(Number(y), Number(m) - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-      const isAct = wrappedFilter === ym;
-      return `
-        <button type="button" class="cascade-item ${isAct ? 'active' : ''}" onclick="pickWrappedPeriod('${ym}', event)">
-          <span>${esc(mName)}</span>
-          ${isAct ? `<i data-lucide="check"></i>` : ''}
-        </button>
-      `;
-    }).join('');
+    renderQuickFilterPills();
+  }
+  showToast('Custom view removed.');
+}
+
+function clearLibrarySearch() {
+  const inp = document.getElementById('search-input');
+  if (inp) inp.value = '';
+  renderList();
+}
+
+function getAllUniqueGenresAndTags() {
+  const set = new Set();
+  allEntries.forEach(e => {
+    (e.genres || []).forEach(g => set.add(g));
+    (e.tags || []).forEach(t => set.add(t));
+  });
+  return Array.from(set).sort((a, b) => a.localeCompare(b));
+}
+
+function toggleFilterPopover(event) {
+  event.stopPropagation();
+  closeSortPopover();
+  const shell = document.getElementById('filter-popover-shell');
+  if (!shell) return;
+  if (shell.classList.contains('open')) {
+    closeFilterPopover();
+  } else {
+    renderFilterCascadeL1();
+    shell.classList.add('open');
+    refreshIcons();
   }
 }
 
-function formatWrappedShortTag(ym) {
-  const [y, m] = ym.split('-');
-  return new Date(Number(y), Number(m) - 1, 1).toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
+function closeFilterPopover() {
+  const shell = document.getElementById('filter-popover-shell');
+  const l2 = document.getElementById('filter-l2-panel');
+  if (shell) shell.classList.remove('open');
+  if (l2) l2.style.display = 'none';
+  activeFilterSubmenu = null;
 }
 
-function getWrappedDisplayTitle(val) {
-  if (val === 'all') return 'All Time';
-  if (val === 'undated') return 'Undated';
-  if (/^\d{4}$/.test(val)) return val;
-  if (/^\d{4}-\d{2}$/.test(val)) {
-    const [y, m] = val.split('-');
-    return new Date(Number(y), Number(m) - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-  }
-  return 'All Time';
-}
+function renderFilterCascadeL1() {
+  const list = document.getElementById('filter-l1-list');
+  if (!list) return;
 
-window.renderStats = function () {
-  const container = document.getElementById('stats-container');
-  if (!container) return;
+  const statusTag = filterState.status === 'all' ? 'All' : (STATUS_LABELS[filterState.status] || filterState.status);
+  const catTag = filterState.category === 'all' ? 'All' : filterState.category;
+  const genreTag = filterState.genre === 'all' ? 'All' : filterState.genre;
+  const ratingTag = (filterState.ratingMin !== '' || filterState.ratingMax !== '')
+    ? `${filterState.ratingMin || '1'}–${filterState.ratingMax || '10'}`
+    : 'Any';
+  const unitsTag = (filterState.unitsMin !== '' || filterState.unitsMax !== '')
+    ? `${filterState.unitsMin || '0'}–${filterState.unitsMax || '∞'}`
+    : 'Any';
+  const graphLabels = { all: 'All', has_graph: 'With Graph', no_graph: 'No Graph', unrated: 'Unrated' };
 
-  const { sortedYears, sortedMonths, hasUndated } = getAvailableWrappedPeriods();
-  const validSet = new Set(['all', ...sortedYears, ...sortedMonths, ...(hasUndated ? ['undated'] : [])]);
-  if (!validSet.has(wrappedFilter)) wrappedFilter = 'all';
-
-  const stats = computeMediaStats(wrappedFilter);
-  const periodLabel = getWrappedDisplayTitle(wrappedFilter);
-  const maxCatMinutes = Math.max(1, ...stats.categoriesSorted.map(c => c.minutesSpent), 1);
-
-  const highScoreRatio = stats.totalGraphRated > 0
-    ? Math.min(100, Math.round((stats.total9PlusUnits / stats.totalGraphRated) * 100))
-    : 0;
-
-  // Radial Ring SVG math
-  const ringRadius = 33;
-  const ringCircumference = 2 * Math.PI * ringRadius;
-  const ringOffset = ringCircumference - (highScoreRatio / 100) * ringCircumference;
-
-  // Peak Bar scaling
-  const peakMax = Math.max(1, stats.maxStreak9, stats.maxStreak95, stats.most97Count);
-  const pct9 = stats.maxStreak9 > 0 ? Math.max(8, Math.round((stats.maxStreak9 / peakMax) * 100)) : 0;
-  const pct95 = stats.maxStreak95 > 0 ? Math.max(8, Math.round((stats.maxStreak95 / peakMax) * 100)) : 0;
-  const pct97 = stats.most97Count > 0 ? Math.max(8, Math.round((stats.most97Count / peakMax) * 100)) : 0;
-
-  const statusOrder = [
-    { key: 'completed', swatch: '#ffffff' },
-    { key: 'ongoing', swatch: '#a1a1aa' },
-    { key: 'planned', swatch: '#63636e' },
-    { key: 'on_hold', swatch: '#3f3f46' },
-    { key: 'dropped', swatch: '#27272a' }
+  const rows = [
+    { key: 'status', label: 'Status', val: statusTag, active: filterState.status !== 'all' },
+    { key: 'category', label: 'Format / Type', val: catTag, active: filterState.category !== 'all' },
+    { key: 'genre', label: 'Genre / Tag', val: genreTag, active: filterState.genre !== 'all' },
+    { key: 'rating', label: 'Rating (1–10)', val: ratingTag, active: ratingTag !== 'Any' },
+    { key: 'units', label: 'Units Progress', val: unitsTag, active: unitsTag !== 'Any' },
+    { key: 'graph', label: 'Graph & Score', val: graphLabels[filterState.graph], active: filterState.graph !== 'all' }
   ];
 
-  const segBarHtml = stats.totalTitles > 0
-    ? statusOrder.map(({ key, swatch }) => {
-        const count = stats.statusCounts[key] || 0;
-        if (count <= 0) return '';
-        const pct = (count / stats.totalTitles) * 100;
-        return `<div class="segmented-piece" style="width:${pct.toFixed(2)}%; background:${swatch};" title="${esc(STATUS_LABELS[key])}: ${count}"></div>`;
-      }).join('')
-    : '';
+  list.innerHTML = rows.map(r => `
+    <button type="button"
+            class="cascade-item ${activeFilterSubmenu === r.key ? 'focused' : ''} ${r.active ? 'has-selection' : ''}"
+            onclick="openFilterSubmenu('${r.key}', event)">
+      <span class="cascade-item-left">${escapeHtml(r.label)}</span>
+      <span class="cascade-item-right">
+        <span class="cascade-val-tag">${escapeHtml(r.val)}</span>
+        <i data-lucide="chevron-right"></i>
+      </span>
+    </button>
+  `).join('');
 
-  const statusRowsHtml = statusOrder.map(({ key, swatch }) => {
-    const count = stats.statusCounts[key] || 0;
-    const pct = stats.totalTitles > 0 ? Math.round((count / stats.totalTitles) * 100) : 0;
-    return `
-      <div class="status-legend-row">
-        <div class="status-legend-left">
-          <span class="status-swatch" style="background:${swatch};"></span>
-          <span>${esc(STATUS_LABELS[key])}</span>
+  updateFilterActiveIndicator();
+  refreshIcons();
+}
+
+function openFilterSubmenu(key, event) {
+  if (event) event.stopPropagation();
+  activeFilterSubmenu = key;
+  renderFilterCascadeL1();
+
+  const l2Panel = document.getElementById('filter-l2-panel');
+  const l2Title = document.getElementById('filter-l2-title');
+  const l2Body = document.getElementById('filter-l2-body');
+  if (!l2Panel || !l2Title || !l2Body) return;
+
+  l2Panel.style.display = 'flex';
+
+  if (key === 'status') {
+    l2Title.textContent = 'Status';
+    const opts = [
+      { val: 'all', label: 'All Status' },
+      { val: 'ongoing', label: 'In Progress' },
+      { val: 'completed', label: 'Completed' },
+      { val: 'planned', label: 'Planned' },
+      { val: 'on_hold', label: 'On Hold' },
+      { val: 'dropped', label: 'Dropped' }
+    ];
+    l2Body.innerHTML = opts.map(o => `
+      <button type="button" class="cascade-item ${filterState.status === o.val ? 'active' : ''}"
+              onclick="setFilterField('status', '${o.val}', event)">
+        <span>${escapeHtml(o.label)}</span>
+      </button>
+    `).join('');
+  } else if (key === 'category') {
+    l2Title.textContent = 'Format / Type';
+    l2Body.innerHTML = ['all', ...FORMAT_CATEGORIES].map(cat => `
+      <button type="button" class="cascade-item ${filterState.category === cat ? 'active' : ''}"
+              onclick="setFilterField('category', '${escapeHtml(cat)}', event)">
+        <span>${cat === 'all' ? 'All Formats' : escapeHtml(cat)}</span>
+      </button>
+    `).join('');
+  } else if (key === 'genre') {
+    l2Title.textContent = 'Genre / Tag';
+    const items = ['all', ...getAllUniqueGenresAndTags()];
+    if (items.length === 1) {
+      l2Body.innerHTML = `<div class="cascade-confirm-text" style="padding:10px;">No genres or tags added yet.</div>`;
+    } else {
+      l2Body.innerHTML = items.map(g => `
+        <button type="button" class="cascade-item ${filterState.genre === g ? 'active' : ''}"
+                onclick="setFilterField('genre', '${escapeHtml(g)}', event)">
+          <span>${g === 'all' ? 'All Genres & Tags' : escapeHtml(g)}</span>
+        </button>
+      `).join('');
+    }
+  } else if (key === 'rating') {
+    l2Title.textContent = 'Rating Range (1–10)';
+    l2Body.innerHTML = `
+      <div class="cascade-range-box">
+        <div class="cascade-range-row">
+          <div class="field">
+            <label>Min (1–10)</label>
+            <input type="number" id="f-rating-min" class="input" step="1" min="1" max="10" placeholder="1" value="${escapeHtml(filterState.ratingMin)}" oninput="updateRangeFilter()">
+          </div>
+          <div class="field">
+            <label>Max (1–10)</label>
+            <input type="number" id="f-rating-max" class="input" step="1" min="1" max="10" placeholder="10" value="${escapeHtml(filterState.ratingMax)}" oninput="updateRangeFilter()">
+          </div>
         </div>
-        <span class="status-legend-right">${count} · ${pct}%</span>
+        <button type="button" class="btn btn-ghost btn-xs" onclick="clearRangeFilter('rating', event)">Clear Score Range</button>
       </div>
     `;
-  }).join('');
-
-  const unitEntries = Object.entries(stats.unitTotals).sort((a, b) => b[1] - a[1]);
-  const maxUnitVal = Math.max(1, ...unitEntries.map(u => u[1]));
-  const unitBarChartHtml = unitEntries.length
-    ? `<div class="hbar-list">${unitEntries.map(([unit, total]) => {
-        const wPct = Math.max(4, Math.round((total / maxUnitVal) * 100));
-        return `
-          <div class="hbar-row">
-            <div class="hbar-top">
-              <span class="hbar-name">${esc(unit)}${total === 1 ? '' : 's'}</span>
-              <span class="hbar-val">${total.toLocaleString()}</span>
-            </div>
-            <div class="hbar-track">
-              <div class="hbar-fill" style="width:${wPct}%"></div>
-            </div>
+  } else if (key === 'units') {
+    l2Title.textContent = 'Units Range';
+    l2Body.innerHTML = `
+      <div class="cascade-range-box">
+        <div class="cascade-range-row">
+          <div class="field">
+            <label>Min Units</label>
+            <input type="number" id="f-units-min" class="input" step="1" min="0" placeholder="0" value="${escapeHtml(filterState.unitsMin)}" oninput="updateRangeFilter()">
           </div>
-        `;
-      }).join('')}</div>`
-    : `<div class="stats-empty-box">No units recorded.</div>`;
-
-  const catBreakdownHtml = stats.categoriesSorted.length
-    ? `<div class="hbar-list">${stats.categoriesSorted.map(c => {
-        const wPct = c.minutesSpent > 0 ? Math.max(4, Math.round((c.minutesSpent / maxCatMinutes) * 100)) : 0;
-        const avgStr = c.ratedCount > 0 ? ` · ★ ${formatRatingDisplay(c.ratingSum / c.ratedCount)}` : '';
-        return `
-          <div class="hbar-row">
-            <div class="hbar-top">
-              <span class="hbar-name">${esc(c.label)}</span>
-              <span class="hbar-val">${c.titleCount} titles · ${formatDurationMinutes(c.minutesSpent)}${avgStr}</span>
-            </div>
-            <div class="hbar-track">
-              <div class="hbar-fill" style="width:${wPct}%"></div>
-            </div>
+          <div class="field">
+            <label>Max Units</label>
+            <input type="number" id="f-units-max" class="input" step="1" min="0" placeholder="Any" value="${escapeHtml(filterState.unitsMax)}" oninput="updateRangeFilter()">
           </div>
-        `;
-      }).join('')}</div>`
-    : `<div class="stats-empty-box">No format data.</div>`;
-
-  const topRatedHtml = stats.topRated.length
-    ? `<div class="top-rated-list">${stats.topRated.map((item, idx) => {
-        const tracks = getTracks(item);
-        const cats = [...new Set(tracks.map(t => LABELS[t.subtype] || t.subtype))].join(' · ');
-        const cover = item.cover_url || 'https://placehold.co/80x110/121215/52525b?text=+';
-        return `
-          <div class="top-rated-row" onclick="openDetailModal('${esc(item.id)}')">
-            <span class="top-rank-num">#${idx + 1}</span>
-            <img class="top-rated-thumb" src="${esc(cover)}" alt="" loading="lazy">
-            <div class="item-info">
-              <div class="item-title">${esc(item.title)}</div>
-              <div class="item-meta">${esc(cats)}</div>
-            </div>
-            <span class="unit-pill">${formatRatingDisplay(item.rating)}</span>
-          </div>
-        `;
-      }).join('')}</div>`
-    : `<div class="stats-empty-box">No rated entries.</div>`;
-
-  const topSeasonsHtml = stats.topSeasonsSorted.length
-    ? `<div class="top-rated-list">${stats.topSeasonsSorted.map((s, idx) => {
-        const cover = s.cover_url || 'https://placehold.co/80x110/121215/52525b?text=+';
-        return `
-          <div class="top-rated-row" onclick="openDetailModal('${esc(s.itemId)}')">
-            <span class="top-rank-num">#${idx + 1}</span>
-            <img class="top-rated-thumb" src="${esc(cover)}" alt="" loading="lazy">
-            <div class="item-info">
-              <div class="item-title">${esc(s.title)}</div>
-              <div class="item-meta">${esc(s.groupLabel)} · ${s.count} rated</div>
-            </div>
-            <span class="unit-pill">${s.avg.toFixed(2)}</span>
-          </div>
-        `;
-      }).join('')}</div>`
-    : `<div class="stats-empty-box">No fully rated seasons yet.</div>`;
-
-  const topGraphHtml = stats.topGraphUnits.length
-    ? `<div class="top-rated-list">${stats.topGraphUnits.map((u, idx) => {
-        const cover = u.cover_url || 'https://placehold.co/80x110/121215/52525b?text=+';
-        return `
-          <div class="top-rated-row" onclick="openDetailModal('${esc(u.itemId)}')">
-            <span class="top-rank-num">#${idx + 1}</span>
-            <img class="top-rated-thumb" src="${esc(cover)}" alt="" loading="lazy">
-            <div class="item-info">
-              <div class="item-title">${esc(u.title)}</div>
-              <div class="item-meta">${esc(u.groupLabel)} · ${esc(u.unitName)}</div>
-            </div>
-            <span class="unit-pill">${formatRatingDisplay(u.score)}</span>
-          </div>
-        `;
-      }).join('')}</div>`
-    : `<div class="stats-empty-box">No episode ratings yet.</div>`;
-
-  container.innerHTML = `
-    <div class="wrapped-header-bar">
-      <div class="wrapped-title-group">
-        <i data-lucide="calendar-range" class="icon-muted"></i>
-        <div>
-          <h3>Wrapped · ${esc(periodLabel)}</h3>
-          <p class="wrapped-sub-hint">Consumption &amp; rating analytics</p>
         </div>
+        <button type="button" class="btn btn-ghost btn-xs" onclick="clearRangeFilter('units', event)">Clear Units Range</button>
       </div>
-
-      <div id="wrapped-cascade-wrap" class="cascade-wrap">
-        <button type="button" class="btn btn-ghost btn-sm" onclick="toggleWrappedPopover(event)">
-          <span>${esc(periodLabel)}</span>
-          <i data-lucide="chevron-down"></i>
-        </button>
-
-        <div id="wrapped-popover-shell" class="cascade-shell right-anchor" onclick="event.stopPropagation()">
-          <div class="cascade-panel level-1">
-            <div class="cascade-head"><span>Period</span></div>
-            <div id="wrapped-l1-list" class="cascade-list"></div>
-          </div>
-          <div id="wrapped-l2-panel" class="cascade-panel level-2" style="display:none;">
-            <div class="cascade-head"><span id="wrapped-l2-title">Select</span></div>
-            <div id="wrapped-l2-body" class="cascade-list scrollable"></div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="home-kpi-strip">
-      <div class="stat-mini-card">
-        <span class="stat-mini-val">${stats.totalTitles}</span>
-        <span class="stat-mini-label">Entries</span>
-      </div>
-      <div class="stat-mini-card">
-        <span class="stat-mini-val">${stats.totalUnitsDone.toLocaleString()}</span>
-        <span class="stat-mini-label">Units</span>
-      </div>
-      <div class="stat-mini-card">
-        <span class="stat-mini-val">${formatDurationMinutes(stats.totalMinutesSpent)}</span>
-        <span class="stat-mini-label">Time Spent</span>
-      </div>
-      <div class="stat-mini-card">
-        <span class="stat-mini-val">${stats.avgRating > 0 ? stats.avgRating.toFixed(2) : '—'}</span>
-        <span class="stat-mini-label">Mean (${stats.ratedCount})</span>
-      </div>
-    </div>
-
-    <div class="stats-card full-span">
-      <div class="stats-card-top">
-        <div class="stats-card-head">
-          <h3>Rating Streaks &amp; Peaks</h3>
-          <span class="muted">${stats.totalGraphRated} graph units</span>
-        </div>
-
-        <div class="streak-analytics-layout">
-          <div class="streak-bars-panel">
-            <div class="streak-bar-item">
-              <div class="streak-bar-header">
-                <div style="min-width:0;">
-                  <div class="streak-bar-label">Longest 9.0+ Streak</div>
-                  <div class="streak-bar-sub" title="${esc(stats.maxStreak9Title)}">${esc(stats.maxStreak9Title || 'No 9.0+ streak yet')}</div>
-                </div>
-                <span class="streak-bar-val">${stats.maxStreak9} ep</span>
-              </div>
-              <div class="streak-bar-track">
-                <div class="streak-bar-fill fill-tier1" style="width:${pct9}%"></div>
-              </div>
-            </div>
-
-            <div class="streak-bar-item">
-              <div class="streak-bar-header">
-                <div style="min-width:0;">
-                  <div class="streak-bar-label">Longest 9.5+ Streak</div>
-                  <div class="streak-bar-sub" title="${esc(stats.maxStreak95Title)}">${esc(stats.maxStreak95Title || 'No 9.5+ streak yet')}</div>
-                </div>
-                <span class="streak-bar-val">${stats.maxStreak95} ep</span>
-              </div>
-              <div class="streak-bar-track">
-                <div class="streak-bar-fill fill-tier2" style="width:${pct95}%"></div>
-              </div>
-            </div>
-
-            <div class="streak-bar-item">
-              <div class="streak-bar-header">
-                <div style="min-width:0;">
-                  <div class="streak-bar-label">Most 9.7+ Masterpieces</div>
-                  <div class="streak-bar-sub" title="${esc(stats.most97Title)}">${esc(stats.most97Title || 'No 9.7+ episodes yet')}</div>
-                </div>
-                <span class="streak-bar-val">${stats.most97Count} ep</span>
-              </div>
-              <div class="streak-bar-track">
-                <div class="streak-bar-fill fill-tier3" style="width:${pct97}%"></div>
-              </div>
-            </div>
-          </div>
-
-          <div class="streak-ring-panel">
-            <div class="streak-ring-box">
-              <svg class="streak-ring-svg" viewBox="0 0 82 82">
-                <circle cx="41" cy="41" r="${ringRadius}" fill="none" stroke="#1e1e23" stroke-width="7" />
-                <circle cx="41" cy="41" r="${ringRadius}" fill="none" stroke="#ffffff" stroke-width="7"
-                        stroke-dasharray="${ringCircumference.toFixed(2)}"
-                        stroke-dashoffset="${ringOffset.toFixed(2)}"
-                        stroke-linecap="round" />
-              </svg>
-              <div class="streak-ring-center">
-                <span class="streak-ring-pct">${highScoreRatio}%</span>
-                <span class="streak-ring-sub">9.0+ Rate</span>
-              </div>
-            </div>
-
-            <div class="streak-ring-meta">
-              <div class="streak-ring-stat">
-                <span>9.0+ Units</span>
-                <strong>${stats.total9PlusUnits}</strong>
-              </div>
-              <div class="streak-ring-stat">
-                <span>9.7+ Units</span>
-                <strong>${stats.total97PlusUnits}</strong>
-              </div>
-              <div class="streak-ring-stat">
-                <span>Total Rated</span>
-                <strong>${stats.totalGraphRated}</strong>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="stats-equal-row">
-      <div class="stats-card">
-        <div class="stats-card-top">
-          <div class="stats-card-head">
-            <h3>Status Breakdown</h3>
-            <span class="muted">${stats.completionRate}% Done</span>
-          </div>
-          <div class="segmented-bar-wrap">
-            <div class="segmented-track">${segBarHtml}</div>
-            <div class="status-legend-list">${statusRowsHtml}</div>
-          </div>
-        </div>
-        <div class="stats-card-foot">
-          <span>Tracks: ${stats.totalTracks}</span>
-          <span>Rewatches: ${stats.totalRewatches}x</span>
-        </div>
-      </div>
-
-      <div class="stats-card">
-        <div class="stats-card-top">
-          <div class="stats-card-head">
-            <h3>Score Curve</h3>
-            <span class="muted">Median ${stats.medianRating > 0 ? formatRatingDisplay(stats.medianRating) : '—'}</span>
-          </div>
-          ${buildScoreLineChartSvg(stats.ratingBuckets)}
-        </div>
-        <div class="stats-card-foot">
-          <span>Rated: ${stats.ratedCount}</span>
-          <span>Graph Avg: ${stats.graphAvgRating > 0 ? stats.graphAvgRating.toFixed(2) : '—'}</span>
-        </div>
-      </div>
-    </div>
-
-    <div class="stats-equal-row">
-      <div class="stats-card">
-        <div class="stats-card-top">
-          <div class="stats-card-head">
-            <h3>Time by Format</h3>
-            <span class="muted">${stats.categoriesSorted.length} formats</span>
-          </div>
-          ${catBreakdownHtml}
-        </div>
-        <div class="stats-card-foot">
-          <span>Total Duration</span>
-          <span>${formatDurationMinutes(stats.totalMinutesSpent)}</span>
-        </div>
-      </div>
-
-      <div class="stats-card">
-        <div class="stats-card-top">
-          <div class="stats-card-head">
-            <h3>Units by Type</h3>
-            <span class="muted">${unitEntries.length} types</span>
-          </div>
-          ${unitBarChartHtml}
-        </div>
-        <div class="stats-card-foot">
-          <span>Includes Rewatches</span>
-          <span>${stats.totalUnitsDone.toLocaleString()} total</span>
-        </div>
-      </div>
-    </div>
-
-    <div class="stats-equal-row">
-      <div class="stats-card">
-        <div class="stats-card-top">
-          <div class="stats-card-head">
-            <h3>Top Overall Entries</h3>
-            <span class="muted">Top 5</span>
-          </div>
-          ${topRatedHtml}
-        </div>
-        <div class="stats-card-foot">
-          <span>Entry Score</span>
-          <span>Max 10</span>
-        </div>
-      </div>
-
-      <div class="stats-card">
-        <div class="stats-card-top">
-          <div class="stats-card-head">
-            <h3>Best Seasons / Arcs</h3>
-            <span class="muted">Group Avg</span>
-          </div>
-          ${topSeasonsHtml}
-        </div>
-        <div class="stats-card-foot">
-          <span>Full season rated</span>
-          <span>Top 5</span>
-        </div>
-      </div>
-    </div>
-
-    <div class="stats-card full-span">
-      <div class="stats-card-top">
-        <div class="stats-card-head">
-          <h3>Top Rated Episodes / Chapters</h3>
-          <span class="muted">Peak Units</span>
-        </div>
-        ${topGraphHtml}
-      </div>
-    </div>
-  `;
-  refreshIcons();
-};
-
-// ==============================================================================
-// 14. MEDIA ITEMS CRUD & VIRTUALIZED RENDERING
-// ==============================================================================
-async function loadItems(silent = false) {
-  const container = document.getElementById('media-container');
-  if (!silent && !hasLoadedItemsOnce && items.length === 0 && container) {
-    container.className = '';
-    container.innerHTML = `<div class="empty-state">Loading...</div>`;
+    `;
+  } else if (key === 'graph') {
+    l2Title.textContent = 'Graph & Score';
+    const opts = [
+      { val: 'all', label: 'All Entries' },
+      { val: 'has_graph', label: 'With Unit Graph' },
+      { val: 'no_graph', label: 'Without Unit Graph' },
+      { val: 'unrated', label: 'Unrated Overall' }
+    ];
+    l2Body.innerHTML = opts.map(o => `
+      <button type="button" class="cascade-item ${filterState.graph === o.val ? 'active' : ''}"
+              onclick="setFilterField('graph', '${o.val}', event)">
+        <span>${escapeHtml(o.label)}</span>
+      </button>
+    `).join('');
   }
+}
 
-  const { data, error } = await db
-    .from('media_logs')
-    .select('id, title, category, media_subtype, status, progress, total_units, unit_label, rating, cover_url, metadata_json, updated_at');
+function setFilterField(field, val, event) {
+  if (event) event.stopPropagation();
+  activeQuickFilterId = '';
+  filterState[field] = val;
+  renderQuickFilterPills();
+  renderFilterCascadeL1();
+  if (activeFilterSubmenu) openFilterSubmenu(activeFilterSubmenu);
+  renderList();
+}
 
-  if (error) {
-    if (container && !hasLoadedItemsOnce) {
-      container.className = '';
-      container.innerHTML = `<div class="empty-state">${esc(error.message)}</div>`;
-    }
+function updateRangeFilter() {
+  activeQuickFilterId = '';
+  const rMin = document.getElementById('f-rating-min');
+  const rMax = document.getElementById('f-rating-max');
+  const uMin = document.getElementById('f-units-min');
+  const uMax = document.getElementById('f-units-max');
+  if (rMin) filterState.ratingMin = rMin.value;
+  if (rMax) filterState.ratingMax = rMax.value;
+  if (uMin) filterState.unitsMin = uMin.value;
+  if (uMax) filterState.unitsMax = uMax.value;
+  renderQuickFilterPills();
+  renderFilterCascadeL1();
+  renderList();
+}
+
+function clearRangeFilter(type, event) {
+  if (event) event.stopPropagation();
+  if (type === 'rating') {
+    filterState.ratingMin = '';
+    filterState.ratingMax = '';
+  } else if (type === 'units') {
+    filterState.unitsMin = '';
+    filterState.unitsMax = '';
+  }
+  renderFilterCascadeL1();
+  if (activeFilterSubmenu) openFilterSubmenu(activeFilterSubmenu);
+  renderList();
+}
+
+function resetAllFilters(event) {
+  if (event) event.stopPropagation();
+  applyQuickFilter('all');
+  if (activeFilterSubmenu) openFilterSubmenu(activeFilterSubmenu);
+}
+
+function countActiveFilters() {
+  let count = 0;
+  if (filterState.status !== 'all') count++;
+  if (filterState.category !== 'all') count++;
+  if (filterState.genre !== 'all') count++;
+  if (filterState.ratingMin !== '' || filterState.ratingMax !== '') count++;
+  if (filterState.unitsMin !== '' || filterState.unitsMax !== '') count++;
+  if (filterState.graph !== 'all') count++;
+  return count;
+}
+
+function updateFilterActiveIndicator() {
+  const count = countActiveFilters();
+  const badge = document.getElementById('filter-active-badge');
+  const btn = document.getElementById('btn-open-filters');
+  if (badge) {
+    badge.textContent = count;
+    badge.style.display = count > 0 ? 'inline-block' : 'none';
+  }
+  if (btn) btn.classList.toggle('has-active', count > 0);
+  renderActiveFilterChips();
+}
+
+function renderActiveFilterChips() {
+  const row = document.getElementById('active-filter-chips');
+  if (!row) return;
+  const chips = [];
+  if (filterState.status !== 'all') chips.push({ label: `Status: ${STATUS_LABELS[filterState.status]}`, clear: () => setFilterField('status', 'all') });
+  if (filterState.category !== 'all') chips.push({ label: `Format: ${filterState.category}`, clear: () => setFilterField('category', 'all') });
+  if (filterState.genre !== 'all') chips.push({ label: `Tag: ${filterState.genre}`, clear: () => setFilterField('genre', 'all') });
+  if (filterState.ratingMin !== '' || filterState.ratingMax !== '') {
+    chips.push({
+      label: `Rating: ${filterState.ratingMin || 1}–${filterState.ratingMax || 10}`,
+      clear: () => { filterState.ratingMin = ''; filterState.ratingMax = ''; renderFilterCascadeL1(); renderList(); }
+    });
+  }
+  if (filterState.unitsMin !== '' || filterState.unitsMax !== '') {
+    chips.push({
+      label: `Units: ${filterState.unitsMin || 0}–${filterState.unitsMax || '∞'}`,
+      clear: () => { filterState.unitsMin = ''; filterState.unitsMax = ''; renderFilterCascadeL1(); renderList(); }
+    });
+  }
+  if (filterState.graph !== 'all') chips.push({ label: `Graph: ${filterState.graph}`, clear: () => setFilterField('graph', 'all') });
+
+  if (!chips.length) {
+    row.style.display = 'none';
+    row.innerHTML = '';
     return;
   }
 
-  items = data || [];
-  hasLoadedItemsOnce = true;
-  document.getElementById('total-badge').textContent = items.length;
-  renderHome();
+  row.style.display = 'flex';
+  row.innerHTML = chips.map((c, idx) => `
+    <span class="active-filter-chip">
+      <span>${escapeHtml(c.label)}</span>
+      <button type="button" onclick="clearChipByIndex(${idx})" aria-label="Remove Filter">
+        <i data-lucide="x"></i>
+      </button>
+    </span>
+  `).join('') + `<button type="button" class="mini-text-btn" onclick="resetAllFilters()">Clear All</button>`;
+  window._activeFilterChipsHandlers = chips.map(c => c.clear);
+  refreshIcons();
+}
+
+function clearChipByIndex(idx) {
+  const fn = window._activeFilterChipsHandlers?.[idx];
+  if (typeof fn === 'function') fn();
+}
+
+function toggleSortPopover(event) {
+  event.stopPropagation();
+  closeFilterPopover();
+  const shell = document.getElementById('sort-popover-shell');
+  if (!shell) return;
+  if (shell.classList.contains('open')) {
+    closeSortPopover();
+  } else {
+    renderSortPopoverOptions();
+    shell.classList.add('open');
+    refreshIcons();
+  }
+}
+
+function closeSortPopover() {
+  document.getElementById('sort-popover-shell')?.classList.remove('open');
+}
+
+function getSortFieldLabels() {
+  return { rating: 'Overall Rating', updated: 'Last Updated', units: 'Total Units', title: 'Title', rewatch: 'Rewatches' };
+}
+
+function renderSortPopoverOptions() {
+  const list = document.getElementById('sort-options-list');
+  const labels = getSortFieldLabels();
+  if (list) {
+    list.innerHTML = Object.entries(labels).map(([field, label]) => `
+      <button type="button" class="cascade-item ${sortState.field === field ? 'active' : ''}"
+              onclick="selectSortField('${field}', event)">
+        <span>${escapeHtml(label)}</span>
+      </button>
+    `).join('');
+  }
+
+  const btnLabel = document.getElementById('sort-btn-label');
+  if (btnLabel) btnLabel.textContent = labels[sortState.field] || 'Sort';
+
+  const dirIcon = document.getElementById('sort-dir-icon');
+  if (dirIcon) dirIcon.setAttribute('data-lucide', sortState.dir === 'asc' ? 'arrow-up-narrow-wide' : 'arrow-down-wide-narrow');
+
+  const menuDirIcon = document.getElementById('sort-menu-dir-icon');
+  const menuDirText = document.getElementById('sort-menu-dir-text');
+  if (menuDirIcon) menuDirIcon.setAttribute('data-lucide', sortState.dir === 'asc' ? 'arrow-up' : 'arrow-down');
+  if (menuDirText) {
+    menuDirText.textContent = sortState.field === 'title'
+      ? (sortState.dir === 'asc' ? 'A → Z' : 'Z → A')
+      : (sortState.dir === 'asc' ? 'Lowest' : 'Highest');
+  }
+  refreshIcons();
+}
+
+function selectSortField(field, event) {
+  if (event) event.stopPropagation();
+  sortState.field = field;
+  sortState.dir = field === 'title' ? 'asc' : 'desc';
+  renderSortPopoverOptions();
   renderList();
-  if (document.getElementById('page-stats')?.classList.contains('active')) {
-    renderStats();
-  }
 }
 
-function buildMediaItemCardHtml(item) {
-  const tracks = getTracks(item);
-  const mainSt = syncMainStatus(tracks);
-  const stLabel = STATUS_LABELS[mainSt] || mainSt;
-  const catsLabel = [...new Set(tracks.map(t => LABELS[t.subtype] || t.subtype))].join(' · ');
-  const cover = item.cover_url || 'https://placehold.co/300x450/121215/52525b?text=+';
-  const unitCompact = getCombinedCompactUnits(tracks);
-  const hasRating = item.rating !== null && item.rating !== undefined && item.rating !== '' && !isNaN(Number(item.rating)) && Number(item.rating) > 0;
-  const ratingText = hasRating ? formatRatingDisplay(item.rating) : '';
-  const isSelected = batchMode && selectedBatchIds.has(String(item.id));
-  const clickFn = batchMode ? `toggleBatchItem('${esc(item.id)}')` : `openDetailModal('${esc(item.id)}')`;
-
-  if (viewMode === 'list') {
-    const ratingChip = hasRating ? `<span class="unit-pill">${ratingText}</span>` : '';
-    const checkHtml = batchMode
-      ? `<span class="list-batch-check ${isSelected ? 'checked' : ''}"><i data-lucide="check"></i></span>`
-      : '';
-    return `
-      <div class="list-item ${batchMode ? 'batch-mode-row' : ''} ${isSelected ? 'batch-selected' : ''}" onclick="${clickFn}">
-        <div class="item-left">
-          ${checkHtml}
-          <img class="item-thumb" src="${esc(cover)}" alt="" loading="lazy">
-          <div class="item-info">
-            <div class="item-title">${esc(item.title)}</div>
-            <div class="item-meta">${esc(catsLabel)} · ${esc(stLabel)}</div>
-          </div>
-        </div>
-        <div style="display:flex; align-items:center; gap:6px;">
-          ${ratingChip}
-          <span class="unit-pill">${esc(unitCompact)}</span>
-        </div>
-      </div>`;
-  }
-
-  const batchBadgeHtml = batchMode
-    ? `<span class="batch-check-badge ${isSelected ? 'checked' : ''}"><i data-lucide="check"></i></span>`
-    : '';
-
-  return `
-    <div class="grid-card ${batchMode ? 'batch-mode-card' : ''} ${isSelected ? 'batch-selected' : ''}" onclick="${clickFn}">
-      <div class="grid-cover">
-        <img src="${esc(cover)}" alt="" loading="lazy">
-        <span class="grid-badge">${esc(catsLabel)}</span>
-        ${batchBadgeHtml}
-        ${hasRating ? `<span class="grid-rating-tag">${ratingText}</span>` : ''}
-      </div>
-      <div class="grid-body">
-        <div class="grid-title">${esc(item.title)}</div>
-      </div>
-    </div>`;
+function toggleSortDirection(event) {
+  if (event) event.stopPropagation();
+  sortState.dir = sortState.dir === 'asc' ? 'desc' : 'asc';
+  renderSortPopoverOptions();
+  renderList();
 }
 
-function appendNextMediaBatch() {
-  const container = document.getElementById('media-container');
-  if (!container || listRenderLimit >= currentFilteredItems.length) return;
-
-  const nextSlice = currentFilteredItems.slice(listRenderLimit, listRenderLimit + LIST_BATCH_SIZE);
-  listRenderLimit += nextSlice.length;
-  container.insertAdjacentHTML('beforeend', nextSlice.map(buildMediaItemCardHtml).join(''));
-  if (batchMode) refreshIcons();
+function setView(view) {
+  currentView = view;
+  document.getElementById('btn-view-grid')?.classList.toggle('active', view === 'grid');
+  document.getElementById('btn-view-list')?.classList.toggle('active', view === 'list');
+  renderList();
 }
 
-window.renderList = function () {
-  const container = document.getElementById('media-container');
-  if (!container) return;
+function getFilteredEntries() {
+  const searchInput = document.getElementById('search-input');
+  const search = (searchInput?.value || '').toLowerCase().trim();
+  const clearSearchBtn = document.getElementById('btn-clear-search');
+  if (clearSearchBtn) clearSearchBtn.style.display = search ? 'flex' : 'none';
 
-  const q = (document.getElementById('search-input')?.value || '').toLowerCase().trim();
-  const minUnitsVal = filterState.minUnits !== '' ? Number(filterState.minUnits) : null;
-  const maxUnitsVal = filterState.maxUnits !== '' ? Number(filterState.maxUnits) : null;
+  const rMin = filterState.ratingMin !== '' ? parseFloat(filterState.ratingMin) : null;
+  const rMax = filterState.ratingMax !== '' ? parseFloat(filterState.ratingMax) : null;
+  const uMin = filterState.unitsMin !== '' ? parseFloat(filterState.unitsMin) : null;
+  const uMax = filterState.unitsMax !== '' ? parseFloat(filterState.unitsMax) : null;
 
-  const filtered = items.filter(item => {
-    const tracks = getTracks(item);
-    const mainSt = syncMainStatus(tracks);
-    const r = Number(item.rating);
-    const hasRating = item.rating !== null && item.rating !== undefined && item.rating !== '' && !isNaN(r) && r > 0;
-    const unitsVal = getNumericTotalUnits(tracks);
-    const groups = getRatingGroups(item);
+  const filtered = allEntries.filter(item => {
+    const statusSet = getEntryStatusSet(item);
+    const matchesStatus = filterState.status === 'all' || statusSet.has(filterState.status);
+    const matchesCat = filterState.category === 'all' || item.tracks.some(t => t.category === filterState.category);
 
-    const matchStatus = filterState.status === 'all' || mainSt === filterState.status;
-    const matchCat = filterState.cat === 'all' || tracks.some(t => t.subtype === filterState.cat);
-    const matchQuery = !q || (item.title || '').toLowerCase().includes(q);
+    const itemTags = [...(item.genres || []), ...(item.tags || [])];
+    const matchesGenre = filterState.genre === 'all' || itemTags.some(t => t.toLowerCase() === filterState.genre.toLowerCase());
 
-    let matchRating = true;
-    if (filterState.rating === 'unrated') matchRating = !hasRating;
-    else if (filterState.rating !== 'all') matchRating = hasRating && r >= Number(filterState.rating);
+    const haystack = [item.title, ...(item.alt_titles || []), ...(item.genres || []), ...(item.tags || [])].join(' ').toLowerCase();
+    const matchesSearch = !search || haystack.includes(search);
 
-    let matchUnits = true;
-    if (minUnitsVal !== null && !isNaN(minUnitsVal)) matchUnits = matchUnits && unitsVal >= minUnitsVal;
-    if (maxUnitsVal !== null && !isNaN(maxUnitsVal)) matchUnits = matchUnits && unitsVal <= maxUnitsVal;
+    const ratingNum = sanitizeOverallRating(item.rating);
+    const matchesRMin = rMin === null || (ratingNum !== null && ratingNum >= rMin);
+    const matchesRMax = rMax === null || (ratingNum !== null && ratingNum <= rMax);
 
-    let matchGraph = true;
-    if (filterState.graph === 'has') {
-      matchGraph = groups.length > 0;
-    } else if (filterState.graph === 'none') {
-      matchGraph = groups.length === 0;
-    } else if (filterState.graph === 'completed') {
-      matchGraph = groups.length > 0 && groups.every(g => g.scores.every(s => s !== null && s !== undefined));
-    } else if (filterState.graph === 'incomplete') {
-      matchGraph = groups.length > 0 && groups.some(g => g.scores.some(s => s === null || s === undefined));
-    }
+    const totalUnits = getEntryTotalUnits(item);
+    const matchesUMin = uMin === null || totalUnits >= uMin;
+    const matchesUMax = uMax === null || totalUnits <= uMax;
 
-    return matchStatus && matchCat && matchQuery && matchRating && matchUnits && matchGraph;
+    const entryHasGraph = hasUnitRatings(item);
+    let matchesGraph = true;
+    if (filterState.graph === 'has_graph') matchesGraph = entryHasGraph;
+    if (filterState.graph === 'no_graph') matchesGraph = !entryHasGraph;
+    if (filterState.graph === 'unrated') matchesGraph = ratingNum === null;
+
+    return matchesStatus && matchesCat && matchesGenre && matchesSearch && matchesRMin && matchesRMax && matchesUMin && matchesUMax && matchesGraph;
   });
 
   const dirMult = sortState.dir === 'asc' ? 1 : -1;
   filtered.sort((a, b) => {
-    if (sortState.by === 'title') {
-      return (a.title || '').localeCompare(b.title || '') * dirMult;
+    if (sortState.field === 'rating') {
+      const ra = sanitizeOverallRating(a.rating);
+      const rb = sanitizeOverallRating(b.rating);
+      if (ra === null && rb === null) return 0;
+      if (ra === null) return 1;
+      if (rb === null) return -1;
+      return (ra - rb) * dirMult;
     }
-    if (sortState.by === 'updated') {
-      const ta = new Date(a.updated_at || 0).getTime();
-      const tb = new Date(b.updated_at || 0).getTime();
-      return (ta - tb) * dirMult;
-    }
-    if (sortState.by === 'units') {
-      const ua = getSortableUnitsValue(getTracks(a));
-      const ub = getSortableUnitsValue(getTracks(b));
-      if (ua !== ub) return (ua - ub) * dirMult;
-      return (a.title || '').localeCompare(b.title || '');
-    }
-    const ra = Number(a.rating) || 0;
-    const rb = Number(b.rating) || 0;
-    if (ra !== rb) return (ra - rb) * dirMult;
-    return (a.title || '').localeCompare(b.title || '');
+    if (sortState.field === 'units') return (getEntryTotalUnits(a) - getEntryTotalUnits(b)) * dirMult;
+    if (sortState.field === 'rewatch') return ((a.rewatch || 0) - (b.rewatch || 0)) * dirMult;
+    if (sortState.field === 'title') return a.title.localeCompare(b.title) * dirMult;
+    const ta = new Date(a.updated_at || 0).getTime();
+    const tb = new Date(b.updated_at || 0).getTime();
+    return (ta - tb) * dirMult;
   });
 
-  currentFilteredItems = filtered;
-  listRenderLimit = Math.min(LIST_BATCH_SIZE, filtered.length);
+  return filtered;
+}
 
-  if (!filtered.length) {
+function renderList() {
+  const container = document.getElementById('media-container');
+  const summaryEl = document.getElementById('library-result-summary');
+  if (!container) return;
+
+  const filtered = getFilteredEntries();
+  if (summaryEl) summaryEl.textContent = `Showing ${filtered.length} of ${allEntries.length} entries`;
+
+  if (filtered.length === 0) {
     container.className = '';
-    container.innerHTML = `<div class="empty-state">No entries found.</div>`;
+    container.innerHTML = `
+      <div class="empty-state">
+        <p>No media entries match the active filters.</p>
+        ${countActiveFilters() > 0 ? `<button type="button" class="btn btn-ghost btn-sm" onclick="resetAllFilters()">Reset Filters</button>` : ''}
+      </div>
+    `;
     return;
   }
 
-  container.className = viewMode === 'grid' ? 'media-grid' : 'media-list';
-  container.innerHTML = filtered.slice(0, listRenderLimit).map(buildMediaItemCardHtml).join('');
-  if (batchMode) refreshIcons();
-};
+  const fallbackCover = 'https://placehold.co/300x450/121215/3f3f46?text=No+Cover';
 
-// ==============================================================================
-// 15. ENTRY DETAIL MODAL & UNIFIED RATING GRAPH (SEASONS & WRAPPED)
-// ==============================================================================
-function getItemConsumedMinutes(item, tracks) {
-  const multiplier = 1 + getRewatchCount(item);
-  return tracks.reduce((sum, t) => {
-    if (t.unit_label === 'Percent') return sum;
-    const prog = (Number(t.progress) || 0) * multiplier;
-    const mins = Number(t.mins_per_unit) || 0;
-    return sum + (prog * mins);
-  }, 0);
-}
+  if (currentView === 'grid') {
+    container.className = 'media-grid';
+    container.innerHTML = filtered.map(item => {
+      const cover = item.cover_url || fallbackCover;
+      const cats = [...new Set(item.tracks.map(t => t.category))];
+      const catBadge = cats.length > 1 ? `${cats[0]} +${cats.length - 1}` : cats[0];
+      const primaryStatus = getEntryPrimaryStatus(item);
+      const isChecked = batchSelectedIds.has(item.id);
+      const clickHandler = batchMode ? `toggleBatchSelectEntry('${item.id}')` : `openDetailModal('${item.id}')`;
 
-window.openDetailModal = function (id, initialTab = 'tracks') {
-  const item = items.find(x => String(x.id) === String(id));
-  if (!item) return;
-
-  currentDetailItemId = item.id;
-  currentDetailTab = initialTab === 'graph' ? 'graph' : 'tracks';
-  if (currentGraphViewMode !== 'seasons' && currentGraphViewMode !== 'wrapped') {
-    currentGraphViewMode = 'seasons';
-  }
-  renderDetailModalBody();
-
-  document.getElementById('detail-modal').classList.add('active');
-  syncScrollLock();
-  refreshIcons();
-};
-
-window.switchDetailTab = function (tab) {
-  currentDetailTab = tab;
-  renderDetailModalBody();
-  refreshIcons();
-};
-
-window.switchGraphViewMode = function (mode) {
-  currentGraphViewMode = mode === 'wrapped' ? 'wrapped' : 'seasons';
-  renderDetailModalBody();
-  refreshIcons();
-};
-
-function buildGraphColorLegendHtml() {
-  const tiers = Array.isArray(userPrefs.graphColors) && userPrefs.graphColors.length
-    ? userPrefs.graphColors
-    : GRAPH_PRESETS.mono;
-
-  const itemsHtml = tiers.map(t => `
-    <span class="sg-legend-item">
-      <span class="sg-legend-swatch" style="background:${esc(t.bg)};"></span>
-      <span>${esc(t.label)}</span>
-    </span>
-  `).join('');
-
-  return `<div class="sg-legend-bar">${itemsHtml}</div>`;
-}
-
-// Mode 1: Grouped by Season
-function buildSeriesGraphSeasonsHtml(groups) {
-  return groups.map(g => {
-    const valid = g.scores.filter(s => s !== null && !isNaN(s));
-    const avg = valid.length ? (valid.reduce((a, b) => a + b, 0) / valid.length).toFixed(2) : '—';
-
-    const tilesHtml = g.units.map(u => {
-      const tier = getRatingTier(u.score);
-      const valText = u.score !== null ? formatRatingDisplay(u.score) : '—';
       return `
-        <div class="sg-score-tile" style="background:${tier.bg}; color:${tier.fg};" title="${esc(g.label)} · ${esc(u.unit_name)}: ${valText}">
-          <span class="sg-tile-corner">${esc(u.short_code)}</span>
-          <span class="sg-tile-val">${valText}</span>
+        <article class="grid-card ${batchMode ? 'batch-mode-card' : ''} ${isChecked ? 'batch-selected' : ''}" onclick="${clickHandler}">
+          <div class="grid-cover">
+            <img src="${escapeHtml(cover)}" alt="${escapeHtml(item.title)}" loading="lazy" onerror="this.src='${fallbackCover}'">
+            <span class="grid-badge">${escapeHtml(catBadge)}</span>
+            <span class="grid-status-badge"><span class="status-dot ${primaryStatus}"></span>${escapeHtml(STATUS_LABELS[primaryStatus] || '')}</span>
+            ${item.rating ? `<span class="grid-rating-tag">${item.rating}/10</span>` : ''}
+            ${batchMode ? `<span class="batch-check-badge ${isChecked ? 'checked' : ''}"><i data-lucide="check"></i></span>` : ''}
+          </div>
+          <div class="grid-body">
+            <div class="grid-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</div>
+            <div class="grid-sub-row">
+              <span>${getEntryTotalUnits(item)} units</span>
+              ${item.rewatch > 0 ? `<span>↻ ${item.rewatch}</span>` : ''}
+            </div>
+          </div>
+        </article>
+      `;
+    }).join('');
+  } else {
+    container.className = 'media-list';
+    container.innerHTML = filtered.map(item => {
+      const cover = item.cover_url || fallbackCover;
+      const summary = item.tracks
+        .map(t => {
+          const tot = sanitizeTotalUnits(t.total_units);
+          return `${t.category}: ${STATUS_LABELS[t.status] || t.status} (${t.progress}${tot ? '/' + tot : ' ' + (t.unit_label || 'u')})`;
+        })
+        .join(' · ');
+      const isChecked = batchSelectedIds.has(item.id);
+      const clickHandler = batchMode ? `toggleBatchSelectEntry('${item.id}')` : `openDetailModal('${item.id}')`;
+
+      return `
+        <article class="list-item ${batchMode ? 'batch-mode-row' : ''} ${isChecked ? 'batch-selected' : ''}" onclick="${clickHandler}">
+          <div class="item-left">
+            ${batchMode ? `<span class="list-batch-check ${isChecked ? 'checked' : ''}"><i data-lucide="check"></i></span>` : ''}
+            <img class="item-thumb" src="${escapeHtml(cover)}" alt="${escapeHtml(item.title)}" loading="lazy" onerror="this.src='${fallbackCover}'">
+            <div class="item-info">
+              <div class="item-title">${escapeHtml(item.title)}</div>
+              <div class="item-meta">${escapeHtml(summary)}${item.rewatch > 0 ? ` · Rewatch ×${item.rewatch}` : ''}</div>
+            </div>
+          </div>
+          ${item.rating ? `<span class="unit-pill">${item.rating}/10</span>` : `<span class="unit-pill">Unrated</span>`}
+        </article>
+      `;
+    }).join('');
+  }
+  refreshIcons();
+}
+
+/* ============================================================================
+   15. BATCH EDIT SYSTEM
+   ============================================================================ */
+function toggleBatchMode(forceState = null, btnEl = null) {
+  if (!currentUser) return;
+  batchMode = forceState !== null ? forceState : !batchMode;
+  batchSelectedIds.clear();
+  batchDeleteConfirmed = false;
+  closeBatchPopover();
+
+  const toggleBtn = btnEl || document.getElementById('btn-batch-toggle');
+  if (toggleBtn) toggleBtn.classList.toggle('batch-active', batchMode);
+
+  const bar = document.getElementById('batch-floating-bar');
+  if (bar) bar.style.display = batchMode ? 'flex' : 'none';
+  document.body.classList.toggle('batch-bar-visible', batchMode);
+
+  if (batchMode) resetBatchPopoverFields();
+  updateBatchBarUi();
+  renderList();
+}
+
+function toggleBatchSelectEntry(id) {
+  if (!batchMode) return;
+  if (batchSelectedIds.has(id)) batchSelectedIds.delete(id);
+  else batchSelectedIds.add(id);
+  updateBatchBarUi();
+  renderList();
+}
+
+function selectAllFilteredBatch() {
+  if (!batchMode) return;
+  getFilteredEntries().forEach(item => batchSelectedIds.add(item.id));
+  updateBatchBarUi();
+  renderList();
+}
+
+function clearBatchSelection() {
+  batchSelectedIds.clear();
+  updateBatchBarUi();
+  renderList();
+}
+
+function updateBatchBarUi() {
+  const count = batchSelectedIds.size;
+  const countEl = document.getElementById('batch-selected-count');
+  const openBtn = document.getElementById('btn-open-batch-modal');
+  const popTitle = document.getElementById('batch-pop-title');
+
+  if (countEl) countEl.textContent = `${count} selected`;
+  if (openBtn) openBtn.disabled = count === 0;
+  if (popTitle) popTitle.textContent = `Edit ${count} Selected`;
+  if (count === 0) closeBatchPopover();
+  refreshIcons();
+}
+
+function toggleBatchPopover(event) {
+  if (event) event.stopPropagation();
+  if (batchSelectedIds.size === 0) return;
+  const pop = document.getElementById('batch-nonmodal-popover');
+  if (!pop) return;
+  if (pop.style.display === 'block') {
+    closeBatchPopover();
+  } else {
+    backToBatchForm();
+    pop.style.display = 'block';
+    onBatchFieldChange();
+    refreshIcons();
+  }
+}
+
+function closeBatchPopover() {
+  const pop = document.getElementById('batch-nonmodal-popover');
+  if (pop) pop.style.display = 'none';
+}
+
+function resetBatchPopoverFields() {
+  batchDeleteConfirmed = false;
+  pickCSelect('batchStatus', 'keep', null, 'No Change');
+  pickCSelect('batchRating', 'keep', null, 'No Change');
+  pickCSelect('batchRewatch', 'keep', null, 'No Change');
+  pickCSelect('batchGraph', 'keep', null, 'No Change');
+
+  const rInput = document.getElementById('batch-rating-value');
+  const rwInput = document.getElementById('batch-rewatch-value');
+  if (rInput) rInput.value = '';
+  if (rwInput) rwInput.value = '';
+
+  const rWrap = document.getElementById('batch-rating-val-wrap');
+  const rwWrap = document.getElementById('batch-rewatch-val-wrap');
+  if (rWrap) rWrap.style.display = 'none';
+  if (rwWrap) rwWrap.style.display = 'none';
+
+  syncBatchDeleteToggleUi();
+  onBatchFieldChange();
+}
+
+function syncBatchDeleteToggleUi() {
+  const btn = document.getElementById('btn-batch-delete-toggle');
+  const pill = document.getElementById('batch-delete-pill');
+  if (btn) btn.classList.toggle('active', batchDeleteConfirmed);
+  if (pill) pill.textContent = batchDeleteConfirmed ? 'Enabled' : 'Off';
+}
+
+function toggleBatchDeleteMode() {
+  batchDeleteConfirmed = !batchDeleteConfirmed;
+  syncBatchDeleteToggleUi();
+  onBatchFieldChange();
+}
+
+function onBatchRatingActionChange(val) {
+  const wrap = document.getElementById('batch-rating-val-wrap');
+  if (wrap) wrap.style.display = val === 'set' ? 'flex' : 'none';
+  onBatchFieldChange();
+}
+
+function onBatchRewatchActionChange(val) {
+  const wrap = document.getElementById('batch-rewatch-val-wrap');
+  if (wrap) wrap.style.display = val === 'set' ? 'flex' : 'none';
+  onBatchFieldChange();
+}
+
+function getBatchPlan() {
+  const statusAct = document.getElementById('batch-status-action')?.value || 'keep';
+  const ratingAct = document.getElementById('batch-rating-action')?.value || 'keep';
+  const ratingVal = sanitizeOverallRating(document.getElementById('batch-rating-value')?.value);
+  const rewatchAct = document.getElementById('batch-rewatch-action')?.value || 'keep';
+  const rewatchVal = parseInt(document.getElementById('batch-rewatch-value')?.value, 10);
+  const graphAct = document.getElementById('batch-graph-action')?.value || 'keep';
+
+  const actions = [];
+  if (batchDeleteConfirmed) {
+    actions.push('Permanently delete selected entries');
+  } else {
+    if (statusAct !== 'keep') actions.push(`Set status to ${STATUS_LABELS[statusAct] || statusAct}`);
+    if (ratingAct === 'set' && ratingVal !== null) actions.push(`Set overall rating to ${ratingVal}/10 (${OVERALL_RATING_DEFINITIONS[ratingVal].label})`);
+    else if (ratingAct === 'auto_graph') actions.push('Round overall rating (1–10) from unit graph');
+    else if (ratingAct === 'reset') actions.push('Clear overall rating');
+
+    if (rewatchAct === 'inc') actions.push('Increment rewatch/reread count (+1)');
+    else if (rewatchAct === 'set' && !isNaN(rewatchVal) && rewatchVal >= 0) actions.push(`Set rewatch/reread count to ${rewatchVal}`);
+    else if (rewatchAct === 'reset') actions.push('Reset rewatch/reread count to 0');
+
+    if (graphAct === 'clear_scores') actions.push('Clear all individual unit ratings');
+    else if (graphAct === 'reset_all') actions.push('Delete entire unit graph structure');
+  }
+
+  return { statusAct, ratingAct, ratingVal, rewatchAct, rewatchVal, graphAct, deleteAll: batchDeleteConfirmed, actions };
+}
+
+function onBatchFieldChange() {
+  const plan = getBatchPlan();
+  const reviewBtn = document.getElementById('btn-batch-review');
+  if (reviewBtn) reviewBtn.disabled = plan.actions.length === 0;
+}
+
+function goToBatchConfirm() {
+  const plan = getBatchPlan();
+  if (plan.actions.length === 0) return;
+
+  const selectedEntries = allEntries.filter(e => batchSelectedIds.has(e.id));
+  document.getElementById('batch-confirm-subtitle').textContent = `Apply to ${selectedEntries.length} entries:`;
+  document.getElementById('batch-confirm-summary-list').innerHTML = plan.actions.map(line => `<li>${escapeHtml(line)}</li>`).join('');
+  document.getElementById('batch-confirm-titles').textContent = selectedEntries.map(e => e.title).join(', ');
+
+  const execBtn = document.getElementById('btn-batch-execute');
+  execBtn.textContent = plan.deleteAll ? `Delete (${selectedEntries.length})` : `Apply (${selectedEntries.length})`;
+  execBtn.className = plan.deleteAll ? 'btn btn-danger btn-xs' : 'btn btn-primary btn-xs';
+
+  document.getElementById('batch-step-form').style.display = 'none';
+  document.getElementById('batch-step-confirm').style.display = 'flex';
+}
+
+function backToBatchForm() {
+  document.getElementById('batch-step-confirm').style.display = 'none';
+  document.getElementById('batch-step-form').style.display = 'flex';
+}
+
+async function executeBatchEdit() {
+  if (!currentUser) return;
+  const plan = getBatchPlan();
+  const targetIds = Array.from(batchSelectedIds);
+  if (targetIds.length === 0 || plan.actions.length === 0) return;
+
+  const execBtn = document.getElementById('btn-batch-execute');
+  execBtn.disabled = true;
+  execBtn.textContent = 'Processing...';
+
+  try {
+    if (plan.deleteAll) {
+      const { error } = await db.from('media_logs').delete().in('id', targetIds);
+      if (error) throw error;
+      showToast(`Deleted ${targetIds.length} entries.`);
+    } else {
+      const selectedEntries = allEntries.filter(e => batchSelectedIds.has(e.id));
+      for (const entry of selectedEntries) {
+        let updatedTracks = JSON.parse(JSON.stringify(entry.tracks || []));
+        let updatedGroups = JSON.parse(JSON.stringify(entry.rating_groups || []));
+        let updatedRating = entry.rating;
+        let updatedRewatch = entry.rewatch || 0;
+
+        if (plan.statusAct !== 'keep') {
+          updatedTracks = updatedTracks.map(t => {
+            const nextTrack = { ...t, status: plan.statusAct };
+            const tot = sanitizeTotalUnits(nextTrack.total_units);
+            if (plan.statusAct === 'completed' && tot) nextTrack.progress = tot;
+            return nextTrack;
+          });
+        }
+
+        if (plan.graphAct === 'clear_scores') {
+          updatedGroups = updatedGroups.map(g => ({ ...g, units: [] }));
+        } else if (plan.graphAct === 'reset_all') {
+          updatedGroups = [];
+        }
+
+        if (plan.ratingAct === 'set' && plan.ratingVal !== null) {
+          updatedRating = plan.ratingVal;
+        } else if (plan.ratingAct === 'auto_graph') {
+          const allScores = [];
+          updatedGroups.forEach(g => (g.units || []).forEach(u => {
+            if (Number(u.score) > 0) allScores.push(Number(u.score));
+          }));
+          if (allScores.length > 0) {
+            const mean = allScores.reduce((a, b) => a + b, 0) / allScores.length;
+            updatedRating = sanitizeOverallRating(Math.round(mean));
+          }
+        } else if (plan.ratingAct === 'reset') {
+          updatedRating = null;
+        }
+
+        if (plan.rewatchAct === 'inc') updatedRewatch += 1;
+        else if (plan.rewatchAct === 'set' && !isNaN(plan.rewatchVal)) updatedRewatch = Math.max(0, plan.rewatchVal);
+        else if (plan.rewatchAct === 'reset') updatedRewatch = 0;
+
+        const primaryTrack = updatedTracks[0] || { category: entry.category || 'Anime', status: 'ongoing', progress: 0, total_units: null, unit_label: 'Episode' };
+        const totalUnitsSum = updatedTracks.reduce((sum, t) => sum + (Number(t.progress) || 0), 0);
+
+        const payload = {
+          category: primaryTrack.category,
+          status: getEntryPrimaryStatus({ tracks: updatedTracks }),
+          progress: totalUnitsSum,
+          total_units: sanitizeTotalUnits(primaryTrack.total_units),
+          unit_label: primaryTrack.unit_label,
+          rating: updatedRating,
+          metadata_json: {
+            ...(entry.metadata_json || {}),
+            tracks: updatedTracks,
+            rating_groups: updatedGroups,
+            rewatch: updatedRewatch
+          },
+          updated_at: new Date().toISOString()
+        };
+
+        const { error } = await db.from('media_logs').update(payload).eq('id', entry.id);
+        if (error) throw error;
+      }
+      showToast(`Updated ${selectedEntries.length} entries.`);
+    }
+
+    closeBatchPopover();
+    toggleBatchMode(false);
+    await loadMedia();
+  } catch (err) {
+    showToast(`Batch edit failed: ${err.message}`);
+  } finally {
+    execBtn.disabled = false;
+  }
+}
+
+/* ============================================================================
+   16. UNIFIED RATING GRAPH RENDERER & INTERACTIVE EXPLORER
+   ============================================================================ */
+function getScoreColorStyle(score) {
+  const num = Number(score);
+  if (!num || isNaN(num) || num <= 0) return { bg: '#16161a', text: '#52525b' };
+  const sorted = [...userPreferences.graphColors].sort((a, b) => Number(b.min) - Number(a.min));
+  for (const tier of sorted) {
+    if (num >= Number(tier.min)) return { bg: tier.bg, text: tier.text };
+  }
+  return { bg: '#16161a', text: '#a1a1aa' };
+}
+
+function buildGraphLegendHtml() {
+  return `
+    <div class="sg-legend-bar">
+      ${userPreferences.graphColors.map(t => `
+        <span class="sg-legend-item">
+          <span class="sg-legend-swatch" style="background:${escapeHtml(t.bg)};"></span>
+          <span>${escapeHtml(t.label)}</span>
+        </span>
+      `).join('')}
+      <span class="sg-legend-item">
+        <span class="sg-legend-swatch" style="background:#16161a;"></span>
+        <span>Unrated</span>
+      </span>
+    </div>
+  `;
+}
+
+function buildInteractiveLineGraphSvg(units) {
+  const rated = units.filter(u => u.score !== null && u.score > 0);
+  if (rated.length < 2) return '';
+
+  const stepW = detailGraphState.zoom === 'compact' ? 22 : (detailGraphState.zoom === 'large' ? 46 : 32);
+  const w = Math.max(460, units.length * stepW);
+  const h = 155;
+  const padX = 20;
+  const padY = 18;
+  const plotW = w - padX * 2;
+  const plotH = h - padY * 2;
+
+  const coords = [];
+  units.forEach((u, idx) => {
+    if (u.score !== null && u.score > 0) {
+      const x = padX + (units.length === 1 ? plotW / 2 : (idx / (units.length - 1)) * plotW);
+      const y = padY + ((10 - u.score) / 9) * plotH;
+      coords.push({ x, y, unit: u });
+    }
+  });
+
+  const pointsAttr = coords.map(c => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
+  const gridLines = [10, 8, 6, 4].map(val => {
+    const gy = padY + ((10 - val) / 9) * plotH;
+    return `
+      <line x1="${padX}" y1="${gy.toFixed(1)}" x2="${(w - padX).toFixed(1)}" y2="${gy.toFixed(1)}" stroke="#222228" stroke-dasharray="3 3" />
+      <text x="4" y="${(gy + 3).toFixed(1)}" fill="#71717a" font-size="9" font-family="JetBrains Mono, monospace">${val}</text>
+    `;
+  }).join('');
+
+  const circles = coords.map(c => {
+    const st = getScoreColorStyle(c.unit.score);
+    const isSel = detailGraphState.selectedUnitLabel === c.unit.fullLabel;
+    return `
+      <g style="cursor:pointer;" onclick="selectGraphUnitTile('${escapeHtml(c.unit.fullLabel)}', '${escapeHtml(c.unit.groupName)}', ${c.unit.score})">
+        <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="${isSel ? 6 : 4}" fill="${escapeHtml(st.bg)}" stroke="#070708" stroke-width="1.5" />
+      </g>
+    `;
+  }).join('');
+
+  return `
+    <div class="graph-line-container">
+      <div class="graph-svg-scroll" style="width:${w}px;">
+        <svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" style="display:block;">
+          ${gridLines}
+          <polyline fill="none" stroke="#ffffff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${pointsAttr}" />
+          ${circles}
+        </svg>
+      </div>
+    </div>
+  `;
+}
+
+function buildEntryRatingGraphHtml(entry) {
+  const groups = entry.rating_groups || [];
+  if (groups.length === 0) {
+    return `<div class="stats-empty-box">No season, volume, or episode unit ratings configured yet.</div>`;
+  }
+
+  const filteredGroups = detailGraphState.groupFilter === 'all'
+    ? groups
+    : groups.filter(g => g.id === detailGraphState.groupFilter);
+
+  const flatUnits = [];
+  filteredGroups.forEach(g => {
+    const prefix = getUnitPrefixShort(g.type);
+    const total = Math.max(1, Number(g.total_units) || 1);
+    const unitMap = new Map();
+    (g.units || []).forEach(u => unitMap.set(Number(u.num), Number(u.score)));
+
+    for (let i = 1; i <= total; i++) {
+      const score = unitMap.has(i) && unitMap.get(i) > 0 ? unitMap.get(i) : null;
+      flatUnits.push({
+        num: i,
+        shortLabel: `${prefix}${i}`,
+        fullLabel: `${g.name} · ${g.type} ${i}`,
+        groupName: g.name,
+        score
+      });
+    }
+  });
+
+  const ratedScores = flatUnits.filter(u => u.score !== null).map(u => u.score);
+  const overallUnitAvg = ratedScores.length
+    ? (ratedScores.reduce((a, b) => a + b, 0) / ratedScores.length).toFixed(2)
+    : '—';
+
+  const tileDims = detailGraphState.zoom === 'compact'
+    ? '--tile-min:40px; --tile-h:34px;'
+    : (detailGraphState.zoom === 'large' ? '--tile-min:68px; --tile-h:54px;' : '--tile-min:54px; --tile-h:44px;');
+
+  const controlsBar = `
+    <div class="graph-toolbar-row">
+      <div class="graph-toolbar-left">
+        <div class="graph-mode-pills">
+          <button type="button" class="graph-mode-btn ${detailGraphState.mode === 'grouped' ? 'active' : ''}" onclick="setDetailGraphMode('grouped')">By Group</button>
+          <button type="button" class="graph-mode-btn ${detailGraphState.mode === 'wrapped' ? 'active' : ''}" onclick="setDetailGraphMode('wrapped')">All Units</button>
+        </div>
+
+        ${groups.length > 1 ? `
+          <div class="c-select" style="width:140px;" data-cselect="detailGraphGroup">
+            <input type="hidden" value="${escapeHtml(detailGraphState.groupFilter)}">
+            <button type="button" class="c-trigger" style="height:30px; font-size:11.5px;" onclick="toggleCSelect('detailGraphGroup', event)">
+              <span>${detailGraphState.groupFilter === 'all' ? 'All Groups' : escapeHtml(filteredGroups[0]?.name || 'Group')}</span>
+              <i data-lucide="chevron-down"></i>
+            </button>
+            <div class="c-menu" onclick="event.stopPropagation()">
+              <div class="c-opt ${detailGraphState.groupFilter === 'all' ? 'active' : ''}" data-val="all" onclick="pickCSelect('detailGraphGroup','all',setDetailGraphGroupFilter,'All Groups')">All Groups</div>
+              ${groups.map(g => `
+                <div class="c-opt ${detailGraphState.groupFilter === g.id ? 'active' : ''}" data-val="${escapeHtml(g.id)}" onclick="pickCSelect('detailGraphGroup','${escapeHtml(g.id)}',setDetailGraphGroupFilter,'${escapeHtml(g.name)}')">${escapeHtml(g.name)}</div>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
+      </div>
+
+      <div class="graph-toolbar-right">
+        <div class="graph-mode-pills">
+          <button type="button" class="graph-mode-btn ${detailGraphState.zoom === 'compact' ? 'active' : ''}" onclick="setDetailGraphZoom('compact')" title="Compact Tiles">S</button>
+          <button type="button" class="graph-mode-btn ${detailGraphState.zoom === 'normal' ? 'active' : ''}" onclick="setDetailGraphZoom('normal')" title="Standard Tiles">M</button>
+          <button type="button" class="graph-mode-btn ${detailGraphState.zoom === 'large' ? 'active' : ''}" onclick="setDetailGraphZoom('large')" title="Expanded Tiles">L</button>
+        </div>
+        <span class="unit-pill">Unit Avg ${overallUnitAvg} (${ratedScores.length}/${flatUnits.length})</span>
+      </div>
+    </div>
+  `;
+
+  const selectedBanner = detailGraphState.selectedUnitLabel ? `
+    <div class="graph-selected-unit-banner">
+      <span><strong>${escapeHtml(detailGraphState.selectedUnitLabel)}</strong></span>
+      <div class="row-gap-sm">
+        <span class="unit-pill">${escapeHtml(detailGraphState.selectedUnitScoreText)}</span>
+        <button type="button" class="icon-close-btn" style="width:22px;height:22px;" onclick="clearSelectedGraphUnit()">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+    </div>
+  ` : '';
+
+  const lineSvgHtml = buildInteractiveLineGraphSvg(flatUnits);
+
+  if (detailGraphState.mode === 'wrapped') {
+    const tilesHtml = flatUnits.map((u, idx) => {
+      const style = getScoreColorStyle(u.score);
+      const displayVal = u.score !== null ? u.score.toFixed(1) : '—';
+      const isSel = detailGraphState.selectedUnitLabel === u.fullLabel;
+      return `
+        <div class="sg-score-tile ${isSel ? 'highlighted' : ''}"
+             style="background:${escapeHtml(style.bg)}; color:${escapeHtml(style.text)};"
+             title="${escapeHtml(u.fullLabel)} — ${displayVal}"
+             onclick="selectGraphUnitTile('${escapeHtml(u.fullLabel)}', '${escapeHtml(u.groupName)}', ${u.score === null ? 'null' : u.score})">
+          <span class="sg-tile-corner">#${idx + 1}</span>
+          <span class="sg-tile-val">${displayVal}</span>
         </div>
       `;
     }).join('');
 
     return `
+      ${controlsBar}
+      ${buildGraphLegendHtml()}
+      ${selectedBanner}
+      ${lineSvgHtml}
       <div class="sg-group-card">
         <div class="sg-group-head">
-          <span class="sg-group-title">${esc(g.label)}</span>
-          <span class="sg-group-avg">Avg ${avg}</span>
+          <span class="sg-group-title">All Rated &amp; Tracked Units (${flatUnits.length})</span>
+          <span class="sg-group-avg">Mean ${overallUnitAvg}</span>
         </div>
-        <div class="sg-unified-grid">${tilesHtml}</div>
-      </div>
-    `;
-  }).join('');
-}
-
-// Mode 2: Wrapped (All episodes merged sequentially under "All Seasons")
-function buildSeriesGraphWrappedHtml(groups) {
-  const sequentialUnits = groups.flatMap(g =>
-    g.units.map(u => ({
-      ...u,
-      groupLabel: g.label
-    }))
-  );
-
-  const valid = sequentialUnits.map(u => u.score).filter(s => s !== null && !isNaN(s));
-  const avg = valid.length ? (valid.reduce((a, b) => a + b, 0) / valid.length).toFixed(2) : '—';
-  const firstPrefix = groups[0]?.prefix || 'E';
-
-  // Detect label based on group naming (e.g., "All Arcs" if groups are Arcs, otherwise "All Seasons")
-  const allAreArcs = groups.length > 0 && groups.every(g => /^arc\b/i.test(g.label.trim()));
-  const wrappedGroupTitle = allAreArcs ? 'All Arcs' : 'All Seasons';
-
-  return `
-    <div class="sg-group-card">
-      <div class="sg-group-head">
-        <span class="sg-group-title">${esc(wrappedGroupTitle)}</span>
-        <span class="sg-group-avg">Avg ${avg}</span>
-      </div>
-      <div class="sg-unified-grid">
-        ${sequentialUnits.map((u, idx) => {
-          const tier = getRatingTier(u.score);
-          const valText = u.score !== null ? formatRatingDisplay(u.score) : '—';
-          return `
-            <div class="sg-score-tile" style="background:${tier.bg}; color:${tier.fg};" title="${esc(u.groupLabel)} · ${esc(u.unit_name)}: ${valText}">
-              <span class="sg-tile-corner">${esc(firstPrefix)}${idx + 1}</span>
-              <span class="sg-tile-val">${valText}</span>
-            </div>
-          `;
-        }).join('')}
-      </div>
-    </div>
-  `;
-}
-
-function renderDetailModalBody() {
-  const item = items.find(x => String(x.id) === String(currentDetailItemId));
-  if (!item) return;
-
-  const tracks = getTracks(item);
-  const groups = getRatingGroups(item);
-  const hasGroups = groups.length > 0;
-  const mainSt = syncMainStatus(tracks);
-  const statusLabel = STATUS_LABELS[mainSt] || mainSt;
-  const consumedMins = getItemConsumedMinutes(item, tracks);
-  const durationLabel = formatDurationMinutes(consumedMins);
-
-  const rwCount = getRewatchCount(item);
-  const cover = item.cover_url || 'https://placehold.co/300x450/121215/52525b?text=+';
-  const hasRating = item.rating !== null && item.rating !== undefined && item.rating !== '' && !isNaN(Number(item.rating)) && Number(item.rating) > 0;
-  const ratingText = hasRating ? formatRatingDisplay(item.rating) : '—';
-  const unitCompact = getCombinedCompactUnits(tracks);
-
-  const subTabsHtml = `
-    <div class="sub-tabs-bar">
-      <button type="button" class="sub-tab-btn ${currentDetailTab === 'tracks' ? 'active' : ''}" onclick="switchDetailTab('tracks')">
-        <i data-lucide="layers"></i>
-        <span>Entries</span>
-      </button>
-      <button type="button" class="sub-tab-btn ${currentDetailTab === 'graph' ? 'active' : ''}" onclick="switchDetailTab('graph')">
-        <i data-lucide="grid"></i>
-        <span>Graph</span>
-      </button>
-    </div>
-  `;
-
-  let bodyPanelHtml = '';
-  if (currentDetailTab === 'graph') {
-    if (!hasGroups) {
-      bodyPanelHtml = `<div class="empty-state">No graph data.</div>`;
-    } else {
-      const allScores = groups.flatMap(g => g.scores).filter(s => s !== null && !isNaN(s));
-      const overallGraphAvg = allScores.length
-        ? (allScores.reduce((a, b) => a + b, 0) / allScores.length).toFixed(2)
-        : '—';
-
-      const graphContentHtml = currentGraphViewMode === 'wrapped'
-        ? buildSeriesGraphWrappedHtml(groups)
-        : buildSeriesGraphSeasonsHtml(groups);
-
-      bodyPanelHtml = `
-        <div class="detail-tracks-list">
-          <div class="graph-mode-bar">
-            <span class="muted">${groups.length} group${groups.length > 1 ? 's' : ''} · Avg ${overallGraphAvg}</span>
-            <div class="graph-mode-pills">
-              <button type="button" class="graph-mode-btn ${currentGraphViewMode === 'seasons' ? 'active' : ''}" onclick="switchGraphViewMode('seasons')">Seasons</button>
-              <button type="button" class="graph-mode-btn ${currentGraphViewMode === 'wrapped' ? 'active' : ''}" onclick="switchGraphViewMode('wrapped')">Wrapped</button>
-            </div>
-          </div>
-          ${buildGraphColorLegendHtml()}
-          ${graphContentHtml}
-        </div>
-      `;
-    }
-  } else {
-    bodyPanelHtml = `
-      <div class="detail-tracks-list">
-        ${tracks.map(t => {
-          const catLabel = LABELS[t.subtype] || t.subtype;
-          const stLabel = STATUS_LABELS[t.status] || t.status;
-          const isUnknownTotal = t.total_units <= 0 && t.unit_label !== 'Percent';
-          const countLabel = t.unit_label === 'Percent'
-            ? `${t.progress}%`
-            : `${t.progress} / ${t.total_units > 0 ? t.total_units : '?'} ${t.unit_label}`;
-          const pct = t.unit_label === 'Percent'
-            ? Math.min(100, Math.max(0, t.progress))
-            : (t.total_units > 0 ? Math.min(100, Math.max(0, Math.round((t.progress / t.total_units) * 100))) : (t.progress > 0 ? 55 : 0));
-
-          const dateParts = [];
-          if (t.started_at) dateParts.push(`Started ${formatShortDate(t.started_at)}`);
-          if (t.finished_at) dateParts.push(`Finished ${formatShortDate(t.finished_at)}`);
-          const datesHtml = dateParts.length
-            ? `<div class="detail-track-dates">${dateParts.map(d => `<span>${esc(d)}</span>`).join('')}</div>`
-            : '';
-
-          return `
-            <div class="detail-track-card">
-              <div class="detail-track-top">
-                <div>
-                  <span class="detail-track-cat">${esc(catLabel)}</span>
-                  <span class="detail-track-status">· ${esc(stLabel)}</span>
-                </div>
-                <span class="detail-track-count">${esc(countLabel)}</span>
-              </div>
-              <div class="progress-track-bar">
-                <div class="progress-track-fill ${isUnknownTotal ? 'unknown-total' : ''}" style="width:${pct}%"></div>
-              </div>
-              ${datesHtml}
-            </div>
-          `;
-        }).join('')}
+        <div class="sg-unified-grid" style="${tileDims}">${tilesHtml}</div>
       </div>
     `;
   }
 
-  const rewatchChipHtml = rwCount > 0 ? `
-    <div class="detail-meta-chip" title="Rewatch Count">
-      <i data-lucide="repeat"></i>
-      <span>${rwCount}x</span>
-    </div>
-  ` : '';
+  const groupCardsHtml = filteredGroups.map(g => {
+    const prefix = getUnitPrefixShort(g.type);
+    const total = Math.max(1, Number(g.total_units) || 1);
+    const unitMap = new Map();
+    (g.units || []).forEach(u => unitMap.set(Number(u.num), Number(u.score)));
 
-  document.getElementById('detail-body').innerHTML = `
-    <div class="detail-hero">
-      <img class="detail-cover" src="${esc(cover)}" alt="">
-      <div class="detail-info">
-        <div class="detail-title">${esc(item.title)}</div>
-        <div class="detail-meta-pills">
-          <div class="detail-meta-chip" title="Status">
-            <i data-lucide="activity"></i>
-            <span>${esc(statusLabel)}</span>
-          </div>
-          <div class="detail-meta-chip" title="Rating">
-            <i data-lucide="star"></i>
-            <span>${esc(ratingText)}</span>
-          </div>
-          <div class="detail-meta-chip" title="Units">
-            <i data-lucide="layers"></i>
-            <span>${esc(unitCompact)}</span>
-          </div>
-          <div class="detail-meta-chip" title="Time Spent">
-            <i data-lucide="clock"></i>
-            <span>${esc(durationLabel)}</span>
-          </div>
-          ${rewatchChipHtml}
+    const groupScores = [];
+    const tiles = [];
+    for (let i = 1; i <= total; i++) {
+      const score = unitMap.has(i) && unitMap.get(i) > 0 ? unitMap.get(i) : null;
+      if (score !== null) groupScores.push(score);
+      const style = getScoreColorStyle(score);
+      const displayVal = score !== null ? score.toFixed(1) : '—';
+      const fullLabel = `${g.name} · ${g.type} ${i}`;
+      const isSel = detailGraphState.selectedUnitLabel === fullLabel;
+
+      tiles.push(`
+        <div class="sg-score-tile ${isSel ? 'highlighted' : ''}"
+             style="background:${escapeHtml(style.bg)}; color:${escapeHtml(style.text)};"
+             title="${escapeHtml(fullLabel)} — ${displayVal}"
+             onclick="selectGraphUnitTile('${escapeHtml(fullLabel)}', '${escapeHtml(g.name)}', ${score === null ? 'null' : score})">
+          <span class="sg-tile-corner">${prefix}${i}</span>
+          <span class="sg-tile-val">${displayVal}</span>
         </div>
+      `);
+    }
+
+    const gAvg = groupScores.length
+      ? (groupScores.reduce((a, b) => a + b, 0) / groupScores.length).toFixed(2)
+      : '—';
+
+    return `
+      <div class="sg-group-card">
+        <div class="sg-group-head">
+          <span class="sg-group-title">${escapeHtml(g.name)} (${escapeHtml(g.type)})</span>
+          <span class="sg-group-avg">Mean ${gAvg} · ${groupScores.length}/${total}</span>
+        </div>
+        <div class="sg-unified-grid" style="${tileDims}">${tiles.join('')}</div>
+      </div>
+    `;
+  }).join('');
+
+  return `
+    ${controlsBar}
+    ${buildGraphLegendHtml()}
+    ${selectedBanner}
+    ${lineSvgHtml}
+    <div class="tracks-stack">${groupCardsHtml}</div>
+  `;
+}
+
+function setDetailGraphMode(mode) {
+  detailGraphState.mode = mode;
+  rerenderDetailModalIfOpen();
+}
+
+function setDetailGraphGroupFilter(val) {
+  detailGraphState.groupFilter = val;
+  rerenderDetailModalIfOpen();
+}
+
+function setDetailGraphZoom(zoom) {
+  detailGraphState.zoom = zoom;
+  rerenderDetailModalIfOpen();
+}
+
+function selectGraphUnitTile(fullLabel, groupName, score) {
+  detailGraphState.selectedUnitLabel = fullLabel;
+  detailGraphState.selectedUnitScoreText = score !== null ? `Unit Score: ${Number(score).toFixed(1)} / 10` : 'Unrated Unit';
+  rerenderDetailModalIfOpen();
+}
+
+function clearSelectedGraphUnit() {
+  detailGraphState.selectedUnitLabel = '';
+  detailGraphState.selectedUnitScoreText = '';
+  rerenderDetailModalIfOpen();
+}
+
+function toggleDetailGraphFullscreen(forceState = null) {
+  const card = document.getElementById('detail-modal-card');
+  const btn = document.getElementById('btn-detail-fullscreen');
+  if (!card) return;
+  detailGraphState.isFullscreen = forceState !== null ? forceState : !detailGraphState.isFullscreen;
+  card.classList.toggle('graph-fullscreen', detailGraphState.isFullscreen);
+  if (btn) btn.innerHTML = `<i data-lucide="${detailGraphState.isFullscreen ? 'minimize-2' : 'maximize-2'}"></i>`;
+  refreshIcons();
+}
+
+function rerenderDetailModalIfOpen() {
+  if (!currentDetailEntryId) return;
+  const activeTabBtn = document.querySelector('#detail-body .sub-tab-btn.active');
+  const currentTab = activeTabBtn ? activeTabBtn.dataset.detailtab : 'graph';
+  openDetailModal(currentDetailEntryId, currentTab, true);
+}
+
+/* ============================================================================
+   17. ENTRY DETAILS MODAL
+   ============================================================================ */
+function openDetailModal(id, initialTab = 'overview', preserveGraphState = false) {
+  const item = allEntries.find(e => e.id === id);
+  if (!item) return;
+
+  currentDetailEntryId = id;
+  if (!preserveGraphState) {
+    detailGraphState = {
+      mode: 'grouped',
+      groupFilter: 'all',
+      zoom: 'normal',
+      selectedUnitLabel: '',
+      selectedUnitScoreText: '',
+      isFullscreen: false
+    };
+    document.getElementById('detail-modal-card')?.classList.remove('graph-fullscreen');
+  }
+
+  const fallbackCover = 'https://placehold.co/300x450/121215/3f3f46?text=No+Cover';
+  const cover = item.cover_url || fallbackCover;
+  const body = document.getElementById('detail-body');
+  const footer = document.getElementById('detail-footer');
+  const headBadge = document.getElementById('detail-head-badge');
+
+  const ratingMeta = getRatingMeta(item.rating);
+  if (headBadge) {
+    if (ratingMeta) {
+      headBadge.textContent = `${ratingMeta.score}/10 · ${ratingMeta.label}`;
+      headBadge.style.display = 'inline-block';
+    } else {
+      headBadge.style.display = 'none';
+    }
+  }
+
+  const tracksHtml = item.tracks.map(t => {
+    const statusText = STATUS_LABELS[t.status] || t.status;
+    const prog = Number(t.progress) || 0;
+    const tot = sanitizeTotalUnits(t.total_units);
+    const hasMax = Boolean(tot && tot > 0);
+    const pct = hasMax ? Math.min(100, Math.round((prog / tot) * 100)) : 100;
+
+    const dateParts = [];
+    if (t.start_date) dateParts.push(`Started: ${formatDateShort(t.start_date)}`);
+    if (t.finish_date) dateParts.push(`Finished: ${formatDateShort(t.finish_date)}`);
+
+    return `
+      <div class="detail-track-card">
+        <div class="detail-track-top">
+          <div>
+            <span class="detail-track-cat">${escapeHtml(t.category)}</span>
+            <span class="detail-track-status">· ${escapeHtml(statusText)}</span>
+          </div>
+          <span class="detail-track-count">${escapeHtml(formatTrackProgressText(t))}</span>
+        </div>
+        ${dateParts.length ? `<div class="detail-track-dates">${dateParts.map(d => `<span>${escapeHtml(d)}</span>`).join('')}</div>` : ''}
+        <div class="progress-track-bar">
+          <div class="progress-track-fill ${!hasMax ? 'unknown-total' : ''}" style="width:${pct}%;"></div>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  const graphHtml = buildEntryRatingGraphHtml(item);
+  const altTitlesText = (item.alt_titles || []).join(' · ');
+  const hasGenresOrTags = (item.genres?.length > 0) || (item.tags?.length > 0);
+
+  body.innerHTML = `
+    <div class="detail-hero">
+      <img class="detail-cover" src="${escapeHtml(cover)}" alt="${escapeHtml(item.title)}" onerror="this.src='${fallbackCover}'">
+      <div class="detail-info">
+        <div class="detail-title">${escapeHtml(item.title)}</div>
+        ${altTitlesText ? `<div class="detail-alt-titles">${escapeHtml(altTitlesText)}</div>` : ''}
+
+        <div class="detail-meta-pills">
+          <span class="detail-meta-chip">${ratingMeta ? `${ratingMeta.score}/10 · ${escapeHtml(ratingMeta.label)}` : 'Unrated'}</span>
+          <span class="detail-meta-chip">${getEntryTotalUnits(item)} Total Units</span>
+          ${item.rewatch > 0 ? `<span class="detail-meta-chip">↻ Rewatched ×${item.rewatch}</span>` : ''}
+        </div>
+
+        ${hasGenresOrTags ? `
+          <div class="detail-tags-wrap">
+            ${(item.genres || []).map(g => `<span class="detail-genre-chip">${escapeHtml(g)}</span>`).join('')}
+            ${(item.tags || []).map(t => `<span class="detail-tag-chip">#${escapeHtml(t)}</span>`).join('')}
+          </div>
+        ` : ''}
       </div>
     </div>
 
-    ${subTabsHtml}
-    ${bodyPanelHtml}
+    ${ratingMeta ? `
+      <div class="rating-def-banner">
+        <strong>${ratingMeta.score}/10 — ${escapeHtml(ratingMeta.label)}:</strong> ${escapeHtml(ratingMeta.description)}
+      </div>
+    ` : ''}
+
+    <div class="sub-tabs-bar">
+      <button type="button" class="sub-tab-btn ${initialTab === 'overview' ? 'active' : ''}" data-detailtab="overview" onclick="switchDetailSubTab('overview')">
+        <i data-lucide="layers"></i>
+        <span>Progress &amp; Review</span>
+      </button>
+      <button type="button" class="sub-tab-btn ${initialTab === 'graph' ? 'active' : ''}" data-detailtab="graph" onclick="switchDetailSubTab('graph')">
+        <i data-lucide="grid"></i>
+        <span>Unit Rating Graph</span>
+      </button>
+    </div>
+
+    <div id="detail-panel-overview" class="detail-tracks-list" style="display:${initialTab === 'overview' ? 'flex' : 'none'};">
+      ${tracksHtml}
+      ${item.review ? `
+        <div class="detail-review-box">
+          <span class="detail-review-label">Personal Review</span>
+          <div class="detail-review-text">${escapeHtml(item.review)}</div>
+        </div>
+      ` : ''}
+      ${item.personal_notes ? `
+        <div class="detail-review-box">
+          <span class="detail-review-label">Personal Tracking Notes</span>
+          <div class="detail-review-text">${escapeHtml(item.personal_notes)}</div>
+        </div>
+      ` : ''}
+    </div>
+
+    <div id="detail-panel-graph" class="tracks-stack" style="display:${initialTab === 'graph' ? 'flex' : 'none'};">
+      ${graphHtml}
+    </div>
   `;
 
-  const footer = document.getElementById('detail-footer');
-  if (isAdmin) {
+  if (currentUser) {
     footer.style.display = 'flex';
     footer.innerHTML = `
-      <button type="button" class="btn btn-primary btn-sm" onclick="closeDetailModal(); openModal('${esc(item.id)}')">
+      <button type="button" class="btn btn-primary" onclick="openEditFromDetail('${item.id}')">
         <i data-lucide="pencil"></i>
-        <span>Edit</span>
+        <span>Edit Entry</span>
       </button>
     `;
   } else {
     footer.style.display = 'none';
     footer.innerHTML = '';
   }
+
+  document.getElementById('detail-modal').classList.add('active');
+  syncModalScrollLock();
+  refreshIcons();
 }
 
-window.closeDetailModal = function () {
+function switchDetailSubTab(tabName) {
+  document.querySelectorAll('#detail-body .sub-tab-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.detailtab === tabName);
+  });
+  document.getElementById('detail-panel-overview').style.display = tabName === 'overview' ? 'flex' : 'none';
+  document.getElementById('detail-panel-graph').style.display = tabName === 'graph' ? 'flex' : 'none';
+}
+
+function closeDetailModal() {
+  currentDetailEntryId = null;
+  detailGraphState.isFullscreen = false;
+  document.getElementById('detail-modal-card')?.classList.remove('graph-fullscreen');
   document.getElementById('detail-modal').classList.remove('active');
-  currentDetailItemId = null;
-  syncScrollLock();
-};
+  syncModalScrollLock();
+}
 
-// ==============================================================================
-// 16. ENTRY MODAL, SUB-TABS & RATING GRAPH EDITOR
-// ==============================================================================
-window.switchEditSubTab = function (tab) {
+function openEditFromDetail(id) {
+  closeDetailModal();
+  openModal(id);
+}
+
+/* ============================================================================
+   18. ADD / EDIT ENTRY MODAL
+   ============================================================================ */
+function switchEditSubTab(tabName) {
   document.querySelectorAll('#entry-modal .sub-tab-btn').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.edittab === tab);
+    btn.classList.toggle('active', btn.dataset.edittab === tabName);
   });
-  const tracksPanel = document.getElementById('edit-panel-tracks');
-  const ratingsPanel = document.getElementById('edit-panel-ratings');
-  if (tracksPanel) tracksPanel.style.display = tab === 'tracks' ? 'flex' : 'none';
-  if (ratingsPanel) ratingsPanel.style.display = tab === 'ratings' ? 'flex' : 'none';
-  refreshIcons();
-};
-
-function makeCustomSelectHtml(uid, options, selectedVal, onChangeCode, extraTriggerClass = '') {
-  const optsHtml = options.map(o => `<div class="c-opt ${o.val === selectedVal ? 'active' : ''}" data-val="${esc(o.val)}" onclick="pickCSelect('${uid}', '${esc(o.val)}', function(){ ${onChangeCode} }, '${esc(o.label)}')">${esc(o.label)}</div>`).join('');
-  const currentObj = options.find(o => o.val === selectedVal) || options[0];
-  return `
-    <div class="c-select" data-cselect="${uid}">
-      <input type="hidden" class="val-holder" value="${esc(currentObj.val)}">
-      <button type="button" class="c-trigger ${extraTriggerClass}" onclick="toggleCSelect('${uid}', event)">
-        <span id="label-${uid}">${esc(currentObj.label)}</span>
-        <i data-lucide="chevron-down"></i>
-      </button>
-      <div class="c-menu scrollable">${optsHtml}</div>
-    </div>`;
+  document.getElementById('edit-panel-tracks').style.display = tabName === 'tracks' ? 'flex' : 'none';
+  document.getElementById('edit-panel-ratings').style.display = tabName === 'ratings' ? 'flex' : 'none';
+  document.getElementById('edit-panel-meta').style.display = tabName === 'meta' ? 'flex' : 'none';
 }
 
-function createTrackRow(t = {}) {
-  const uid = 'tr_' + Math.random().toString(36).slice(2, 8);
-  const sub = t.subtype || 'anime';
-  const st = t.status || 'ongoing';
-  const prog = t.progress ?? 0;
-  const tot = t.total_units ?? 0;
-  const uLabel = t.unit_label || DEFAULT_UNITS[sub] || 'Episode';
-  const startedAt = t.started_at || '';
-  const finishedAt = t.finished_at || '';
-  const defaultDur = userPrefs.formatDurations[sub] ?? DEFAULT_FORMAT_DURATIONS[sub] ?? 24;
-  const minsPerUnit = t.mins_per_unit !== undefined && t.mins_per_unit !== '' ? t.mins_per_unit : defaultDur;
-
-  const catOptions = Object.entries(LABELS).map(([k, v]) => ({ val: k, label: v }));
-  const stOptions = Object.entries(STATUS_LABELS).map(([k, v]) => ({ val: k, label: v }));
-  const unitOptions = UNIT_OPTIONS.map(u => ({ val: u, label: u }));
-
-  const row = document.createElement('div');
-  row.className = 'track-card';
-  row.innerHTML = `
-    <div class="track-row-1">
-      <div class="tr-cat">${makeCustomSelectHtml(uid + '_cat', catOptions, sub, `onTrackCatChange('${uid}')`)}</div>
-      <div class="tr-st">${makeCustomSelectHtml(uid + '_st', stOptions, st, `onTrackStatusChange('${uid}')`)}</div>
-      <button type="button" class="btn-del-track" onclick="removeTrackRow(this)"><i data-lucide="trash-2"></i></button>
-    </div>
-    <div class="track-row-2-triple">
-      <div class="mini-field">
-        <span>Progress</span>
-        <div class="ratio-box">
-          <input type="number" step="any" class="tr-prog" min="0" value="${prog}" oninput="onTrackProgInput(this)">
-          <span style="color:var(--muted)">/</span>
-          <input type="number" step="any" class="tr-tot" min="0" value="${tot}" oninput="onTrackTotInput(this)">
-        </div>
-      </div>
-      <div class="mini-field">
-        <span>Unit</span>
-        <div class="tr-unit">${makeCustomSelectHtml(uid + '_unit', unitOptions, uLabel, `onTrackUnitChange('${uid}')`, 'open-up-force')}</div>
-      </div>
-      <div class="mini-field">
-        <span>Mins / Unit</span>
-        <input type="number" step="0.5" min="0" class="input tr-mins" value="${minsPerUnit}">
-      </div>
-    </div>
-    <div class="track-row-3-dates">
-      <div class="mini-field">
-        <span>Start Date</span>
-        <input type="date" class="input tr-start" value="${esc(startedAt)}">
-      </div>
-      <div class="mini-field">
-        <span>Finish Date</span>
-        <input type="date" class="input tr-finish" value="${esc(finishedAt)}">
-      </div>
-    </div>`;
-  return row;
-}
-
-window.onTrackCatChange = function (uid) {
-  const catWrap = document.querySelector(`.c-select[data-cselect="${uid}_cat"]`);
-  const card = catWrap.closest('.track-card');
-  const sub = catWrap.querySelector('.val-holder').value;
-  const defUnit = DEFAULT_UNITS[sub] || 'Episode';
-  pickCSelect(`${uid}_unit`, defUnit, null, defUnit);
-  const minsInp = card.querySelector('.tr-mins');
-  if (minsInp) minsInp.value = userPrefs.formatDurations[sub] ?? DEFAULT_FORMAT_DURATIONS[sub] ?? 24;
-  if (defUnit === 'Percent') card.querySelector('.tr-tot').value = 100;
-};
-
-window.onTrackUnitChange = function (uid) {
-  const unitWrap = document.querySelector(`.c-select[data-cselect="${uid}_unit"]`);
-  const card = unitWrap.closest('.track-card');
-  if (unitWrap.querySelector('.val-holder').value === 'Percent') card.querySelector('.tr-tot').value = 100;
-};
-
-window.onTrackStatusChange = function (uid) {
-  const stWrap = document.querySelector(`.c-select[data-cselect="${uid}_st"]`);
-  const card = stWrap.closest('.track-card');
-  const statusVal = stWrap.querySelector('.val-holder').value;
-  const tot = Number(card.querySelector('.tr-tot').value) || 0;
-  if (statusVal === 'completed' && tot > 0) card.querySelector('.tr-prog').value = tot;
-};
-
-window.onTrackProgInput = function (el) {
-  const card = el.closest('.track-card');
-  const prog = Number(el.value) || 0;
-  const tot = Number(card.querySelector('.tr-tot').value) || 0;
-  const stUid = card.querySelector('.tr-st .c-select').dataset.cselect;
-  if (tot > 0 && prog >= tot) {
-    el.value = tot;
-    pickCSelect(stUid, 'completed', null, 'Completed');
+function toggleEntryContextMenu(event) {
+  event.stopPropagation();
+  const shell = document.getElementById('entry-context-shell');
+  if (!shell) return;
+  if (shell.classList.contains('open')) {
+    closeEntryContextMenu();
+  } else {
+    closeDeleteConfirmLevel();
+    shell.classList.add('open');
+    refreshIcons();
   }
-};
+}
 
-window.onTrackTotInput = function (el) {
-  const card = el.closest('.track-card');
-  const tot = Number(el.value) || 0;
-  const progInp = card.querySelector('.tr-prog');
-  const stUid = card.querySelector('.tr-st .c-select').dataset.cselect;
-  if (tot > 0 && (Number(progInp.value) || 0) >= tot) {
-    progInp.value = tot;
-    pickCSelect(stUid, 'completed', null, 'Completed');
-  }
-};
+function closeEntryContextMenu() {
+  document.getElementById('entry-context-shell')?.classList.remove('open');
+  const l2 = document.getElementById('entry-delete-l2');
+  const step1 = document.getElementById('btn-ctx-delete-step1');
+  if (l2) l2.style.display = 'none';
+  if (step1) step1.classList.remove('focused');
+}
 
-window.addTrackRow = function (t = {}) {
-  document.getElementById('tracks-container').appendChild(createTrackRow(t));
+function openDeleteConfirmLevel(event) {
+  if (event) event.stopPropagation();
+  const l2 = document.getElementById('entry-delete-l2');
+  const step1 = document.getElementById('btn-ctx-delete-step1');
+  if (l2) l2.style.display = 'flex';
+  if (step1) step1.classList.add('focused');
   refreshIcons();
-};
-
-window.removeTrackRow = function (btn) {
-  const box = document.getElementById('tracks-container');
-  if (box.children.length > 1) btn.closest('.track-card').remove();
-};
-
-function createRatingGroupEditorRow(g = {}) {
-  const container = document.getElementById('rating-groups-container');
-  const nextIndex = container.children.length + 1;
-  const uid = 'rg_' + Math.random().toString(36).slice(2, 8);
-  const label = g.label || `Season ${nextIndex}`;
-  const unitType = g.unit_type || 'Episode';
-  const total = Math.max(1, Number(g.total) || 12);
-  const existingScores = Array.isArray(g.scores) ? g.scores : [];
-
-  const unitOpts = UNIT_OPTIONS.filter(u => u !== 'Percent').map(u => ({ val: u, label: u }));
-  const card = document.createElement('div');
-  card.className = 'sg-group-card';
-  card.innerHTML = `
-    <div class="sg-edit-header-full">
-      <input type="text" class="input sg-g-label" value="${esc(label)}">
-      <div class="sg-g-unit">${makeCustomSelectHtml(uid + '_unit', unitOpts, unitType, `rebuildGroupCells(this)`)}</div>
-      <input type="number" class="input sg-g-total" min="1" max="500" value="${total}" oninput="rebuildGroupCells(this)">
-      <div class="reorder-pair">
-        <button type="button" class="btn-move btn-move-up" onclick="moveRatingGroupRow(this, -1)"><i data-lucide="chevron-up"></i></button>
-        <button type="button" class="btn-move btn-move-down" onclick="moveRatingGroupRow(this, 1)"><i data-lucide="chevron-down"></i></button>
-        <button type="button" class="btn-del-track" onclick="removeRatingGroupRow(this)"><i data-lucide="trash-2"></i></button>
-      </div>
-    </div>
-    <div class="sg-edit-cells-grid"></div>`;
-
-  container.appendChild(card);
-  renderGroupScoreCells(card, total, existingScores, unitType);
-  updateGroupMoveButtons();
 }
 
-window.moveRatingGroupRow = function (btn, dir) {
-  const card = btn.closest('.sg-group-card');
-  const container = document.getElementById('rating-groups-container');
-  if (!card || !container) return;
-  if (dir === -1 && card.previousElementSibling) {
-    container.insertBefore(card, card.previousElementSibling);
-  } else if (dir === 1 && card.nextElementSibling) {
-    container.insertBefore(card.nextElementSibling, card);
-  }
-  updateGroupMoveButtons();
-};
-
-window.removeRatingGroupRow = function (btn) {
-  btn.closest('.sg-group-card')?.remove();
-  updateGroupMoveButtons();
-};
-
-function updateGroupMoveButtons() {
-  const cards = [...document.querySelectorAll('#rating-groups-container .sg-group-card')];
-  cards.forEach((c, idx) => {
-    const up = c.querySelector('.btn-move-up');
-    const down = c.querySelector('.btn-move-down');
-    if (up) up.disabled = idx === 0;
-    if (down) down.disabled = idx === cards.length - 1;
-  });
+function closeDeleteConfirmLevel(event) {
+  if (event) event.stopPropagation();
+  const l2 = document.getElementById('entry-delete-l2');
+  const step1 = document.getElementById('btn-ctx-delete-step1');
+  if (l2) l2.style.display = 'none';
+  if (step1) step1.classList.remove('focused');
 }
 
-function renderGroupScoreCells(card, total, scoresArray = [], unitType = 'Episode') {
-  const grid = card.querySelector('.sg-edit-cells-grid');
-  const count = Math.min(500, Math.max(1, Number(total) || 1));
-  const prefix = getUnitPrefix(unitType);
-
-  grid.innerHTML = Array.from({ length: count }, (_, idx) => {
-    const rawVal = scoresArray[idx];
-    const hasVal = rawVal !== null && rawVal !== undefined && rawVal !== '' && !isNaN(Number(rawVal));
-    const displayVal = hasVal ? formatRatingDisplay(rawVal) : '';
-    const tier = getRatingTier(hasVal ? Number(rawVal) : null);
-    return `
-      <div class="sg-edit-cell" style="background:${tier.bg}; color:${tier.fg};">
-        <span class="sg-edit-cell-lbl">${esc(prefix)}${idx + 1}</span>
-        <input type="number" step="0.1" min="0" max="10" placeholder="—" value="${displayVal}"
-               oninput="onGraphScoreCellInput(this)" onblur="formatDecimalInput(this); onGraphScoreCellInput(this)">
-      </div>`;
-  }).join('');
+function clearCoverPreview() {
+  document.getElementById('f-cover').value = '';
+  document.getElementById('f-cover-preview').src = 'https://placehold.co/180x250/121215/52525b?text=Cover';
 }
 
-window.onGraphScoreCellInput = function (inp) {
-  const cell = inp.closest('.sg-edit-cell');
-  const raw = inp.value.trim();
-  const tier = getRatingTier(raw === '' ? null : Number(raw));
-  cell.style.background = tier.bg;
-  cell.style.color = tier.fg;
-};
-
-window.rebuildGroupCells = function (el) {
-  const card = el.closest('.sg-group-card');
-  const total = Math.min(500, Math.max(1, Number(card.querySelector('.sg-g-total').value) || 1));
-  const unitType = card.querySelector('.sg-g-unit .val-holder')?.value || 'Episode';
-  const currentInputs = [...card.querySelectorAll('.sg-edit-cells-grid input')].map(i => i.value.trim());
-  renderGroupScoreCells(card, total, currentInputs, unitType);
-};
-
-window.addRatingGroup = function (g = {}) {
-  createRatingGroupEditorRow(g);
-  refreshIcons();
-};
-
-window.autoCalcRatingFromGraph = function () {
-  const inputs = [...document.querySelectorAll('#rating-groups-container .sg-edit-cells-grid input')];
-  const validScores = inputs.map(i => i.value.trim()).filter(v => v !== '' && !isNaN(Number(v))).map(Number);
-  if (!validScores.length) return showToast('No scores entered', 'alert-circle');
-  const avg = validScores.reduce((a, b) => a + b, 0) / validScores.length;
-  const formatted = formatRatingDisplay(avg);
-  document.getElementById('f-rating').value = formatted;
-  showToast(`Mean ${formatted}`, 'calculator');
-};
-
-window.openModal = function (id = null) {
-  if (!isAdmin) return showToast('Admin required', 'lock');
+function openModal(id = null) {
+  if (!currentUser) return showToast('Sign in required.');
 
   document.getElementById('entry-form').reset();
-  document.getElementById('edit-id').value = '';
-  document.getElementById('f-rewatch').value = '0';
-  document.getElementById('api-query').value = '';
+  document.getElementById('edit-id').value = id || '';
   document.getElementById('api-results').style.display = 'none';
   document.getElementById('tracks-container').innerHTML = '';
   document.getElementById('rating-groups-container').innerHTML = '';
-  pickCSelect('apiSource', 'anilist_anime', null, 'AniList Anime');
+  closeEntryContextMenu();
   switchEditSubTab('tracks');
-  closeEntryContextCascade();
 
-  const ctxWrap = document.getElementById('entry-context-wrap');
+  const fallbackThumb = 'https://placehold.co/180x250/121215/52525b?text=Cover';
 
   if (id) {
-    const item = items.find(x => String(x.id) === String(id));
+    const item = allEntries.find(e => e.id === id);
     if (!item) return;
+
     document.getElementById('modal-title').textContent = 'Edit Entry';
-    ctxWrap.style.display = 'block';
-    document.getElementById('edit-id').value = item.id;
+    document.getElementById('entry-context-wrap').style.display = 'block';
     document.getElementById('f-title').value = item.title;
-    document.getElementById('f-rating').value = (item.rating !== null && item.rating !== undefined && item.rating !== '') ? formatRatingDisplay(item.rating) : '';
-    document.getElementById('f-rewatch').value = getRewatchCount(item);
+    document.getElementById('f-alt-titles').value = (item.alt_titles || []).join(', ');
+    document.getElementById('f-rewatch').value = item.rewatch || '';
+    document.getElementById('f-cover').value = item.cover_url || '';
+    document.getElementById('f-cover-preview').src = item.cover_url || fallbackThumb;
+    document.getElementById('f-genres').value = (item.genres || []).join(', ');
+    document.getElementById('f-tags').value = (item.tags || []).join(', ');
+    document.getElementById('f-review').value = item.review || '';
+    document.getElementById('f-personal-notes').value = item.personal_notes || '';
 
-    const coverUrl = item.cover_url || '';
-    document.getElementById('f-cover').value = coverUrl;
-    syncPreviewElement('f-cover-preview', coverUrl);
+    renderOverallRatingPickerButtons(item.rating);
 
-    getTracks(item).forEach(t => addTrackRow(t));
-    getRatingGroups(item).forEach(g => createRatingGroupEditorRow(g));
+    item.tracks.forEach(t => addTrackRow(t));
+    if (item.rating_groups.length > 0) {
+      item.rating_groups.forEach(g => addRatingGroup(g));
+    }
   } else {
     document.getElementById('modal-title').textContent = 'New Entry';
-    ctxWrap.style.display = 'none';
-    syncPreviewElement('f-cover-preview', '');
-    addTrackRow({ subtype: 'anime', status: 'ongoing', progress: 0, total_units: 0, unit_label: 'Episode' });
+    document.getElementById('entry-context-wrap').style.display = 'none';
+    document.getElementById('f-cover').value = '';
+    document.getElementById('f-cover-preview').src = fallbackThumb;
+    renderOverallRatingPickerButtons(null);
+    addTrackRow({
+      category: 'Anime',
+      status: 'ongoing',
+      progress: 0,
+      total_units: null,
+      unit_label: 'Episode',
+      start_date: '',
+      finish_date: ''
+    });
   }
 
   document.getElementById('entry-modal').classList.add('active');
-  syncScrollLock();
+  syncModalScrollLock();
   refreshIcons();
-};
+}
 
-window.closeModal = function () {
-  closeEntryContextCascade();
+function closeModal() {
+  closeEntryContextMenu();
   document.getElementById('entry-modal').classList.remove('active');
-  syncScrollLock();
-};
+  syncModalScrollLock();
+}
 
-window.handleSave = async function (e) {
+function addTrackRow(track = {}) {
+  const container = document.getElementById('tracks-container');
+  const uid = 'tr_' + Math.random().toString(36).slice(2, 9);
+  const category = track.category || 'Anime';
+  const status = track.status || 'ongoing';
+  const progress = track.progress ?? 0;
+  const cleanTot = sanitizeTotalUnits(track.total_units);
+  const totalUnits = cleanTot !== null ? cleanTot : '';
+  const unitLabel = track.unit_label || getDefaultUnitLabel(category);
+  const startDate = track.start_date || '';
+  const finishDate = track.finish_date || '';
+
+  const catOptionsHtml = FORMAT_CATEGORIES
+    .map(c => `<div class="c-opt ${c === category ? 'active' : ''}" data-val="${escapeHtml(c)}" onclick="pickCSelect('${uid}_cat','${escapeHtml(c)}',onTrackCategoryChange,'${escapeHtml(c)}')">${escapeHtml(c)}</div>`)
+    .join('');
+
+  const statusOptionsHtml = Object.entries(STATUS_LABELS)
+    .map(([k, lbl]) => `<div class="c-opt ${k === status ? 'active' : ''}" data-val="${k}" onclick="pickCSelect('${uid}_st','${k}',onTrackStatusChange,'${escapeHtml(lbl)}')">${escapeHtml(lbl)}</div>`)
+    .join('');
+
+  const labelOptionsHtml = ['Episode', 'Chapter', 'Volume', 'Movie', 'Route']
+    .map(u => `<div class="c-opt ${u === unitLabel ? 'active' : ''}" data-val="${u}" onclick="pickCSelect('${uid}_lbl','${u}',null,'${u}')">${u}</div>`)
+    .join('');
+
+  const card = document.createElement('div');
+  card.className = 'track-card';
+  card.dataset.uid = uid;
+  card.innerHTML = `
+    <div class="track-row-1">
+      <div class="c-select" data-cselect="${uid}_cat">
+        <input type="hidden" class="t-cat" value="${escapeHtml(category)}">
+        <button type="button" class="c-trigger" onclick="toggleCSelect('${uid}_cat', event)">
+          <span>${escapeHtml(category)}</span>
+          <i data-lucide="chevron-down"></i>
+        </button>
+        <div class="c-menu scrollable" onclick="event.stopPropagation()">${catOptionsHtml}</div>
+      </div>
+
+      <div class="c-select" data-cselect="${uid}_st">
+        <input type="hidden" class="t-status" value="${escapeHtml(status)}">
+        <button type="button" class="c-trigger" onclick="toggleCSelect('${uid}_st', event)">
+          <span>${escapeHtml(STATUS_LABELS[status] || 'In Progress')}</span>
+          <i data-lucide="chevron-down"></i>
+        </button>
+        <div class="c-menu" onclick="event.stopPropagation()">${statusOptionsHtml}</div>
+      </div>
+
+      <button type="button" class="btn-del-track" onclick="removeTrackRow(this)" title="Remove Track">
+        <i data-lucide="x"></i>
+      </button>
+    </div>
+
+    <div class="track-row-2-triple">
+      <div class="mini-field">
+        <span>Progress</span>
+        <input type="number" class="input t-prog" min="0" value="${progress}">
+      </div>
+      <div class="mini-field">
+        <span>Total</span>
+        <input type="number" class="input t-total" min="1" placeholder="?" value="${totalUnits}">
+      </div>
+      <div class="mini-field">
+        <span>Unit</span>
+        <div class="c-select" data-cselect="${uid}_lbl">
+          <input type="hidden" class="t-label" value="${escapeHtml(unitLabel)}">
+          <button type="button" class="c-trigger" onclick="toggleCSelect('${uid}_lbl', event)">
+            <span>${escapeHtml(unitLabel)}</span>
+            <i data-lucide="chevron-down"></i>
+          </button>
+          <div class="c-menu right-align" onclick="event.stopPropagation()">${labelOptionsHtml}</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="track-row-3-dates">
+      <div class="mini-field">
+        <span>Start Date</span>
+        <input type="date" class="input t-start" value="${escapeHtml(startDate)}">
+      </div>
+      <div class="mini-field">
+        <span>Finish Date</span>
+        <input type="date" class="input t-finish" value="${escapeHtml(finishDate)}">
+      </div>
+    </div>
+  `;
+
+  container.appendChild(card);
+  refreshIcons();
+}
+
+function onTrackCategoryChange(newCat) {
+  const openCard = document.activeElement?.closest('.track-card') || document.querySelector('#tracks-container .track-card:last-child');
+  if (!openCard) return;
+  const uid = openCard.dataset.uid;
+  const defaultUnit = getDefaultUnitLabel(newCat);
+  pickCSelect(`${uid}_lbl`, defaultUnit, null, defaultUnit);
+}
+
+function onTrackStatusChange(newStatus) {
+  const openCard = document.activeElement?.closest('.track-card');
+  if (!openCard) return;
+  if (newStatus === 'completed') {
+    const progInput = openCard.querySelector('.t-prog');
+    const totalInput = openCard.querySelector('.t-total');
+    const tot = sanitizeTotalUnits(totalInput.value);
+    if (tot) progInput.value = tot;
+    const finishInput = openCard.querySelector('.t-finish');
+    if (finishInput && !finishInput.value) {
+      finishInput.value = new Date().toISOString().split('T')[0];
+    }
+  }
+}
+
+function removeTrackRow(btn) {
+  const container = document.getElementById('tracks-container');
+  if (container.children.length <= 1) return showToast('At least one format track is required.');
+  btn.closest('.track-card').remove();
+}
+
+/* ============================================================================
+   19. RATING GRAPH EDITOR (IN EDIT MODAL)
+   ============================================================================ */
+function addRatingGroup(group = {}) {
+  const container = document.getElementById('rating-groups-container');
+  const existingCount = container.children.length;
+  const gid = group.id || `grp_${Date.now()}_${existingCount}`;
+  const gType = group.type || 'Season';
+  const gName = group.name || `${gType} ${existingCount + 1}`;
+  const gTotal = Math.max(1, Number(group.total_units) || 12);
+  const units = Array.isArray(group.units) ? group.units : [];
+
+  const typeOpts = GRAPH_GROUP_TYPES
+    .map(t => `<div class="c-opt ${t === gType ? 'active' : ''}" data-val="${t}" onclick="pickCSelect('${gid}_type','${t}',onGroupTypeChanged,'${t}')">${t}</div>`)
+    .join('');
+
+  const card = document.createElement('div');
+  card.className = 'sg-group-card';
+  card.dataset.gid = gid;
+  card.innerHTML = `
+    <div class="sg-edit-header-full">
+      <input type="text" class="input sg-g-name" placeholder="Title (e.g. Season 1)" value="${escapeHtml(gName)}">
+
+      <div class="c-select" data-cselect="${gid}_type">
+        <input type="hidden" class="sg-g-type" value="${escapeHtml(gType)}">
+        <button type="button" class="c-trigger" onclick="toggleCSelect('${gid}_type', event)">
+          <span>${escapeHtml(gType)}</span>
+          <i data-lucide="chevron-down"></i>
+        </button>
+        <div class="c-menu" onclick="event.stopPropagation()">${typeOpts}</div>
+      </div>
+
+      <input type="number" class="input sg-g-total" min="1" max="500" value="${gTotal}" title="Total Units" oninput="rebuildGroupCells(this.closest('.sg-group-card'))">
+
+      <div class="reorder-pair">
+        <button type="button" class="btn-move" onclick="moveRatingGroup(this, -1)" title="Move Up">
+          <i data-lucide="chevron-up"></i>
+        </button>
+        <button type="button" class="btn-move" onclick="moveRatingGroup(this, 1)" title="Move Down">
+          <i data-lucide="chevron-down"></i>
+        </button>
+        <button type="button" class="btn-del-track" onclick="removeRatingGroupCard(this)" title="Remove Group">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+    </div>
+
+    <div class="sg-edit-cells-grid"></div>
+  `;
+
+  container.appendChild(card);
+  updateGroupMoveButtons();
+  rebuildGroupCells(card, units);
+  refreshIcons();
+}
+
+function removeRatingGroupCard(btn) {
+  btn.closest('.sg-group-card').remove();
+  updateGroupMoveButtons();
+}
+
+function moveRatingGroup(btn, direction) {
+  const card = btn.closest('.sg-group-card');
+  const container = document.getElementById('rating-groups-container');
+  if (!card || !container) return;
+
+  if (direction === -1 && card.previousElementSibling) {
+    container.insertBefore(card, card.previousElementSibling);
+  } else if (direction === 1 && card.nextElementSibling) {
+    container.insertBefore(card.nextElementSibling, card);
+  }
+  updateGroupMoveButtons();
+}
+
+function updateGroupMoveButtons() {
+  const cards = Array.from(document.querySelectorAll('#rating-groups-container .sg-group-card'));
+  cards.forEach((card, idx) => {
+    const btns = card.querySelectorAll('.btn-move');
+    if (btns[0]) btns[0].disabled = idx === 0;
+    if (btns[1]) btns[1].disabled = idx === cards.length - 1;
+  });
+}
+
+function onGroupTypeChanged() {
+  const openCard = document.activeElement?.closest('.sg-group-card');
+  if (openCard) rebuildGroupCells(openCard);
+}
+
+function rebuildGroupCells(card, presetUnits = null) {
+  const grid = card.querySelector('.sg-edit-cells-grid');
+  const gType = card.querySelector('.sg-g-type').value || 'Season';
+  const total = Math.min(500, Math.max(1, parseInt(card.querySelector('.sg-g-total').value, 10) || 1));
+  const prefix = getUnitPrefixShort(gType);
+
+  const scoreMap = new Map();
+  if (Array.isArray(presetUnits)) {
+    presetUnits.forEach(u => {
+      if (Number(u.score) > 0) scoreMap.set(Number(u.num), Number(u.score));
+    });
+  } else {
+    grid.querySelectorAll('.sg-edit-cell').forEach(cell => {
+      const num = parseInt(cell.dataset.num, 10);
+      const val = parseFloat(cell.querySelector('input').value);
+      if (!isNaN(val) && val > 0) scoreMap.set(num, val);
+    });
+  }
+
+  let html = '';
+  for (let i = 1; i <= total; i++) {
+    const score = scoreMap.has(i) ? scoreMap.get(i) : '';
+    const st = getScoreColorStyle(score);
+    html += `
+      <div class="sg-edit-cell" data-num="${i}" style="background:${escapeHtml(st.bg)}; color:${escapeHtml(st.text)};">
+        <span class="sg-edit-cell-lbl">${prefix}${i}</span>
+        <input type="number" class="sg-unit-score" step="0.1" min="0.1" max="10" placeholder="—" value="${score}" oninput="onEditCellInput(this)">
+      </div>
+    `;
+  }
+  grid.innerHTML = html;
+}
+
+function onEditCellInput(inputEl) {
+  const cell = inputEl.closest('.sg-edit-cell');
+  const val = parseFloat(inputEl.value);
+  const st = getScoreColorStyle(val);
+  cell.style.background = st.bg;
+  cell.style.color = st.text;
+}
+
+/* ============================================================================
+   20. SAVE & DELETE ENTRY HANDLERS
+   ============================================================================ */
+async function handleSave(e) {
   e.preventDefault();
-  if (!isAdmin) return showToast('Admin required', 'lock');
+  if (!currentUser) return showToast('Sign in required.');
+
+  const btn = document.getElementById('btn-save');
+  btn.disabled = true;
+  btn.textContent = 'Saving...';
 
   const id = document.getElementById('edit-id').value;
-  const oldItem = id ? items.find(x => String(x.id) === String(id)) : null;
-  const oldCoverUrl = oldItem?.cover_url || '';
+  const title = document.getElementById('f-title').value.trim();
+  const coverUrl = document.getElementById('f-cover').value.trim() || null;
+  const rewatchVal = Math.max(0, parseInt(document.getElementById('f-rewatch').value, 10) || 0);
+  const ratingVal = sanitizeOverallRating(document.getElementById('f-rating').value);
+
+  const altTitles = parseCsvList(document.getElementById('f-alt-titles').value);
+  const genres = parseCsvList(document.getElementById('f-genres').value);
+  const tags = parseCsvList(document.getElementById('f-tags').value);
+  const review = document.getElementById('f-review').value.trim();
+  const personalNotes = document.getElementById('f-personal-notes').value.trim();
 
   const tracks = [];
   document.querySelectorAll('#tracks-container .track-card').forEach(card => {
-    const sub = card.querySelector('.tr-cat .val-holder').value;
-    const st = card.querySelector('.tr-st .val-holder').value;
-    const prog = Number(card.querySelector('.tr-prog').value) || 0;
-    const tot = Number(card.querySelector('.tr-tot').value) || 0;
-    const unit = card.querySelector('.tr-unit .val-holder').value;
-    const minsRaw = card.querySelector('.tr-mins')?.value;
-    const minsPerUnit = minsRaw !== undefined && minsRaw !== '' ? Number(minsRaw) : (userPrefs.formatDurations[sub] ?? DEFAULT_FORMAT_DURATIONS[sub] ?? 24);
-    const startedAt = card.querySelector('.tr-start')?.value || '';
-    const finishedAt = card.querySelector('.tr-finish')?.value || '';
+    const category = card.querySelector('.t-cat').value;
+    const status = card.querySelector('.t-status').value;
+    const progress = parseInt(card.querySelector('.t-prog').value, 10) || 0;
+    const totalUnits = sanitizeTotalUnits(card.querySelector('.t-total').value);
+    const unitLabel = card.querySelector('.t-label').value || getDefaultUnitLabel(category);
+    const startDate = card.querySelector('.t-start').value || '';
+    const finishDate = card.querySelector('.t-finish').value || '';
+
     tracks.push({
-      subtype: sub,
-      status: st,
-      progress: prog,
-      total_units: tot,
-      unit_label: unit,
-      started_at: startedAt,
-      finished_at: finishedAt,
-      mins_per_unit: minsPerUnit
+      category,
+      status,
+      progress,
+      total_units: totalUnits,
+      unit_label: unitLabel,
+      start_date: startDate,
+      finish_date: finishDate
     });
   });
 
   const ratingGroups = [];
-  document.querySelectorAll('#rating-groups-container .sg-group-card').forEach((card, idx) => {
-    const label = card.querySelector('.sg-g-label').value.trim() || `Season ${idx + 1}`;
-    const unitType = card.querySelector('.sg-g-unit .val-holder')?.value || 'Episode';
-    const total = Math.min(500, Math.max(1, Number(card.querySelector('.sg-g-total').value) || 1));
-    const scores = [...card.querySelectorAll('.sg-edit-cells-grid input')].slice(0, total).map(inp => {
-      const v = inp.value.trim();
-      return v === '' || isNaN(Number(v)) ? null : Number(v);
+  document.querySelectorAll('#rating-groups-container .sg-group-card').forEach(card => {
+    const gid = card.dataset.gid;
+    const gName = card.querySelector('.sg-g-name').value.trim() || 'Season';
+    const gType = card.querySelector('.sg-g-type').value || 'Season';
+    const gTotal = Math.max(1, parseInt(card.querySelector('.sg-g-total').value, 10) || 1);
+    const units = [];
+
+    card.querySelectorAll('.sg-edit-cell').forEach(cell => {
+      const num = parseInt(cell.dataset.num, 10);
+      const val = parseFloat(cell.querySelector('input').value);
+      if (!isNaN(val) && val > 0 && val <= 10) {
+        units.push({ num, score: Number(val.toFixed(1)) });
+      }
     });
-    ratingGroups.push({ label, unit_type: unitType, total, scores });
+
+    ratingGroups.push({
+      id: gid,
+      type: gType,
+      name: gName,
+      total_units: gTotal,
+      units
+    });
   });
 
-  const primary = tracks[0];
-  const ratingRaw = document.getElementById('f-rating').value;
-  const rewatchRaw = Math.max(0, Math.floor(Number(document.getElementById('f-rewatch').value) || 0));
-  const newCoverUrl = document.getElementById('f-cover').value.trim();
+  const primaryTrack = tracks[0] || {
+    category: 'Anime',
+    status: 'ongoing',
+    progress: 0,
+    total_units: null,
+    unit_label: 'Episode'
+  };
+  const totalUnitsSum = tracks.reduce((sum, t) => sum + (Number(t.progress) || 0), 0);
+
+  const existingEntry = id ? allEntries.find(x => x.id === id) : null;
+  const baseMeta = existingEntry?.metadata_json && typeof existingEntry.metadata_json === 'object'
+    ? existingEntry.metadata_json
+    : {};
 
   const payload = {
-    title: document.getElementById('f-title').value.trim(),
-    category: BASE_CAT_MAP[primary.subtype] || 'anime',
-    media_subtype: primary.subtype,
-    status: syncMainStatus(tracks),
-    progress: primary.progress,
-    total_units: primary.total_units,
-    unit_label: primary.unit_label,
-    rating: ratingRaw !== '' ? Number(ratingRaw) : null,
-    cover_url: newCoverUrl,
+    title,
+    category: primaryTrack.category,
+    status: getEntryPrimaryStatus({ tracks }),
+    progress: totalUnitsSum,
+    total_units: sanitizeTotalUnits(primaryTrack.total_units),
+    unit_label: primaryTrack.unit_label,
+    rating: ratingVal,
+    cover_url: coverUrl,
     metadata_json: {
-      ...(oldItem?.metadata_json || {}),
-      rewatch: rewatchRaw,
+      ...baseMeta,
       tracks,
-      rating_groups: ratingGroups
+      rating_groups: ratingGroups,
+      rewatch: rewatchVal,
+      alt_titles: altTitles,
+      genres,
+      tags,
+      review,
+      personal_notes: personalNotes
     },
     updated_at: new Date().toISOString()
   };
 
-  const res = id
-    ? await db.from('media_logs').update(payload).eq('id', id)
-    : await db.from('media_logs').insert([payload]);
-
-  if (res.error) return showToast(res.error.message, 'alert-circle');
-
-  if (oldCoverUrl && oldCoverUrl !== newCoverUrl) {
-    await deleteStorageFilesByUrls([oldCoverUrl]);
+  let error;
+  if (id) {
+    ({ error } = await db.from('media_logs').update(payload).eq('id', id));
+  } else {
+    ({ error } = await db.from('media_logs').insert([payload]));
   }
 
-  closeModal();
-  await loadItems(true);
-  showToast('Saved');
-};
+  btn.disabled = false;
+  btn.textContent = 'Save Entry';
 
-window.handleDelete = async function () {
-  if (!isAdmin) return;
+  if (error) {
+    showToast(`Failed to save: ${error.message}`);
+  } else {
+    closeModal();
+    await loadMedia();
+    showToast(id ? 'Entry updated.' : 'Entry added.');
+  }
+}
+
+async function handleDelete() {
+  if (!currentUser) return;
   const id = document.getElementById('edit-id').value;
   if (!id) return;
 
-  const targetItem = items.find(x => String(x.id) === String(id));
-  const coverToDelete = targetItem?.cover_url || '';
+  const delBtn = document.getElementById('btn-confirm-delete-entry');
+  if (delBtn) {
+    delBtn.disabled = true;
+    delBtn.textContent = 'Deleting...';
+  }
 
   const { error } = await db.from('media_logs').delete().eq('id', id);
-  if (error) return showToast(error.message, 'alert-circle');
 
-  if (coverToDelete) await deleteStorageFilesByUrls([coverToDelete]);
-
-  closeModal();
-  await loadItems(true);
-  showToast('Deleted', 'trash-2');
-};
-
-// ==============================================================================
-// 17. RICH NOTES / FEED (FORMATTING, IMAGES, @MEDIA & @GRAPH TAGS)
-// ==============================================================================
-function stripHtmlTags(html) {
-  const tmp = document.createElement('div');
-  tmp.innerHTML = html || '';
-  return tmp.textContent || tmp.innerText || '';
-}
-
-function sanitizeNoteHtml(rawHtml) {
-  const container = document.createElement('div');
-  container.innerHTML = rawHtml || '';
-
-  container.querySelectorAll('script, style, iframe, object, embed, link, meta').forEach(el => el.remove());
-
-  container.querySelectorAll('*').forEach(el => {
-    [...el.attributes].forEach(attr => {
-      const name = attr.name.toLowerCase();
-      const val = attr.value || '';
-      if (name.startsWith('on') || val.trim().toLowerCase().startsWith('javascript:')) {
-        el.removeAttribute(attr.name);
-      }
-    });
-  });
-
-  return container.innerHTML.trim();
-}
-
-window.execNoteCmd = function (cmd, val = null) {
-  const editor = document.getElementById('note-rich-editor');
-  if (!editor) return;
-  editor.focus();
-  document.execCommand(cmd, false, val);
-};
-
-window.insertNoteQuote = function () {
-  const editor = document.getElementById('note-rich-editor');
-  if (!editor) return;
-  editor.focus();
-  document.execCommand('formatBlock', false, 'blockquote');
-};
-
-window.openNoteImageUrlPrompt = function () {
-  openUrlModal(null, null, 'Insert Image URL', 'note_image');
-};
-
-window.insertImageIntoNoteEditor = function (url) {
-  const editor = document.getElementById('note-rich-editor');
-  if (!editor || !url) return;
-  editor.focus();
-  const imgHtml = `<img src="${esc(url)}" class="note-embedded-img" alt=""><div><br></div>`;
-  document.execCommand('insertHTML', false, imgHtml);
-};
-
-window.uploadNoteImageFile = async function (inputEl) {
-  if (!isAdmin) {
-    inputEl.value = '';
-    return showToast('Admin required', 'lock');
+  if (delBtn) {
+    delBtn.disabled = false;
+    delBtn.textContent = 'Delete';
   }
-  const file = inputEl.files?.[0];
-  if (!file) return;
-  showToast('Uploading...', 'image');
-  try {
-    const url = await processSingleFileUpload(file, 'notes');
-    insertImageIntoNoteEditor(url);
-    showToast('Inserted', 'check');
-  } catch (err) {
-    showToast(err.message, 'alert-circle');
-  } finally {
-    inputEl.value = '';
-  }
-};
-
-window.triggerNoteMentionManual = function (e) {
-  if (e) e.stopPropagation();
-  const menu = document.getElementById('note-mention-menu');
-  if (!menu) return;
-  const willOpen = menu.style.display === 'none' || !menu.style.display;
-  if (!willOpen) {
-    menu.style.display = 'none';
-    return;
-  }
-  renderNoteMentionOptions('');
-  menu.style.display = 'block';
-};
-
-window.handleNoteEditorInput = function () {
-  const sel = window.getSelection();
-  const menu = document.getElementById('note-mention-menu');
-  if (!sel || !sel.rangeCount || !menu) return;
-  const node = sel.anchorNode;
-  if (node && node.nodeType === Node.TEXT_NODE) {
-    const textBefore = node.textContent.slice(0, sel.anchorOffset);
-    const match = textBefore.match(/(?:^|\s)@([^\s@]*)$/);
-    if (match) {
-      renderNoteMentionOptions(match[1]);
-      menu.style.display = 'block';
-      return;
-    }
-  }
-  menu.style.display = 'none';
-};
-
-window.handleNoteEditorKeydown = function (e) {
-  if (e.key === 'Escape') {
-    const menu = document.getElementById('note-mention-menu');
-    if (menu) menu.style.display = 'none';
-  }
-};
-
-function renderNoteMentionOptions(filterText = '') {
-  const menu = document.getElementById('note-mention-menu');
-  if (!menu) return;
-  const q = filterText.toLowerCase().trim();
-  const matches = items.filter(it => !q || (it.title || '').toLowerCase().includes(q)).slice(0, 14);
-
-  if (!matches.length) {
-    menu.innerHTML = `<div class="muted" style="padding:8px 10px;">No entries found</div>`;
-    return;
-  }
-
-  menu.innerHTML = matches.map(it => {
-    const hasGraph = getRatingGroups(it).length > 0;
-    return `
-      <div class="note-mention-opt">
-        <span style="font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${esc(it.title)}</span>
-        <div style="display:flex; gap:4px; flex-shrink:0;">
-          <button type="button" class="btn btn-ghost btn-xs" onclick="insertNoteMediaChip('${esc(it.id)}', 'detail')">@Entry</button>
-          ${hasGraph ? `<button type="button" class="btn btn-ghost btn-xs" onclick="insertNoteMediaChip('${esc(it.id)}', 'graph')">@Graph</button>` : ''}
-        </div>
-      </div>
-    `;
-  }).join('');
-}
-
-window.insertNoteMediaChip = function (itemId, targetTab = 'detail') {
-  const item = items.find(x => String(x.id) === String(itemId));
-  const editor = document.getElementById('note-rich-editor');
-  const menu = document.getElementById('note-mention-menu');
-  if (menu) menu.style.display = 'none';
-  if (!item || !editor) return;
-
-  editor.focus();
-  const sel = window.getSelection();
-  if (sel && sel.rangeCount) {
-    const node = sel.anchorNode;
-    if (node && node.nodeType === Node.TEXT_NODE) {
-      const textBefore = node.textContent.slice(0, sel.anchorOffset);
-      const match = textBefore.match(/(?:^|\s)(@[^\s@]*)$/);
-      if (match) {
-        const range = document.createRange();
-        range.setStart(node, sel.anchorOffset - match[1].length);
-        range.setEnd(node, sel.anchorOffset);
-        range.deleteContents();
-      }
-    }
-  }
-
-  const isGraph = targetTab === 'graph';
-  const label = isGraph ? `@${item.title} · Graph` : `@${item.title}`;
-  const chipHtml = `&nbsp;<span class="note-tag-chip ${isGraph ? 'is-graph' : ''}" contenteditable="false" data-media-id="${esc(item.id)}" data-tag-tab="${esc(targetTab)}">${esc(label)}</span>&nbsp;`;
-  document.execCommand('insertHTML', false, chipHtml);
-};
-
-window.handleNoteTagClick = function (e) {
-  const chip = e.target.closest('.note-tag-chip');
-  if (!chip) return;
-  e.preventDefault();
-  e.stopPropagation();
-  const mediaId = chip.dataset.mediaId;
-  const tab = chip.dataset.tagTab === 'graph' ? 'graph' : 'tracks';
-  if (mediaId) {
-    openDetailModal(mediaId, tab);
-  }
-};
-
-async function loadNotes(silent = false) {
-  const container = document.getElementById('notes-container');
-  if (!silent && notes.length === 0 && container) {
-    container.innerHTML = `<div class="empty-state">Loading...</div>`;
-  }
-
-  const { data, error } = await db
-    .from('notes')
-    .select('id, content, created_at, updated_at')
-    .order('created_at', { ascending: false });
 
   if (error) {
-    notes = isAdmin ? safeJsonGet('ml_notes', []) : [];
-    renderHome();
-    renderNotes();
-    return;
+    showToast(`Delete failed: ${error.message}`);
+  } else {
+    closeModal();
+    await loadMedia();
+    showToast('Entry deleted.');
   }
-
-  notes = data || [];
-  if (isAdmin) safeJsonSet('ml_notes', notes);
-  renderHome();
-  renderNotes();
 }
 
-window.renderNotes = function () {
-  const container = document.getElementById('notes-container');
-  if (!container) return;
-
-  const q = (document.getElementById('note-search')?.value || '').toLowerCase().trim();
-  const filteredNotes = q
-    ? notes.filter(n => stripHtmlTags(n.content).toLowerCase().includes(q))
-    : notes;
-
-  if (!filteredNotes.length) {
-    container.innerHTML = `<div class="empty-state">No notes yet.</div>`;
-    return;
-  }
-
-  const avatar = profile.avatar || 'https://placehold.co/120x120/121215/52525b?text=+';
-  const name = profile.name || 'Archive';
-
-  container.innerHTML = filteredNotes.map(note => {
-    const cleanHtml = sanitizeNoteHtml(note.content);
-    const adminBtns = isAdmin ? `
-      <div class="btn-row">
-        <button type="button" class="btn btn-ghost btn-xs" onclick="openNoteModal('${esc(note.id)}')"><i data-lucide="pencil"></i></button>
-        <button type="button" class="btn btn-ghost btn-xs" onclick="deleteNote('${esc(note.id)}')"><i data-lucide="trash-2"></i></button>
-      </div>` : '';
-
-    return `
-      <article class="post-card">
-        <div class="post-header">
-          <div class="post-author">
-            <img class="post-avatar" src="${esc(avatar)}" alt="">
-            <div>
-              <div class="post-author-name">${esc(name)}</div>
-              <div class="post-date">${esc(formatPostDate(note.created_at || note.updated_at))}</div>
-            </div>
-          </div>
-          ${adminBtns}
-        </div>
-        <div class="post-content" onclick="handleNoteTagClick(event)">${cleanHtml}</div>
-      </article>`;
-  }).join('');
-  refreshIcons();
-};
-
-window.openNoteModal = function (id = null) {
-  if (!isAdmin) return showToast('Admin required', 'lock');
-  document.getElementById('note-id').value = '';
-  const editor = document.getElementById('note-rich-editor');
-  const menu = document.getElementById('note-mention-menu');
-  const delBtn = document.getElementById('btn-delete-note');
-  if (menu) menu.style.display = 'none';
-
-  if (id) {
-    const n = notes.find(x => String(x.id) === String(id));
-    if (!n) return;
-    document.getElementById('note-modal-title').textContent = 'Edit Note';
-    document.getElementById('note-id').value = n.id;
-    editor.innerHTML = sanitizeNoteHtml(n.content);
-    if (delBtn) delBtn.style.display = 'inline-flex';
-  } else {
-    document.getElementById('note-modal-title').textContent = 'New Note';
-    editor.innerHTML = '';
-    if (delBtn) delBtn.style.display = 'none';
-  }
-
-  document.getElementById('note-modal').classList.add('active');
-  syncScrollLock();
-  refreshIcons();
-  setTimeout(() => editor.focus(), 40);
-};
-
-window.closeNoteModal = function () {
-  document.getElementById('note-modal').classList.remove('active');
-  syncScrollLock();
-};
-
-window.saveNote = async function (e) {
-  e.preventDefault();
-  if (!isAdmin) return showToast('Admin required', 'lock');
-
-  const id = document.getElementById('note-id').value;
-  const editor = document.getElementById('note-rich-editor');
-  const content = sanitizeNoteHtml(editor.innerHTML);
-  const plain = stripHtmlTags(content).trim();
-  const hasImg = Boolean(editor.querySelector('img'));
-
-  if (!plain && !hasImg) return showToast('Write something first', 'alert-circle');
-
-  const now = new Date().toISOString();
-  const res = id
-    ? await db.from('notes').update({ content, updated_at: now }).eq('id', id)
-    : await db.from('notes').insert([{ content, created_at: now, updated_at: now }]);
-
-  if (res.error) return showToast(res.error.message, 'alert-circle');
-  closeNoteModal();
-  await loadNotes(true);
-  showToast('Published');
-};
-
-window.deleteNote = async function (id = null) {
-  if (!isAdmin) return;
-  const targetId = id || document.getElementById('note-id')?.value;
-  if (!targetId) return;
-
-  const targetNote = notes.find(n => String(n.id) === String(targetId));
-  if (targetNote) {
-    const tmp = document.createElement('div');
-    tmp.innerHTML = targetNote.content || '';
-    const imgUrls = [...tmp.querySelectorAll('img')].map(img => img.src).filter(Boolean);
-    if (imgUrls.length) await deleteStorageFilesByUrls(imgUrls);
-  }
-
-  const { error } = await db.from('notes').delete().eq('id', targetId);
-  if (error) return showToast(error.message, 'alert-circle');
-  closeNoteModal();
-  await loadNotes(true);
-  showToast('Deleted', 'trash-2');
-};
-
-// ==============================================================================
-// 18. METADATA SEARCH (ANILIST, TVMAZE, OPENLIBRARY, VNDB)
-// ==============================================================================
-window.quickSearch = async function () {
-  if (!isAdmin) return;
-  const q = document.getElementById('api-query').value.trim();
+/* ============================================================================
+   21. EXTERNAL METADATA LOOKUP
+   ============================================================================ */
+async function quickSearch() {
   const source = document.getElementById('api-source').value;
-  const box = document.getElementById('api-results');
-  if (!q) return;
+  const query = document.getElementById('api-query').value.trim();
+  const dropdown = document.getElementById('api-results');
+  const searchBtn = document.getElementById('btn-api-search');
+  if (!query) return;
 
-  box.style.display = 'block';
-  box.innerHTML = `<div style="padding:10px;" class="muted">Searching...</div>`;
+  searchBtn.disabled = true;
+  dropdown.style.display = 'block';
+  dropdown.innerHTML = `<div class="search-item"><span class="muted">Searching metadata...</span></div>`;
 
   try {
+    let items = [];
     if (source === 'anilist_anime' || source === 'anilist_manga') {
-      const mType = source === 'anilist_anime' ? 'ANIME' : 'MANGA';
-      const query = `query ($s: String, $t: MediaType) { Page(page: 1, perPage: 8) { media(search: $s, type: $t) { title { english romaji } type format episodes chapters volumes countryOfOrigin startDate { year } coverImage { extraLarge large } } } }`;
+      const type = source === 'anilist_anime' ? 'ANIME' : 'MANGA';
+      const gql = `query ($s: String, $t: MediaType) {
+        Page(perPage: 6) {
+          media(search: $s, type: $t) {
+            title { romaji english native }
+            episodes chapters format countryOfOrigin genres
+            coverImage { large }
+          }
+        }
+      }`;
       const res = await fetch('https://graphql.anilist.co', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-        body: JSON.stringify({ query, variables: { s: q, t: mType } })
-      }).then(r => r.json());
-
-      quickResults = (res.data?.Page?.media || []).map(m => {
-        let sub = 'anime';
-        if (m.format === 'NOVEL') sub = 'light_novel';
-        else if (m.format === 'MOVIE') sub = 'movie';
-        else if (m.format === 'OVA' || m.format === 'SPECIAL') sub = 'ova';
-        else if (m.type === 'MANGA') {
-          if (m.countryOfOrigin === 'KR') sub = 'manhwa';
-          else if (m.countryOfOrigin === 'CN') sub = 'manhua';
-          else sub = 'manga';
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: gql, variables: { s: query, t: type } })
+      });
+      const json = await res.json();
+      items = (json.data?.Page?.media || []).map(m => {
+        let cat = type === 'ANIME' ? (m.format === 'MOVIE' ? 'Movie' : 'Anime') : 'Manga';
+        if (type === 'MANGA') {
+          if (m.format === 'NOVEL') cat = 'Light Novel';
+          else if (m.countryOfOrigin === 'KR') cat = 'Manhwa';
+          else if (m.countryOfOrigin === 'CN') cat = 'Manhua';
         }
+        const altList = [m.title.romaji, m.title.native].filter(Boolean);
         return {
-          title: m.title?.english || m.title?.romaji || '',
-          subtype: sub,
-          total: sub === 'light_novel' ? (m.volumes || 0) : (m.type === 'ANIME' ? (m.episodes || 0) : (m.chapters || 0)),
-          unit: DEFAULT_UNITS[sub],
-          cover: m.coverImage?.extraLarge || m.coverImage?.large || '',
-          year: m.startDate?.year || ''
+          title: m.title.english || m.title.romaji,
+          alt_titles: altList.join(', '),
+          genres: (m.genres || []).join(', '),
+          category: cat,
+          total: sanitizeTotalUnits(m.episodes || m.chapters),
+          cover: m.coverImage?.large || ''
         };
       });
     } else if (source === 'tvmaze') {
-      const res = await fetch(`https://api.tvmaze.com/search/shows?q=${encodeURIComponent(q)}`).then(r => r.json());
-      quickResults = (res || []).slice(0, 8).map(entry => {
-        const show = entry.show || {};
-        return {
-          title: show.name || '',
-          subtype: 'tv',
-          total: 0,
-          unit: 'Episode',
-          cover: show.image?.original || show.image?.medium || '',
-          year: (show.premiered || '').slice(0, 4)
-        };
-      });
+      const res = await fetch(`https://api.tvmaze.com/search/shows?q=${encodeURIComponent(query)}`);
+      const json = await res.json();
+      items = json.slice(0, 6).map(x => ({
+        title: x.show.name,
+        alt_titles: '',
+        genres: (x.show.genres || []).join(', '),
+        category: 'TV Show',
+        total: null,
+        cover: x.show.image?.medium || ''
+      }));
     } else if (source === 'openlibrary') {
-      const res = await fetch(`https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=8`).then(r => r.json());
-      quickResults = (res.docs || []).map(d => ({
-        title: d.title,
-        subtype: 'book',
-        total: d.number_of_pages_median || 0,
-        unit: 'Page',
-        cover: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-L.jpg` : '',
-        year: d.first_publish_year || ''
+      const res = await fetch(`https://openlibrary.org/search.json?q=${encodeURIComponent(query)}&limit=6`);
+      const json = await res.json();
+      items = (json.docs || []).map(b => ({
+        title: b.title,
+        alt_titles: '',
+        genres: '',
+        category: 'Novel',
+        total: null,
+        cover: b.cover_i ? `https://covers.openlibrary.org/b/id/${b.cover_i}-M.jpg` : ''
       }));
     } else if (source === 'vndb') {
       const res = await fetch('https://api.vndb.org/kana/vn', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ filters: ['search', '=', q], fields: 'title, released, image.url', results: 8 })
-      }).then(r => r.json());
-      quickResults = (res.results || []).map(v => ({
-        title: v.title || '',
-        subtype: 'vn',
-        total: 0,
-        unit: 'Route',
-        cover: v.image?.url || '',
-        year: (v.released || '').slice(0, 4)
+        body: JSON.stringify({ filters: ['search', '=', query], fields: 'title, alttitle, image.url', results: 6 })
+      });
+      const json = await res.json();
+      items = (json.results || []).map(v => ({
+        title: v.title,
+        alt_titles: v.alttitle || '',
+        genres: '',
+        category: 'Visual Novel',
+        total: null,
+        cover: v.image?.url || ''
       }));
     }
 
-    if (!quickResults.length) {
-      box.innerHTML = `<div style="padding:10px;" class="muted">No results</div>`;
+    if (!items.length) {
+      dropdown.innerHTML = `<div class="search-item"><span class="muted">No results found.</span></div>`;
       return;
     }
 
-    box.innerHTML = quickResults.map((r, i) => `
+    window._searchCache = items;
+    dropdown.innerHTML = items.map((it, idx) => `
       <div class="search-item">
         <div class="search-item-left">
-          <img src="${esc(r.cover || 'https://placehold.co/60x85/121215/52525b?text=+')}" alt="">
-          <div style="min-width:0;">
-            <div style="font-size:12.5px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(r.title)}</div>
-            <div style="font-size:11px; color:var(--muted);">${esc(LABELS[r.subtype] || r.subtype)}${r.year ? ' · ' + esc(r.year) : ''}</div>
+          <img src="${escapeHtml(it.cover || 'https://placehold.co/60x85/121215/3f3f46?text=?')}" alt="">
+          <div class="item-info">
+            <div class="item-title">${escapeHtml(it.title)}</div>
+            <div class="item-meta">${escapeHtml(it.category)}${it.total ? ` · ${it.total} units` : ''}</div>
           </div>
         </div>
         <div class="search-item-actions">
-          <button type="button" class="btn btn-ghost btn-xs" onclick="applyCoverOnly(${i})">Cover</button>
-          <button type="button" class="btn btn-primary btn-xs" onclick="applyFullResult(${i})">Fill</button>
+          <button type="button" class="btn btn-ghost btn-xs" onclick="applySearchItem(${idx}, true)">Cover Only</button>
+          <button type="button" class="btn btn-primary btn-xs" onclick="applySearchItem(${idx}, false)">Fill</button>
         </div>
-      </div>`).join('');
+      </div>
+    `).join('');
   } catch {
-    box.innerHTML = `<div style="padding:10px;" class="muted">Failed</div>`;
+    dropdown.innerHTML = `<div class="search-item"><span class="muted">Lookup failed.</span></div>`;
+  } finally {
+    searchBtn.disabled = false;
   }
-};
+}
 
-window.applyCoverOnly = function (idx) {
-  const r = quickResults[idx];
-  if (!r?.cover) return;
-  document.getElementById('f-cover').value = r.cover;
-  syncPreviewElement('f-cover-preview', r.cover);
-  document.getElementById('api-results').style.display = 'none';
-  showToast('Cover applied', 'image');
-};
+function applySearchItem(idx, coverOnly = false) {
+  const it = window._searchCache?.[idx];
+  if (!it) return;
 
-window.applyFullResult = function (idx) {
-  const r = quickResults[idx];
-  if (!r) return;
-  document.getElementById('f-title').value = r.title;
-  if (r.cover) {
-    document.getElementById('f-cover').value = r.cover;
-    syncPreviewElement('f-cover-preview', r.cover);
+  if (it.cover) {
+    document.getElementById('f-cover').value = it.cover;
+    document.getElementById('f-cover-preview').src = it.cover;
   }
-  document.getElementById('tracks-container').innerHTML = '';
-  addTrackRow({ subtype: r.subtype, status: 'ongoing', progress: 0, total_units: r.total, unit_label: r.unit });
-  document.getElementById('api-results').style.display = 'none';
-  showToast('Filled', 'sparkles');
-};
 
-// ==============================================================================
-// 19. BACKUP & RESTORE
-// ==============================================================================
-window.exportBackup = function () {
-  if (!isAdmin) return showToast('Admin required', 'lock');
-  const blob = new Blob([JSON.stringify({ exported_at: new Date().toISOString(), profile, prefs: userPrefs, items, notes }, null, 2)], { type: 'application/json' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `medialist-${new Date().toISOString().slice(0, 10)}.json`;
-  a.click();
-  showToast('Exported', 'download');
-};
+  if (!coverOnly) {
+    document.getElementById('f-title').value = it.title;
+    if (it.alt_titles) document.getElementById('f-alt-titles').value = it.alt_titles;
+    if (it.genres) document.getElementById('f-genres').value = it.genres;
 
-window.importBackup = function (inputEl) {
-  if (!isAdmin) {
-    inputEl.value = '';
-    return showToast('Admin required', 'lock');
-  }
-  const file = inputEl.files?.[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = async (ev) => {
-    try {
-      const parsed = JSON.parse(ev.target.result);
-      const list = Array.isArray(parsed) ? parsed : (parsed.items || []);
-      for (const it of list) {
-        await db.from('media_logs').insert([{
-          title: it.title,
-          category: it.category || 'anime',
-          media_subtype: it.media_subtype || it.category || 'anime',
-          status: it.status || 'ongoing',
-          progress: Number(it.progress) || 0,
-          total_units: Number(it.total_units) || 0,
-          unit_label: it.unit_label || 'Episode',
-          rating: it.rating ?? null,
-          cover_url: it.cover_url || '',
-          metadata_json: it.metadata_json || {}
-        }]);
-      }
-      await loadItems(true);
-      showToast('Imported', 'upload');
-    } catch {
-      showToast('Invalid JSON', 'alert-circle');
+    const firstCard = document.querySelector('#tracks-container .track-card');
+    if (firstCard) {
+      const uid = firstCard.dataset.uid;
+      pickCSelect(`${uid}_cat`, it.category, null, it.category);
+      const uLabel = getDefaultUnitLabel(it.category);
+      pickCSelect(`${uid}_lbl`, uLabel, null, uLabel);
+      if (it.total) firstCard.querySelector('.t-total').value = it.total;
     }
+  }
+  document.getElementById('api-results').style.display = 'none';
+}
+
+/* ============================================================================
+   22. STATISTICS, PEAK & STREAK EXPLORER, TOP UNITS & WRAPPED (STRICT DATES)
+   ============================================================================ */
+function getMinutesPerUnit(category) {
+  return Number(userPreferences.formatDurations[category]) || DEFAULT_FORMAT_DURATIONS[category] || 24;
+}
+
+function getAllTrackedUnitsList() {
+  const rows = [];
+  allEntries.forEach(entry => {
+    const primaryCat = entry.tracks?.[0]?.category || entry.category || 'Anime';
+    (entry.rating_groups || []).forEach(g => {
+      const prefix = getUnitPrefixShort(g.type);
+      (g.units || []).forEach(u => {
+        const sc = Number(u.score);
+        if (sc > 0) {
+          rows.push({
+            entryId: entry.id,
+            entryTitle: entry.title,
+            coverUrl: entry.cover_url || '',
+            category: primaryCat,
+            groupId: g.id,
+            groupName: g.name,
+            groupType: g.type,
+            unitNum: Number(u.num),
+            unitLabel: `${prefix}${u.num}`,
+            fullLabel: `${g.name} · ${g.type} ${u.num}`,
+            score: sc
+          });
+        }
+      });
+    });
+  });
+  return rows;
+}
+
+function detectAllStreaks(threshold = 9.0, minLen = 2) {
+  const streaks = [];
+  allEntries.forEach(entry => {
+    const primaryCat = entry.tracks?.[0]?.category || entry.category || 'Anime';
+    (entry.rating_groups || []).forEach(g => {
+      const sortedUnits = [...(g.units || [])]
+        .filter(u => Number(u.score) > 0)
+        .sort((a, b) => Number(a.num) - Number(b.num));
+
+      let currentRun = [];
+      const flushRun = () => {
+        if (currentRun.length >= minLen) {
+          const avg = currentRun.reduce((s, x) => s + Number(x.score), 0) / currentRun.length;
+          const prefix = getUnitPrefixShort(g.type);
+          const startLbl = `${prefix}${currentRun[0].num}`;
+          const endLbl = `${prefix}${currentRun[currentRun.length - 1].num}`;
+          streaks.push({
+            id: `${entry.id}_${g.id}_${currentRun[0].num}`,
+            entryId: entry.id,
+            entryTitle: entry.title,
+            coverUrl: entry.cover_url || '',
+            category: primaryCat,
+            groupId: g.id,
+            groupName: g.name,
+            groupType: g.type,
+            length: currentRun.length,
+            avgScore: Number(avg.toFixed(2)),
+            rangeLabel: `${startLbl} – ${endLbl}`,
+            units: [...currentRun]
+          });
+        }
+        currentRun = [];
+      };
+
+      sortedUnits.forEach(u => {
+        const sc = Number(u.score);
+        if (sc >= threshold) {
+          if (currentRun.length === 0 || Number(u.num) === Number(currentRun[currentRun.length - 1].num) + 1) {
+            currentRun.push({ num: Number(u.num), score: sc });
+          } else {
+            flushRun();
+            currentRun.push({ num: Number(u.num), score: sc });
+          }
+        } else {
+          flushRun();
+        }
+      });
+      flushRun();
+    });
+  });
+  return streaks;
+}
+
+// HANYA mengumpulkan tahun dari start_date / finish_date eksplisit (bukan updated_at)
+function getAvailableWrappedPeriods() {
+  const years = new Set();
+  allEntries.forEach(e => {
+    (e.tracks || []).forEach(t => {
+      [t.start_date, t.finish_date].forEach(dStr => {
+        if (dStr && /^\d{4}-\d{2}-\d{2}/.test(dStr)) {
+          years.add(dStr.slice(0, 4));
+        }
+      });
+    });
+  });
+  return ['all', ...Array.from(years).sort((a, b) => Number(b) - Number(a))];
+}
+
+// HANYA meloloskan entry yang memiliki start_date atau finish_date pada tahun tersebut
+function entryMatchesWrappedPeriod(entry, period) {
+  if (period === 'all') return true;
+  return (entry.tracks || []).some(t =>
+    (t.start_date && t.start_date.startsWith(period)) ||
+    (t.finish_date && t.finish_date.startsWith(period))
+  );
+}
+
+function renderStats() {
+  const container = document.getElementById('stats-container');
+  if (!container) return;
+
+  if (activeStatsTab === 'overview') renderStatsOverviewTab(container);
+  else if (activeStatsTab === 'peaks') renderStatsPeaksExplorerTab(container);
+  else if (activeStatsTab === 'units') renderStatsUnitsExplorerTab(container);
+  else if (activeStatsTab === 'rankings') renderStatsRankingsTab(container);
+  else if (activeStatsTab === 'activity') renderStatsActivityAndWrappedTab(container);
+  refreshIcons();
+}
+
+function renderStatsOverviewTab(container) {
+  const total = allEntries.length;
+  const ratedEntries = allEntries.filter(e => sanitizeOverallRating(e.rating) !== null);
+  const scores = ratedEntries.map(e => Number(e.rating)).sort((a, b) => a - b);
+
+  const meanRating = scores.length
+    ? (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(2)
+    : '—';
+
+  let medianRating = '—';
+  if (scores.length > 0) {
+    const mid = Math.floor(scores.length / 2);
+    medianRating = scores.length % 2 !== 0
+      ? `${scores[mid]}/10`
+      : `${((scores[mid - 1] + scores[mid]) / 2).toFixed(1)}/10`;
+  }
+
+  const totalRewatches = allEntries.reduce((sum, e) => sum + (e.rewatch || 0), 0);
+  let totalMinutes = 0;
+  let totalUnits = 0;
+  const categoryStats = {};
+
+  allEntries.forEach(e => {
+    (e.tracks || []).forEach(t => {
+      const prog = Number(t.progress) || 0;
+      totalUnits += prog;
+      totalMinutes += prog * getMinutesPerUnit(t.category);
+      if (!categoryStats[t.category]) {
+        categoryStats[t.category] = { count: 0, units: 0, ratedSum: 0, ratedCount: 0 };
+      }
+      categoryStats[t.category].count += 1;
+      categoryStats[t.category].units += prog;
+      if (e.rating) {
+        categoryStats[t.category].ratedSum += Number(e.rating);
+        categoryStats[t.category].ratedCount += 1;
+      }
+    });
+  });
+
+  const totalHours = Math.round(totalMinutes / 60);
+
+  const distCounts = {};
+  for (let i = 1; i <= 10; i++) distCounts[i] = 0;
+  scores.forEach(sc => {
+    if (distCounts[sc] !== undefined) distCounts[sc]++;
+  });
+  const maxDist = Math.max(1, ...Object.values(distCounts));
+
+  const statusKeys = ['completed', 'ongoing', 'planned', 'on_hold', 'dropped'];
+  const statusShades = { completed: '#ffffff', ongoing: '#a1a1aa', planned: '#71717a', on_hold: '#3f3f46', dropped: '#27272a' };
+  const statusCounts = {};
+  statusKeys.forEach(k => { statusCounts[k] = 0; });
+  allEntries.forEach(e => {
+    const st = getEntryPrimaryStatus(e);
+    if (statusCounts[st] !== undefined) statusCounts[st]++;
+  });
+
+  const segmentsHtml = total > 0
+    ? statusKeys.map(k => {
+        const pct = (statusCounts[k] / total) * 100;
+        return pct > 0 ? `<div class="segmented-piece" style="width:${pct.toFixed(2)}%; background:${statusShades[k]};"></div>` : '';
+      }).join('')
+    : '';
+
+  const legendHtml = statusKeys.map(k => {
+    const cnt = statusCounts[k];
+    const pct = total > 0 ? Math.round((cnt / total) * 100) : 0;
+    return `
+      <div class="status-legend-row">
+        <div class="status-legend-left">
+          <span class="status-swatch" style="background:${statusShades[k]};"></span>
+          <span>${STATUS_LABELS[k]}</span>
+        </div>
+        <span class="status-legend-right">${cnt} (${pct}%)</span>
+      </div>
+    `;
+  }).join('');
+
+  const catList = Object.entries(categoryStats).sort((a, b) => b[1].count - a[1].count);
+
+  container.innerHTML = `
+    <div class="home-kpi-strip">
+      <div class="stat-mini-card">
+        <div class="stat-mini-val">${total}</div>
+        <div class="stat-mini-label">Total Archive Entries</div>
+      </div>
+      <div class="stat-mini-card">
+        <div class="stat-mini-val">${meanRating}</div>
+        <div class="stat-mini-label">Mean Rating (${ratedEntries.length} rated)</div>
+      </div>
+      <div class="stat-mini-card">
+        <div class="stat-mini-val">${medianRating}</div>
+        <div class="stat-mini-label">Median Rating</div>
+      </div>
+      <div class="stat-mini-card">
+        <div class="stat-mini-val">${totalUnits.toLocaleString()}</div>
+        <div class="stat-mini-label">Units (${totalHours.toLocaleString()} hrs)</div>
+      </div>
+      <div class="stat-mini-card">
+        <div class="stat-mini-val">${totalRewatches}</div>
+        <div class="stat-mini-label">Total Rewatches</div>
+      </div>
+    </div>
+
+    <div class="stats-equal-row">
+      <div class="stats-card">
+        <div class="stats-card-top">
+          <div class="stats-card-head">
+            <h3>Integer Rating Distribution (1–10)</h3>
+            <span class="unit-pill">${ratedEntries.length} Rated</span>
+          </div>
+          <div class="hbar-list">
+            ${[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map(num => {
+              const cnt = distCounts[num];
+              const pct = Math.round((cnt / maxDist) * 100);
+              const def = OVERALL_RATING_DEFINITIONS[num];
+              return `
+                <div class="hbar-row">
+                  <div class="hbar-top">
+                    <span class="hbar-name">${num}/10 · ${escapeHtml(def.label)}</span>
+                    <span class="hbar-val">${cnt}</span>
+                  </div>
+                  <div class="hbar-track"><div class="hbar-fill" style="width:${pct}%;"></div></div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+        <div class="stats-card-foot">
+          <span>Unrated Entries: ${total - ratedEntries.length}</span>
+          <span>1–10 Integer Scale</span>
+        </div>
+      </div>
+
+      <div class="stats-card">
+        <div class="stats-card-top">
+          <div class="stats-card-head">
+            <h3>Status Breakdown</h3>
+            <span class="unit-pill">${total} Total</span>
+          </div>
+          <div class="segmented-bar-wrap">
+            <div class="segmented-track">${segmentsHtml}</div>
+            <div class="status-legend-list">${legendHtml}</div>
+          </div>
+
+          <div class="stats-card-head" style="margin-top:10px;">
+            <h3>Media Type Comparison</h3>
+          </div>
+          ${catList.length ? `
+            <div class="hbar-list">
+              ${catList.map(([cat, st]) => {
+                const catMean = st.ratedCount ? (st.ratedSum / st.ratedCount).toFixed(2) : '—';
+                const pct = total > 0 ? Math.round((st.count / total) * 100) : 0;
+                return `
+                  <div class="hbar-row">
+                    <div class="hbar-top">
+                      <span class="hbar-name">${escapeHtml(cat)}</span>
+                      <span class="hbar-val">${st.count} · Avg ${catMean} · ${st.units}u</span>
+                    </div>
+                    <div class="hbar-track"><div class="hbar-fill" style="width:${pct}%;"></div></div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          ` : `<div class="stats-empty-box">No format data recorded yet.</div>`}
+        </div>
+        <div class="stats-card-foot">
+          <span>Active Formats: ${catList.length}</span>
+          <span>Live Database Metrics</span>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderStatsPeaksExplorerTab(container) {
+  const allStreaks = detectAllStreaks(peaksExplorerState.threshold, peaksExplorerState.minStreakLen);
+
+  const filtered = allStreaks.filter(s => {
+    const matchSearch = !peaksExplorerState.search ||
+      s.entryTitle.toLowerCase().includes(peaksExplorerState.search.toLowerCase()) ||
+      s.groupName.toLowerCase().includes(peaksExplorerState.search.toLowerCase());
+    const matchCat = peaksExplorerState.category === 'all' || s.category === peaksExplorerState.category;
+    return matchSearch && matchCat;
+  });
+
+  filtered.sort((a, b) => {
+    if (peaksExplorerState.sortBy === 'avg') return (b.avgScore - a.avgScore) || (b.length - a.length);
+    if (peaksExplorerState.sortBy === 'title') return a.entryTitle.localeCompare(b.entryTitle);
+    return (b.length - a.length) || (b.avgScore - a.avgScore);
+  });
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / peaksExplorerState.pageSize));
+  if (peaksExplorerState.page > totalPages) peaksExplorerState.page = totalPages;
+  const startIdx = (peaksExplorerState.page - 1) * peaksExplorerState.pageSize;
+  const pageItems = filtered.slice(startIdx, startIdx + peaksExplorerState.pageSize);
+  const longestRun = filtered.length ? Math.max(...filtered.map(s => s.length)) : 0;
+
+  container.innerHTML = `
+    <div class="stats-card full-span">
+      <div class="stats-card-head">
+        <div>
+          <h3>Peak &amp; Streak Explorer</h3>
+          <p class="muted">All consecutive high-rated unit runs across your archive — no result caps</p>
+        </div>
+        <span class="unit-pill">${filtered.length} Streaks Found · Max Run: ${longestRun} units</span>
+      </div>
+
+      <div class="explorer-controls-bar">
+        <div class="search-wrap" style="min-width:170px;">
+          <i data-lucide="search" class="input-icon"></i>
+          <input type="text" class="input" placeholder="Filter by title or season..." value="${escapeHtml(peaksExplorerState.search)}" oninput="updatePeaksExplorer('search', this.value)">
+        </div>
+
+        <div class="c-select" style="width:136px;" data-cselect="peaksCat">
+          <input type="hidden" value="${escapeHtml(peaksExplorerState.category)}">
+          <button type="button" class="c-trigger" style="height:32px; font-size:12px;" onclick="toggleCSelect('peaksCat', event)">
+            <span>${peaksExplorerState.category === 'all' ? 'All Formats' : escapeHtml(peaksExplorerState.category)}</span>
+            <i data-lucide="chevron-down"></i>
+          </button>
+          <div class="c-menu scrollable" onclick="event.stopPropagation()">
+            <div class="c-opt ${peaksExplorerState.category === 'all' ? 'active' : ''}" data-val="all" onclick="pickCSelect('peaksCat','all',v=>updatePeaksExplorer('category',v),'All Formats')">All Formats</div>
+            ${FORMAT_CATEGORIES.map(c => `
+              <div class="c-opt ${peaksExplorerState.category === c ? 'active' : ''}" data-val="${escapeHtml(c)}" onclick="pickCSelect('peaksCat','${escapeHtml(c)}',v=>updatePeaksExplorer('category',v),'${escapeHtml(c)}')">${escapeHtml(c)}</div>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="c-select" style="width:128px;" data-cselect="peaksThresh">
+          <input type="hidden" value="${peaksExplorerState.threshold}">
+          <button type="button" class="c-trigger" style="height:32px; font-size:12px;" onclick="toggleCSelect('peaksThresh', event)">
+            <span>Score ≥ ${peaksExplorerState.threshold.toFixed(1)}</span>
+            <i data-lucide="chevron-down"></i>
+          </button>
+          <div class="c-menu" onclick="event.stopPropagation()">
+            ${[8.0, 8.5, 9.0, 9.5, 10.0].map(t => `
+              <div class="c-opt ${peaksExplorerState.threshold === t ? 'active' : ''}" data-val="${t}" onclick="pickCSelect('peaksThresh','${t}',v=>updatePeaksExplorer('threshold',parseFloat(v)),'Score ≥ ${t.toFixed(1)}')">Score ≥ ${t.toFixed(1)}</div>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="c-select" style="width:125px;" data-cselect="peaksMinLen">
+          <input type="hidden" value="${peaksExplorerState.minStreakLen}">
+          <button type="button" class="c-trigger" style="height:32px; font-size:12px;" onclick="toggleCSelect('peaksMinLen', event)">
+            <span>Min ${peaksExplorerState.minStreakLen}+ Units</span>
+            <i data-lucide="chevron-down"></i>
+          </button>
+          <div class="c-menu" onclick="event.stopPropagation()">
+            ${[2, 3, 4, 5, 8, 10].map(m => `
+              <div class="c-opt ${peaksExplorerState.minStreakLen === m ? 'active' : ''}" data-val="${m}" onclick="pickCSelect('peaksMinLen','${m}',v=>updatePeaksExplorer('minStreakLen',parseInt(v,10)),'Min ${m}+ Units')">Min ${m}+ Units</div>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="c-select" style="width:138px;" data-cselect="peaksSort">
+          <input type="hidden" value="${peaksExplorerState.sortBy}">
+          <button type="button" class="c-trigger" style="height:32px; font-size:12px;" onclick="toggleCSelect('peaksSort', event)">
+            <span>Sort: ${peaksExplorerState.sortBy === 'avg' ? 'Mean Score' : (peaksExplorerState.sortBy === 'title' ? 'Title' : 'Streak Length')}</span>
+            <i data-lucide="chevron-down"></i>
+          </button>
+          <div class="c-menu right-align" onclick="event.stopPropagation()">
+            <div class="c-opt ${peaksExplorerState.sortBy === 'length' ? 'active' : ''}" data-val="length" onclick="pickCSelect('peaksSort','length',v=>updatePeaksExplorer('sortBy',v),'Sort: Streak Length')">Sort: Streak Length</div>
+            <div class="c-opt ${peaksExplorerState.sortBy === 'avg' ? 'active' : ''}" data-val="avg" onclick="pickCSelect('peaksSort','avg',v=>updatePeaksExplorer('sortBy',v),'Sort: Mean Score')">Sort: Mean Score</div>
+            <div class="c-opt ${peaksExplorerState.sortBy === 'title' ? 'active' : ''}" data-val="title" onclick="pickCSelect('peaksSort','title',v=>updatePeaksExplorer('sortBy',v),'Sort: Title')">Sort: Title</div>
+          </div>
+        </div>
+      </div>
+
+      ${pageItems.length ? `
+        <div class="explorer-table-list">
+          ${pageItems.map((s, idx) => {
+            const prefix = getUnitPrefixShort(s.groupType);
+            return `
+              <div class="explorer-row" onclick="openDetailModal('${s.entryId}', 'graph')">
+                <div class="explorer-row-left">
+                  <span class="top-rank-num">#${startIdx + idx + 1}</span>
+                  <div class="item-info">
+                    <div class="item-title">${escapeHtml(s.entryTitle)} <span class="muted">(${escapeHtml(s.groupName)})</span></div>
+                    <div class="item-meta">${escapeHtml(s.category)} · ${escapeHtml(s.rangeLabel)} · Avg ${s.avgScore.toFixed(2)}</div>
+                    <div class="unit-chip-strip">
+                      ${s.units.map(u => {
+                        const st = getScoreColorStyle(u.score);
+                        return `<span class="mini-unit-pill" style="background:${escapeHtml(st.bg)}; color:${escapeHtml(st.text)};">${prefix}${u.num}: ${u.score.toFixed(1)}</span>`;
+                      }).join('')}
+                    </div>
+                  </div>
+                </div>
+                <div class="explorer-row-right">
+                  <span class="unit-pill">${s.length} units</span>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+
+        <div class="pagination-bar">
+          <span class="muted">Page ${peaksExplorerState.page} of ${totalPages} (${filtered.length} total streaks)</span>
+          <div class="btn-row">
+            <button type="button" class="btn btn-ghost btn-xs" ${peaksExplorerState.page <= 1 ? 'disabled' : ''} onclick="updatePeaksExplorer('page', ${peaksExplorerState.page - 1})">Previous</button>
+            <button type="button" class="btn btn-ghost btn-xs" ${peaksExplorerState.page >= totalPages ? 'disabled' : ''} onclick="updatePeaksExplorer('page', ${peaksExplorerState.page + 1})">Next</button>
+          </div>
+        </div>
+      ` : `<div class="stats-empty-box">No streaks match the current threshold and filter criteria.</div>`}
+    </div>
+  `;
+}
+
+function updatePeaksExplorer(field, value) {
+  peaksExplorerState[field] = value;
+  if (field !== 'page') peaksExplorerState.page = 1;
+  renderStats();
+  refreshIcons();
+}
+
+function renderStatsUnitsExplorerTab(container) {
+  const allUnits = getAllTrackedUnitsList();
+
+  const filtered = allUnits.filter(u => {
+    const matchSearch = !unitsExplorerState.search ||
+      u.entryTitle.toLowerCase().includes(unitsExplorerState.search.toLowerCase()) ||
+      u.fullLabel.toLowerCase().includes(unitsExplorerState.search.toLowerCase());
+    const matchCat = unitsExplorerState.category === 'all' || u.category === unitsExplorerState.category;
+    const matchScore = u.score >= unitsExplorerState.minScore;
+    return matchSearch && matchCat && matchScore;
+  });
+
+  filtered.sort((a, b) => {
+    if (unitsExplorerState.sortBy === 'score_asc') return (a.score - b.score) || a.entryTitle.localeCompare(b.entryTitle);
+    if (unitsExplorerState.sortBy === 'title') return a.entryTitle.localeCompare(b.entryTitle) || (a.unitNum - b.unitNum);
+    return (b.score - a.score) || a.entryTitle.localeCompare(b.entryTitle);
+  });
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / unitsExplorerState.pageSize));
+  if (unitsExplorerState.page > totalPages) unitsExplorerState.page = totalPages;
+  const startIdx = (unitsExplorerState.page - 1) * unitsExplorerState.pageSize;
+  const pageItems = filtered.slice(startIdx, startIdx + unitsExplorerState.pageSize);
+
+  container.innerHTML = `
+    <div class="stats-card full-span">
+      <div class="stats-card-head">
+        <div>
+          <h3>Top Episodes &amp; Units Explorer</h3>
+          <p class="muted">Browse, search, and sort every individually rated episode, chapter, or volume</p>
+        </div>
+        <span class="unit-pill">${filtered.length} of ${allUnits.length} Rated Units</span>
+      </div>
+
+      <div class="explorer-controls-bar">
+        <div class="search-wrap" style="min-width:170px;">
+          <i data-lucide="search" class="input-icon"></i>
+          <input type="text" class="input" placeholder="Search title or episode..." value="${escapeHtml(unitsExplorerState.search)}" oninput="updateUnitsExplorer('search', this.value)">
+        </div>
+
+        <div class="c-select" style="width:136px;" data-cselect="unitsCat">
+          <input type="hidden" value="${escapeHtml(unitsExplorerState.category)}">
+          <button type="button" class="c-trigger" style="height:32px; font-size:12px;" onclick="toggleCSelect('unitsCat', event)">
+            <span>${unitsExplorerState.category === 'all' ? 'All Formats' : escapeHtml(unitsExplorerState.category)}</span>
+            <i data-lucide="chevron-down"></i>
+          </button>
+          <div class="c-menu scrollable" onclick="event.stopPropagation()">
+            <div class="c-opt ${unitsExplorerState.category === 'all' ? 'active' : ''}" data-val="all" onclick="pickCSelect('unitsCat','all',v=>updateUnitsExplorer('category',v),'All Formats')">All Formats</div>
+            ${FORMAT_CATEGORIES.map(c => `
+              <div class="c-opt ${unitsExplorerState.category === c ? 'active' : ''}" data-val="${escapeHtml(c)}" onclick="pickCSelect('unitsCat','${escapeHtml(c)}',v=>updateUnitsExplorer('category',v),'${escapeHtml(c)}')">${escapeHtml(c)}</div>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="c-select" style="width:128px;" data-cselect="unitsMinScore">
+          <input type="hidden" value="${unitsExplorerState.minScore}">
+          <button type="button" class="c-trigger" style="height:32px; font-size:12px;" onclick="toggleCSelect('unitsMinScore', event)">
+            <span>Score ≥ ${unitsExplorerState.minScore.toFixed(1)}</span>
+            <i data-lucide="chevron-down"></i>
+          </button>
+          <div class="c-menu" onclick="event.stopPropagation()">
+            ${[0.1, 7.0, 8.0, 8.5, 9.0, 9.5, 10.0].map(s => `
+              <div class="c-opt ${unitsExplorerState.minScore === s ? 'active' : ''}" data-val="${s}" onclick="pickCSelect('unitsMinScore','${s}',v=>updateUnitsExplorer('minScore',parseFloat(v)),'Score ≥ ${s.toFixed(1)}')">Score ≥ ${s.toFixed(1)}</div>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="c-select" style="width:145px;" data-cselect="unitsSort">
+          <input type="hidden" value="${unitsExplorerState.sortBy}">
+          <button type="button" class="c-trigger" style="height:32px; font-size:12px;" onclick="toggleCSelect('unitsSort', event)">
+            <span>${unitsExplorerState.sortBy === 'score_asc' ? 'Lowest Score' : (unitsExplorerState.sortBy === 'title' ? 'Title A–Z' : 'Highest Score')}</span>
+            <i data-lucide="chevron-down"></i>
+          </button>
+          <div class="c-menu right-align" onclick="event.stopPropagation()">
+            <div class="c-opt ${unitsExplorerState.sortBy === 'score_desc' ? 'active' : ''}" data-val="score_desc" onclick="pickCSelect('unitsSort','score_desc',v=>updateUnitsExplorer('sortBy',v),'Highest Score')">Highest Score</div>
+            <div class="c-opt ${unitsExplorerState.sortBy === 'score_asc' ? 'active' : ''}" data-val="score_asc" onclick="pickCSelect('unitsSort','score_asc',v=>updateUnitsExplorer('sortBy',v),'Lowest Score')">Lowest Score</div>
+            <div class="c-opt ${unitsExplorerState.sortBy === 'title' ? 'active' : ''}" data-val="title" onclick="pickCSelect('unitsSort','title',v=>updateUnitsExplorer('sortBy',v),'Title A–Z')">Title A–Z</div>
+          </div>
+        </div>
+      </div>
+
+      ${pageItems.length ? `
+        <div class="explorer-table-list">
+          ${pageItems.map((u, idx) => {
+            const st = getScoreColorStyle(u.score);
+            return `
+              <div class="explorer-row" onclick="openDetailModalAndJumpUnit('${u.entryId}', '${escapeHtml(u.fullLabel)}', '${escapeHtml(u.groupName)}', ${u.score})">
+                <div class="explorer-row-left">
+                  <span class="top-rank-num">#${startIdx + idx + 1}</span>
+                  <div class="item-info">
+                    <div class="item-title">${escapeHtml(u.entryTitle)}</div>
+                    <div class="item-meta">${escapeHtml(u.category)} · ${escapeHtml(u.fullLabel)}</div>
+                  </div>
+                </div>
+                <div class="explorer-row-right">
+                  <span class="mini-unit-pill" style="background:${escapeHtml(st.bg)}; color:${escapeHtml(st.text)}; font-size:12px; padding:4px 9px;">
+                    ${u.score.toFixed(1)}
+                  </span>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+
+        <div class="pagination-bar">
+          <span class="muted">Page ${unitsExplorerState.page} of ${totalPages} (${filtered.length} matching units)</span>
+          <div class="btn-row">
+            <button type="button" class="btn btn-ghost btn-xs" ${unitsExplorerState.page <= 1 ? 'disabled' : ''} onclick="updateUnitsExplorer('page', ${unitsExplorerState.page - 1})">Previous</button>
+            <button type="button" class="btn btn-ghost btn-xs" ${unitsExplorerState.page >= totalPages ? 'disabled' : ''} onclick="updateUnitsExplorer('page', ${unitsExplorerState.page + 1})">Next</button>
+          </div>
+        </div>
+      ` : `<div class="stats-empty-box">No rated units match the active filters.</div>`}
+    </div>
+  `;
+}
+
+function updateUnitsExplorer(field, value) {
+  unitsExplorerState[field] = value;
+  if (field !== 'page') unitsExplorerState.page = 1;
+  renderStats();
+  refreshIcons();
+}
+
+function openDetailModalAndJumpUnit(entryId, fullLabel, groupName, score) {
+  openDetailModal(entryId, 'graph', false);
+  selectGraphUnitTile(fullLabel, groupName, score);
+}
+
+function renderStatsRankingsTab(container) {
+  const fallbackCover = 'https://placehold.co/60x85/121215/3f3f46?text=?';
+  const rated = allEntries.filter(e => sanitizeOverallRating(e.rating) !== null);
+
+  const highestRated = [...rated]
+    .sort((a, b) => (Number(b.rating) - Number(a.rating)) || (getEntryTotalUnits(b) - getEntryTotalUnits(a)))
+    .slice(0, 10);
+
+  const lowestRated = [...rated]
+    .sort((a, b) => (Number(a.rating) - Number(b.rating)) || a.title.localeCompare(b.title))
+    .slice(0, 10);
+
+  const mostRewatched = [...allEntries]
+    .filter(e => (e.rewatch || 0) > 0)
+    .sort((a, b) => (b.rewatch - a.rewatch) || (Number(b.rating || 0) - Number(a.rating || 0)))
+    .slice(0, 10);
+
+  const groupRankings = [];
+  allEntries.forEach(entry => {
+    (entry.rating_groups || []).forEach(g => {
+      const scores = (g.units || []).map(u => Number(u.score)).filter(s => s > 0);
+      if (scores.length >= 2) {
+        const mean = scores.reduce((a, b) => a + b, 0) / scores.length;
+        groupRankings.push({
+          entryId: entry.id,
+          entryTitle: entry.title,
+          groupName: g.name,
+          groupType: g.type,
+          unitCount: scores.length,
+          mean
+        });
+      }
+    });
+  });
+  groupRankings.sort((a, b) => (b.mean - a.mean) || (b.unitCount - a.unitCount));
+  const topGroups = groupRankings.slice(0, 10);
+
+  const renderEntryRankRows = (list, valueFormatter) => list.length ? `
+    <div class="top-rated-list">
+      ${list.map((item, idx) => `
+        <div class="top-rated-row" onclick="openDetailModal('${item.id}')">
+          <span class="top-rank-num">#${idx + 1}</span>
+          <img class="top-rated-thumb" src="${escapeHtml(item.cover_url || fallbackCover)}" alt="" onerror="this.src='${fallbackCover}'">
+          <div class="item-info">
+            <div class="item-title">${escapeHtml(item.title)}</div>
+            <div class="item-meta">${escapeHtml(item.tracks[0]?.category || 'Media')} · ${getEntryTotalUnits(item)} units</div>
+          </div>
+          <span class="unit-pill">${valueFormatter(item)}</span>
+        </div>
+      `).join('')}
+    </div>
+  ` : `<div class="stats-empty-box">Insufficient data for this ranking.</div>`;
+
+  container.innerHTML = `
+    <div class="stats-equal-row">
+      <div class="stats-card">
+        <div class="stats-card-top">
+          <div class="stats-card-head">
+            <h3>Highest Rated Entries</h3>
+            <span class="unit-pill">Top ${highestRated.length}</span>
+          </div>
+          ${renderEntryRankRows(highestRated, it => `${it.rating}/10`)}
+        </div>
+      </div>
+
+      <div class="stats-card">
+        <div class="stats-card-top">
+          <div class="stats-card-head">
+            <h3>Lowest Rated Entries</h3>
+            <span class="unit-pill">Bottom ${lowestRated.length}</span>
+          </div>
+          ${renderEntryRankRows(lowestRated, it => `${it.rating}/10`)}
+        </div>
+      </div>
+
+      <div class="stats-card">
+        <div class="stats-card-top">
+          <div class="stats-card-head">
+            <h3>Best Seasons, Volumes &amp; Arcs</h3>
+            <span class="unit-pill">Top ${topGroups.length}</span>
+          </div>
+          ${topGroups.length ? `
+            <div class="top-rated-list">
+              ${topGroups.map((g, idx) => `
+                <div class="top-rated-row" onclick="openDetailModal('${g.entryId}', 'graph')">
+                  <span class="top-rank-num">#${idx + 1}</span>
+                  <div class="item-info">
+                    <div class="item-title">${escapeHtml(g.entryTitle)}</div>
+                    <div class="item-meta">${escapeHtml(g.groupName)} (${escapeHtml(g.groupType)}) · ${g.unitCount} rated units</div>
+                  </div>
+                  <span class="unit-pill">${g.mean.toFixed(2)}</span>
+                </div>
+              `).join('')}
+            </div>
+          ` : `<div class="stats-empty-box">Rate at least 2 units in a season/arc to rank groups.</div>`}
+        </div>
+      </div>
+
+      <div class="stats-card">
+        <div class="stats-card-top">
+          <div class="stats-card-head">
+            <h3>Most Rewatched / Reread</h3>
+            <span class="unit-pill">Top ${mostRewatched.length}</span>
+          </div>
+          ${renderEntryRankRows(mostRewatched, it => `↻ ×${it.rewatch}`)}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function computeWrappedSnapshot(period) {
+  const entries = allEntries.filter(e => entryMatchesWrappedPeriod(e, period));
+  const completed = entries.filter(e => getEntryStatusSet(e).has('completed')).length;
+  const rated = entries.filter(e => sanitizeOverallRating(e.rating) !== null);
+  const mean = rated.length
+    ? (rated.reduce((s, e) => s + Number(e.rating), 0) / rated.length).toFixed(2)
+    : '—';
+  let units = 0;
+  let mins = 0;
+  entries.forEach(e => {
+    (e.tracks || []).forEach(t => {
+      // Jika period bukan 'all', hitung track yang memiliki start_date atau finish_date pada tahun tersebut
+      if (period !== 'all') {
+        const matchesTrackYear = (t.start_date && t.start_date.startsWith(period)) || (t.finish_date && t.finish_date.startsWith(period));
+        if (!matchesTrackYear) return;
+      }
+      const p = Number(t.progress) || 0;
+      units += p;
+      mins += p * getMinutesPerUnit(t.category);
+    });
+  });
+  return {
+    total: entries.length,
+    completed,
+    mean,
+    units,
+    hours: Math.round(mins / 60)
   };
-  reader.readAsText(file);
-  inputEl.value = '';
-};
+}
+
+function renderStatsActivityAndWrappedTab(container) {
+  // Monthly activity breakdown HANYA dari start_date / finish_date eksplisit
+  const monthMap = {};
+  allEntries.forEach(e => {
+    (e.tracks || []).forEach(t => {
+      const explicitDate = t.finish_date || t.start_date || '';
+      if (/^\d{4}-\d{2}-\d{2}/.test(explicitDate)) {
+        const ym = explicitDate.slice(0, 7);
+        if (!monthMap[ym]) monthMap[ym] = { entriesSet: new Set(), units: 0 };
+        monthMap[ym].entriesSet.add(e.id);
+        monthMap[ym].units += (Number(t.progress) || 0);
+      }
+    });
+  });
+
+  const sortedMonths = Object.entries(monthMap)
+    .sort((a, b) => b[0].localeCompare(a[0]));
+
+  const periods = getAvailableWrappedPeriods();
+  if (!periods.includes(wrappedPeriod)) wrappedPeriod = 'all';
+
+  const snapA = computeWrappedSnapshot(wrappedPeriod);
+  const snapB = wrappedComparePeriod !== 'none' ? computeWrappedSnapshot(wrappedComparePeriod) : null;
+
+  const periodOptionsHtml = periods.map(p => {
+    const lbl = p === 'all' ? 'All Time' : `Year ${p}`;
+    return `<div class="c-opt ${wrappedPeriod === p ? 'active' : ''}" data-val="${p}" onclick="pickCSelect('wrappedPeriodSelect','${p}',onWrappedPeriodChange,'${lbl}')">${lbl}</div>`;
+  }).join('');
+
+  const compareOptionsHtml = [
+    `<div class="c-opt ${wrappedComparePeriod === 'none' ? 'active' : ''}" data-val="none" onclick="pickCSelect('wrappedCompareSelect','none',onWrappedCompareChange,'No Comparison')">No Comparison</div>`,
+    ...periods.filter(p => p !== wrappedPeriod).map(p => {
+      const lbl = p === 'all' ? 'vs All Time' : `vs Year ${p}`;
+      return `<div class="c-opt ${wrappedComparePeriod === p ? 'active' : ''}" data-val="${p}" onclick="pickCSelect('wrappedCompareSelect','${p}',onWrappedCompareChange,'${lbl}')">${lbl}</div>`;
+    })
+  ].join('');
+
+  container.innerHTML = `
+    <div class="wrapped-header-bar">
+      <div class="wrapped-title-group">
+        <i data-lucide="calendar-days"></i>
+        <div>
+          <h3>Archive Wrapped &amp; Period Comparison</h3>
+          <p class="wrapped-sub-hint">Yearly filters strictly include entries with explicit Start or Finish dates</p>
+        </div>
+      </div>
+
+      <div class="row-gap-sm">
+        <div class="c-select" style="width:136px;" data-cselect="wrappedPeriodSelect">
+          <input type="hidden" value="${wrappedPeriod}">
+          <button type="button" class="c-trigger" onclick="toggleCSelect('wrappedPeriodSelect', event)">
+            <span>${wrappedPeriod === 'all' ? 'All Time' : `Year ${wrappedPeriod}`}</span>
+            <i data-lucide="chevron-down"></i>
+          </button>
+          <div class="c-menu right-align scrollable" onclick="event.stopPropagation()">${periodOptionsHtml}</div>
+        </div>
+
+        <div class="c-select" style="width:146px;" data-cselect="wrappedCompareSelect">
+          <input type="hidden" value="${wrappedComparePeriod}">
+          <button type="button" class="c-trigger" onclick="toggleCSelect('wrappedCompareSelect', event)">
+            <span>${wrappedComparePeriod === 'none' ? 'No Comparison' : (wrappedComparePeriod === 'all' ? 'vs All Time' : `vs Year ${wrappedComparePeriod}`)}</span>
+            <i data-lucide="chevron-down"></i>
+          </button>
+          <div class="c-menu right-align scrollable" onclick="event.stopPropagation()">${compareOptionsHtml}</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="home-kpi-strip">
+      <div class="stat-mini-card">
+        <div class="stat-mini-val">${snapA.total}${snapB ? ` <span class="muted">/ ${snapB.total}</span>` : ''}</div>
+        <div class="stat-mini-label">Entries Logged</div>
+      </div>
+      <div class="stat-mini-card">
+        <div class="stat-mini-val">${snapA.completed}${snapB ? ` <span class="muted">/ ${snapB.completed}</span>` : ''}</div>
+        <div class="stat-mini-label">Completed</div>
+      </div>
+      <div class="stat-mini-card">
+        <div class="stat-mini-val">${snapA.mean}${snapB ? ` <span class="muted">/ ${snapB.mean}</span>` : ''}</div>
+        <div class="stat-mini-label">Mean Rating</div>
+      </div>
+      <div class="stat-mini-card">
+        <div class="stat-mini-val">${snapA.units.toLocaleString()}${snapB ? ` <span class="muted">/ ${snapB.units.toLocaleString()}</span>` : ''}</div>
+        <div class="stat-mini-label">Total Units</div>
+      </div>
+      <div class="stat-mini-card">
+        <div class="stat-mini-val">${snapA.hours.toLocaleString()}h${snapB ? ` <span class="muted">/ ${snapB.hours.toLocaleString()}h</span>` : ''}</div>
+        <div class="stat-mini-label">Estimated Time</div>
+      </div>
+    </div>
+
+    <div class="stats-card full-span">
+      <div class="stats-card-head">
+        <h3>Monthly Activity Timeline (Dated Entries Only)</h3>
+        <span class="unit-pill">${sortedMonths.length} Dated Months</span>
+      </div>
+      ${sortedMonths.length ? `
+        <div class="activity-calendar-grid">
+          ${sortedMonths.map(([ym, info]) => `
+            <div class="activity-month-cell">
+              <span class="activity-month-label">${escapeHtml(ym)}</span>
+              <span class="activity-month-val">${info.entriesSet.size} <span class="muted" style="font-size:11px;font-weight:500;">entries</span></span>
+              <span class="muted">${info.units.toLocaleString()} units</span>
+            </div>
+          `).join('')}
+        </div>
+      ` : `<div class="stats-empty-box">No entries with explicit Start Date or Finish Date recorded yet.</div>`}
+    </div>
+  `;
+}
+
+function onWrappedPeriodChange(val) {
+  wrappedPeriod = val;
+  if (wrappedComparePeriod === val) wrappedComparePeriod = 'none';
+  renderStats();
+  refreshIcons();
+}
+
+function onWrappedCompareChange(val) {
+  wrappedComparePeriod = val;
+  renderStats();
+  refreshIcons();
+}
+
+/* ============================================================================
+   23. NOTES & POSTS
+   ============================================================================ */
+function parseNotePayload(rawContent) {
+  const str = String(rawContent || '');
+  const match = str.match(/^<!--ML_NOTE_META:(.*?)-->\s*([\s\S]*)$/);
+  if (match) {
+    try {
+      const meta = JSON.parse(match[1]);
+      return {
+        category: meta.category || 'Journal',
+        tags: Array.isArray(meta.tags) ? meta.tags : [],
+        bodyHtml: match[2] || ''
+      };
+    } catch {}
+  }
+  return { category: 'Journal', tags: [], bodyHtml: str };
+}
+
+function serializeNotePayload(category, tags, bodyHtml) {
+  const cleanTags = parseCsvList(tags);
+  const metaJson = JSON.stringify({ category: category || 'Journal', tags: cleanTags });
+  return `<!--ML_NOTE_META:${metaJson}-->${bodyHtml}`;
+}
+
+async function loadNotes() {
+  const { data, error } = await db
+    .from('notes')
+    .select('*')
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    showToast(`Failed to load notes: ${error.message}`);
+    return;
+  }
+  allNotes = data || [];
+  const badge = document.getElementById('notes-badge');
+  if (badge) badge.textContent = allNotes.length;
+
+  renderNotes();
+  if (activePage === 'home') renderHome();
+}
+
+function sanitizeNoteHtml(rawHtml) {
+  const temp = document.createElement('div');
+  temp.innerHTML = rawHtml || '';
+  temp.querySelectorAll('script, style, iframe, object, embed').forEach(el => el.remove());
+  temp.querySelectorAll('*').forEach(el => {
+    Array.from(el.attributes).forEach(attr => {
+      if (attr.name.startsWith('on')) el.removeAttribute(attr.name);
+    });
+  });
+  return temp.innerHTML;
+}
+
+function stripHtmlToText(html) {
+  const temp = document.createElement('div');
+  temp.innerHTML = html || '';
+  return temp.textContent || temp.innerText || '';
+}
+
+function renderNotesTagBar() {
+  const bar = document.getElementById('notes-tag-bar');
+  if (!bar) return;
+
+  const tagSet = new Set();
+  allNotes.forEach(n => {
+    const parsed = parseNotePayload(n.content);
+    parsed.tags.forEach(t => tagSet.add(t));
+  });
+
+  if (tagSet.size === 0) {
+    bar.style.display = 'none';
+    return;
+  }
+
+  bar.style.display = 'flex';
+  const tags = ['all', ...Array.from(tagSet).sort((a, b) => a.localeCompare(b))];
+  bar.innerHTML = tags.map(t => `
+    <button type="button" class="quick-pill ${activeNoteTagFilter === t ? 'active' : ''}" onclick="setNoteTagFilter('${escapeHtml(t)}')">
+      <span>${t === 'all' ? 'All Tags' : '#' + escapeHtml(t)}</span>
+    </button>
+  `).join('');
+}
+
+function setNoteTagFilter(tag) {
+  activeNoteTagFilter = tag;
+  renderNotes();
+}
+
+function renderNotes() {
+  const container = document.getElementById('notes-container');
+  if (!container) return;
+
+  renderNotesTagBar();
+
+  const search = (document.getElementById('note-search')?.value || '').toLowerCase().trim();
+  const catFilter = document.getElementById('note-cat-filter')?.value || 'all';
+  const sortOrder = document.getElementById('note-sort-order')?.value || 'newest';
+
+  const filtered = allNotes
+    .map(n => ({ raw: n, parsed: parseNotePayload(n.content) }))
+    .filter(({ parsed }) => {
+      const matchCat = catFilter === 'all' || parsed.category === catFilter;
+      const matchTag = activeNoteTagFilter === 'all' || parsed.tags.some(t => t.toLowerCase() === activeNoteTagFilter.toLowerCase());
+      const plain = stripHtmlToText(parsed.bodyHtml).toLowerCase();
+      const tagStr = parsed.tags.join(' ').toLowerCase();
+      const matchSearch = !search || plain.includes(search) || tagStr.includes(search) || parsed.category.toLowerCase().includes(search);
+      return matchCat && matchTag && matchSearch;
+    });
+
+  filtered.sort((a, b) => {
+    if (sortOrder === 'oldest') return new Date(a.raw.created_at || 0) - new Date(b.raw.created_at || 0);
+    if (sortOrder === 'updated') return new Date(b.raw.updated_at || b.raw.created_at || 0) - new Date(a.raw.updated_at || a.raw.created_at || 0);
+    return new Date(b.raw.created_at || 0) - new Date(a.raw.created_at || 0);
+  });
+
+  if (filtered.length === 0) {
+    container.innerHTML = `<div class="empty-state"><p>${allNotes.length ? 'No notes match the current filter.' : 'No notes published yet.'}</p></div>`;
+    return;
+  }
+
+  const fallbackAvatar = 'https://placehold.co/120x120/121215/52525b?text=+';
+  const authorName = siteProfile.name || 'Archive';
+  const avatarUrl = siteProfile.avatar_url || fallbackAvatar;
+
+  container.innerHTML = filtered.map(({ raw: note, parsed }) => {
+    const safeHtml = sanitizeNoteHtml(parsed.bodyHtml);
+    return `
+      <article class="post-card">
+        <div class="post-header">
+          <div class="post-author">
+            <img class="post-avatar" src="${escapeHtml(avatarUrl)}" alt="${escapeHtml(authorName)}">
+            <div>
+              <div class="post-author-name">${escapeHtml(authorName)}</div>
+              <div class="post-date">${formatRelativeTime(note.created_at)}</div>
+            </div>
+          </div>
+          <div class="row-gap-sm">
+            <span class="note-cat-pill">${escapeHtml(parsed.category)}</span>
+            ${currentUser ? `<button type="button" class="btn btn-ghost btn-xs" onclick="openNoteModal('${note.id}')">Edit</button>` : ''}
+          </div>
+        </div>
+        ${parsed.tags.length ? `
+          <div class="post-meta-badges">
+            ${parsed.tags.map(t => `<span class="note-tag-pill">#${escapeHtml(t)}</span>`).join('')}
+          </div>
+        ` : ''}
+        <div class="post-content" onclick="handleNoteBodyClick(event)">${safeHtml}</div>
+      </article>
+    `;
+  }).join('');
+}
+
+function handleNoteBodyClick(event) {
+  const chip = event.target.closest('.note-tag-chip');
+  if (!chip) return;
+  const mediaId = chip.dataset.mediaId;
+  const openGraph = chip.dataset.openGraph === '1';
+  if (mediaId) openDetailModal(mediaId, openGraph ? 'graph' : 'overview');
+}
+
+function openNoteModal(id = null) {
+  if (!currentUser) return showToast('Sign in required.');
+  const editor = document.getElementById('note-rich-editor');
+  const noteIdInput = document.getElementById('note-id');
+  const delBtn = document.getElementById('btn-delete-note');
+  const titleEl = document.getElementById('note-modal-title');
+  const tagsInput = document.getElementById('note-tags-input');
+
+  noteMentionQueryStart = null;
+  document.getElementById('note-mention-menu').style.display = 'none';
+
+  if (id) {
+    const note = allNotes.find(n => n.id === id);
+    if (!note) return;
+    const parsed = parseNotePayload(note.content);
+    titleEl.textContent = 'Edit Note';
+    noteIdInput.value = note.id;
+    pickCSelect('noteCategory', parsed.category, null, parsed.category);
+    tagsInput.value = parsed.tags.join(', ');
+    editor.innerHTML = sanitizeNoteHtml(parsed.bodyHtml);
+    delBtn.style.display = 'inline-flex';
+  } else {
+    titleEl.textContent = 'New Note';
+    noteIdInput.value = '';
+    pickCSelect('noteCategory', 'Journal', null, 'Journal');
+    tagsInput.value = '';
+    editor.innerHTML = '';
+    delBtn.style.display = 'none';
+  }
+
+  document.getElementById('note-modal').classList.add('active');
+  syncModalScrollLock();
+  refreshIcons();
+  setTimeout(() => editor.focus(), 50);
+}
+
+function closeNoteModal() {
+  document.getElementById('note-modal').classList.remove('active');
+  syncModalScrollLock();
+}
+
+function execNoteCmd(cmd) {
+  const editor = document.getElementById('note-rich-editor');
+  editor.focus();
+  document.execCommand(cmd, false, null);
+}
+
+function insertNoteQuote() {
+  const editor = document.getElementById('note-rich-editor');
+  editor.focus();
+  document.execCommand('formatBlock', false, 'blockquote');
+}
+
+function insertImageIntoNoteEditor(url) {
+  const editor = document.getElementById('note-rich-editor');
+  editor.focus();
+  const html = `<img src="${escapeHtml(url)}" class="note-embedded-img" alt="Attached image"><p><br></p>`;
+  document.execCommand('insertHTML', false, html);
+}
+
+async function uploadNoteImageFile(fileInput) {
+  const url = await uploadImageFile(fileInput, null, 'notes', null);
+  if (url) insertImageIntoNoteEditor(url);
+}
+
+function openNoteImageUrlPrompt() {
+  openUrlModal('', 'NOTE_EDITOR_INSERT', 'Insert Image URL');
+}
+
+function triggerNoteMentionManual(event) {
+  if (event) event.stopPropagation();
+  const editor = document.getElementById('note-rich-editor');
+  editor.focus();
+  document.execCommand('insertText', false, '@');
+  handleNoteEditorInput();
+}
+
+function handleNoteEditorInput() {
+  const sel = window.getSelection();
+  if (!sel || !sel.rangeCount) return;
+  const range = sel.getRangeAt(0);
+  const node = range.startContainer;
+  if (node.nodeType !== Node.TEXT_NODE) {
+    document.getElementById('note-mention-menu').style.display = 'none';
+    return;
+  }
+
+  const textBefore = node.textContent.slice(0, range.startOffset);
+  const match = textBefore.match(/(?:^|\s)@([^\s@]*)$/);
+  if (!match) {
+    document.getElementById('note-mention-menu').style.display = 'none';
+    noteMentionQueryStart = null;
+    return;
+  }
+
+  const query = match[1].toLowerCase();
+  noteMentionQueryStart = range.startOffset - match[1].length - 1;
+  renderNoteMentionDropdown(query);
+}
+
+function handleNoteEditorKeydown(event) {
+  const menu = document.getElementById('note-mention-menu');
+  if (menu.style.display === 'block' && event.key === 'Escape') {
+    event.preventDefault();
+    menu.style.display = 'none';
+  }
+}
+
+function renderNoteMentionDropdown(query) {
+  const menu = document.getElementById('note-mention-menu');
+  const matches = allEntries.filter(e => !query || e.title.toLowerCase().includes(query)).slice(0, 6);
+
+  if (!matches.length) {
+    menu.style.display = 'none';
+    return;
+  }
+
+  menu.innerHTML = matches.map(item => `
+    <div class="note-mention-opt">
+      <span class="item-title" style="max-width:230px;">${escapeHtml(item.title)}</span>
+      <div class="btn-row">
+        <button type="button" class="btn btn-ghost btn-xs" onclick="insertMediaMentionChip('${item.id}', false)">Entry</button>
+        ${hasUnitRatings(item) ? `<button type="button" class="btn btn-primary btn-xs" onclick="insertMediaMentionChip('${item.id}', true)">Graph</button>` : ''}
+      </div>
+    </div>
+  `).join('');
+  menu.style.display = 'block';
+}
+
+function insertMediaMentionChip(mediaId, openGraph = false) {
+  const item = allEntries.find(e => e.id === mediaId);
+  const menu = document.getElementById('note-mention-menu');
+  const editor = document.getElementById('note-rich-editor');
+  if (!item) return;
+
+  const sel = window.getSelection();
+  if (sel && sel.rangeCount) {
+    const range = sel.getRangeAt(0);
+    const node = range.startContainer;
+    if (node.nodeType === Node.TEXT_NODE && noteMentionQueryStart !== null && noteMentionQueryStart >= 0) {
+      range.setStart(node, noteMentionQueryStart);
+      range.deleteContents();
+    }
+  }
+
+  const chipLabel = openGraph ? `@${item.title} [Graph]` : `@${item.title}`;
+  const chipHtml = `<span class="note-tag-chip ${openGraph ? 'is-graph' : ''}" contenteditable="false" data-media-id="${escapeHtml(item.id)}" data-open-graph="${openGraph ? '1' : '0'}">${escapeHtml(chipLabel)}</span>&nbsp;`;
+
+  editor.focus();
+  document.execCommand('insertHTML', false, chipHtml);
+  menu.style.display = 'none';
+  noteMentionQueryStart = null;
+}
+
+async function saveNote(e) {
+  e.preventDefault();
+  if (!currentUser) return showToast('Sign in required.');
+
+  const id = document.getElementById('note-id').value;
+  const editor = document.getElementById('note-rich-editor');
+  const category = document.getElementById('note-category').value || 'Journal';
+  const tagsRaw = document.getElementById('note-tags-input').value;
+  const bodyHtml = sanitizeNoteHtml(editor.innerHTML).trim();
+  const plainText = stripHtmlToText(bodyHtml).trim();
+  const hasImage = bodyHtml.includes('<img');
+
+  if (!plainText && !hasImage) return showToast('Write text or attach an image first.');
+
+  const packedContent = serializeNotePayload(category, tagsRaw, bodyHtml);
+
+  const btn = document.getElementById('btn-publish-note');
+  btn.disabled = true;
+  btn.textContent = 'Saving...';
+
+  let error;
+  if (id) {
+    ({ error } = await db.from('notes').update({
+      content: packedContent,
+      updated_at: new Date().toISOString()
+    }).eq('id', id));
+    if (error && error.message.includes('updated_at')) {
+      ({ error } = await db.from('notes').update({ content: packedContent }).eq('id', id));
+    }
+  } else {
+    ({ error } = await db.from('notes').insert([{ content: packedContent }]));
+  }
+
+  btn.disabled = false;
+  btn.textContent = 'Save Note';
+
+  if (error) {
+    showToast(`Failed to save note: ${error.message}`);
+  } else {
+    closeNoteModal();
+    await loadNotes();
+    showToast(id ? 'Note updated.' : 'Note published.');
+  }
+}
+
+async function deleteNote() {
+  if (!currentUser) return;
+  const id = document.getElementById('note-id').value;
+  if (!id) return;
+
+  const { error } = await db.from('notes').delete().eq('id', id);
+  if (error) {
+    showToast(`Failed to delete note: ${error.message}`);
+  } else {
+    closeNoteModal();
+    await loadNotes();
+    showToast('Note deleted.');
+  }
+}
+
+/* ============================================================================
+   24. DATA EXPORT & IMPORT
+   ============================================================================ */
+function exportBackup() {
+  const backup = {
+    exported_at: new Date().toISOString(),
+    profile: siteProfile,
+    preferences: userPreferences,
+    entries: allEntries,
+    notes: allNotes
+  };
+  const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `medialist-backup-${new Date().toISOString().split('T')[0]}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast('Backup exported.');
+}
+
+async function importBackup(fileInput) {
+  if (!currentUser) return showToast('Sign in required.');
+  const file = fileInput.files?.[0];
+  if (!file) return;
+
+  try {
+    const text = await file.text();
+    const parsed = JSON.parse(text);
+    const items = Array.isArray(parsed) ? parsed : (parsed.entries || []);
+    if (!items.length) return showToast('No entries found in JSON.');
+
+    const cleanRows = items.map(e => {
+      const normalized = normalizeEntry(e);
+      return {
+        title: normalized.title,
+        category: normalized.category || 'Anime',
+        status: getEntryPrimaryStatus(normalized),
+        progress: getEntryTotalUnits(normalized),
+        total_units: sanitizeTotalUnits(normalized.tracks?.[0]?.total_units),
+        unit_label: normalized.tracks?.[0]?.unit_label || 'Episode',
+        rating: sanitizeOverallRating(normalized.rating),
+        cover_url: normalized.cover_url || null,
+        metadata_json: {
+          tracks: normalized.tracks,
+          rating_groups: normalized.rating_groups,
+          rewatch: normalized.rewatch || 0,
+          alt_titles: normalized.alt_titles || [],
+          genres: normalized.genres || [],
+          tags: normalized.tags || [],
+          review: normalized.review || '',
+          personal_notes: normalized.personal_notes || ''
+        }
+      };
+    });
+
+    const { error } = await db.from('media_logs').insert(cleanRows);
+    if (error) {
+      showToast(`Import failed: ${error.message}`);
+    } else {
+      await loadMedia();
+      showToast(`Imported ${cleanRows.length} entries.`);
+    }
+  } catch {
+    showToast('Invalid JSON file.');
+  } finally {
+    fileInput.value = '';
+  }
+}
+
+/* ============================================================================
+   25. GROQ AI ASSISTANT — TOKEN-EFFICIENT ARCHIVE CONTEXT (< 2,500 TOKENS)
+   ============================================================================ */
+function getGroqApiKey() {
+  return (localStorage.getItem(GROQ_KEY_STORAGE) || '').trim();
+}
+
+function getPreferredGroqModel() {
+  return localStorage.getItem(GROQ_MODEL_STORAGE) || 'auto';
+}
+
+function initGroqUiState() {
+  const key = getGroqApiKey();
+  const model = getPreferredGroqModel();
+  const keyInput = document.getElementById('set-groq-key');
+  const statusPill = document.getElementById('groq-key-status');
+  const subtitle = document.getElementById('ai-model-subtitle');
+
+  if (keyInput && key) keyInput.value = key;
+  if (statusPill) statusPill.textContent = key ? 'Configured' : 'Not Set';
+  if (subtitle) {
+    subtitle.textContent = key
+      ? `${model === 'auto' ? 'Auto Model' : model} · Ready`
+      : 'API Key Not Configured';
+  }
+  pickCSelect('groqModel', model, null, model === 'auto' ? 'Auto (Best Available)' : model);
+}
+
+function saveGroqSettings() {
+  const keyVal = (document.getElementById('set-groq-key')?.value || '').trim();
+  const modelVal = document.getElementById('set-groq-model')?.value || 'auto';
+  if (keyVal) localStorage.setItem(GROQ_KEY_STORAGE, keyVal);
+  else localStorage.removeItem(GROQ_KEY_STORAGE);
+  localStorage.setItem(GROQ_MODEL_STORAGE, modelVal);
+  initGroqUiState();
+  renderAiChat();
+  showToast('Groq AI settings saved locally.');
+}
+
+function clearGroqSettings() {
+  localStorage.removeItem(GROQ_KEY_STORAGE);
+  localStorage.setItem(GROQ_MODEL_STORAGE, 'auto');
+  const keyInput = document.getElementById('set-groq-key');
+  if (keyInput) keyInput.value = '';
+  initGroqUiState();
+  renderAiChat();
+  showToast('Groq API key removed.');
+}
+
+function autoResizeAiInput(el) {
+  el.style.height = 'auto';
+  el.style.height = Math.min(el.scrollHeight, 110) + 'px';
+}
+
+function handleAiKeydown(e) {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    handleAiSubmit(e);
+  }
+}
+
+function useQuickPrompt(text) {
+  const input = document.getElementById('ai-prompt-input');
+  if (!input) return;
+  input.value = text;
+  autoResizeAiInput(input);
+  handleAiSubmit(new Event('submit'));
+}
+
+function clearAiChat() {
+  aiMessages = [];
+  renderAiChat();
+}
+
+// Kompresi konteks super hemat token (~10-14 token per entry) agar seluruh arsitektur terbaca tanpa menabrak limit 8000 TPM Groq
+function buildTokenEfficientArchiveContext(userQuery = '') {
+  const qLower = userQuery.toLowerCase();
+
+  // Ringkasan statistik global
+  const rated = allEntries.filter(e => e.rating !== null);
+  const mean = rated.length ? (rated.reduce((s, e) => s + e.rating, 0) / rated.length).toFixed(2) : 'N/A';
+
+  // Format baris CSV/piped ultra-ringkas untuk SEMUA entry: id|title|cat|status|prog/tot|score|genres
+  const indexLines = allEntries.map(e => {
+    const trkSummary = e.tracks.map(t => {
+      const tot = sanitizeTotalUnits(t.total_units);
+      return `${t.category}:${t.status}(${t.progress}${tot ? '/' + tot : ''})`;
+    }).join('+');
+    const sc = e.rating ? `${e.rating}/10` : '-';
+    const gen = (e.genres || []).slice(0, 3).join(',');
+    const grpInfo = (e.rating_groups || []).length
+      ? `|G:${e.rating_groups.map(g => {
+          const uScores = (g.units || []).map(u => u.score).filter(Boolean);
+          const gAvg = uScores.length ? (uScores.reduce((a, b) => a + b, 0) / uScores.length).toFixed(1) : '-';
+          return `${g.name}(${gAvg})`;
+        }).join(',')}`
+      : '';
+    return `${e.id}|${e.title}|${trkSummary}|R:${sc}${gen ? '|T:' + gen : ''}${grpInfo}`;
+  });
+
+  // Potong aman di ~12.000 karakter (~3.000 token) agar selalu jauh di bawah limit 8.000 TPM
+  let packedCatalog = '';
+  let includedCount = 0;
+  for (const line of indexLines) {
+    if (packedCatalog.length + line.length > 11500) break;
+    packedCatalog += line + '\n';
+    includedCount++;
+  }
+
+  // Detail tambahan HANYA untuk entry yang disebut secara spesifik dalam pertanyaan user
+  const mentionedDetails = allEntries
+    .filter(e => qLower.length >= 3 && e.title.toLowerCase().split(/\s+/).some(w => w.length >= 4 && qLower.includes(w)))
+    .slice(0, 5)
+    .map(e => ({
+      id: e.id,
+      title: e.title,
+      rating: e.rating,
+      rewatch: e.rewatch,
+      review: e.review ? e.review.slice(0, 200) : '',
+      groups: e.rating_groups.map(g => ({
+        name: g.name,
+        units: (g.units || []).map(u => `${u.num}:${u.score}`).join(',')
+      }))
+    }));
+
+  return `SUMMARY: total=${allEntries.length}, shown=${includedCount}, rated=${rated.length}, mean=${mean}, can_edit=${Boolean(currentUser)}
+CATALOG (id|title|tracks|rating|genres|groups):
+${packedCatalog}${mentionedDetails.length ? `\nMATCHED_DETAILS:\n${JSON.stringify(mentionedDetails)}` : ''}`;
+}
+
+async function resolveActiveGroqModel(apiKey) {
+  const preferred = getPreferredGroqModel();
+  if (preferred && preferred !== 'auto') return preferred;
+
+  try {
+    const res = await fetch(GROQ_MODELS_URL, {
+      headers: { Authorization: `Bearer ${apiKey}` }
+    });
+    if (res.ok) {
+      const data = await res.json();
+      const ids = (data.data || []).map(m => m.id);
+      for (const candidate of FALLBACK_GROQ_MODELS) {
+        if (ids.includes(candidate)) return candidate;
+      }
+      const chatCandidate = ids.find(id => !id.includes('whisper') && !id.includes('guard') && !id.includes('tts'));
+      if (chatCandidate) return chatCandidate;
+    }
+  } catch {}
+  return FALLBACK_GROQ_MODELS[0];
+}
+
+function extractAiActionProposal(rawText) {
+  const match = rawText.match(/```json\s*([\s\S]*?)```/i);
+  if (!match) return { cleanText: rawText.trim(), proposal: null };
+
+  const cleanText = rawText.replace(match[0], '').trim();
+  try {
+    const parsed = JSON.parse(match[1]);
+    if (parsed && Array.isArray(parsed.operations) && parsed.operations.length > 0) {
+      return { cleanText, proposal: parsed };
+    }
+  } catch {}
+  return { cleanText, proposal: null };
+}
+
+function renderAiChat() {
+  const feed = document.getElementById('ai-chat-feed');
+  if (!feed) return;
+
+  const hasKey = Boolean(getGroqApiKey());
+
+  if (aiMessages.length === 0) {
+    feed.innerHTML = `
+      <div class="ai-msg assistant">
+        <span class="ai-sender-tag">Assistant</span>
+        <div class="ai-bubble">${hasKey
+          ? `Ready to analyze your ${allEntries.length} archive entries, suggest recommendations, or prepare batch updates.`
+          : `Set your Groq API key in Settings → Account & AI to start chatting with your archive.`
+        }</div>
+      </div>
+    `;
+    return;
+  }
+
+  feed.innerHTML = aiMessages.map((msg, idx) => {
+    if (msg.role === 'user') {
+      return `
+        <div class="ai-msg user">
+          <span class="ai-sender-tag">You</span>
+          <div class="ai-bubble">${escapeHtml(msg.text)}</div>
+        </div>
+      `;
+    }
+
+    let actionCardHtml = '';
+    if (msg.proposal && Array.isArray(msg.proposal.operations)) {
+      const opsHtml = msg.proposal.operations.map(op => {
+        if (op.type === 'create_entry') {
+          return `<div class="ai-action-item"><strong>Add: ${escapeHtml(op.title)}</strong><span>${escapeHtml(op.category || 'Anime')} · ${escapeHtml(STATUS_LABELS[op.status] || op.status || 'planned')}</span></div>`;
+        }
+        if (op.type === 'update_entry') {
+          return `<div class="ai-action-item"><strong>Update: ${escapeHtml(op.title || op.id)}</strong><span>${escapeHtml(op.summary || 'Modify fields')}</span></div>`;
+        }
+        if (op.type === 'delete_entry') {
+          return `<div class="ai-action-item"><strong>Delete: ${escapeHtml(op.title || op.id)}</strong><span>Remove permanently</span></div>`;
+        }
+        return `<div class="ai-action-item"><strong>${escapeHtml(op.type)}</strong></div>`;
+      }).join('');
+
+      let footerHtml = '';
+      if (msg.proposalState === 'applied') footerHtml = `<span class="status-pill">Applied</span>`;
+      else if (msg.proposalState === 'dismissed') footerHtml = `<span class="muted">Dismissed</span>`;
+      else if (!currentUser) footerHtml = `<span class="muted">Sign in to apply changes</span>`;
+      else {
+        footerHtml = `
+          <button type="button" class="btn btn-ghost btn-xs" onclick="dismissAiProposal(${idx})">Dismiss</button>
+          <button type="button" class="btn btn-primary btn-xs" onclick="applyAiProposal(${idx})">Apply Changes</button>
+        `;
+      }
+
+      actionCardHtml = `
+        <div class="ai-action-card">
+          <div class="ai-action-head"><span>Proposed Archive Changes (${msg.proposal.operations.length})</span></div>
+          <div class="ai-action-list">${opsHtml}</div>
+          <div class="ai-action-footer">${footerHtml}</div>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="ai-msg assistant">
+        <span class="ai-sender-tag">${escapeHtml(msg.modelLabel || 'Assistant')}</span>
+        ${msg.text ? `<div class="ai-bubble">${escapeHtml(msg.text)}</div>` : ''}
+        ${actionCardHtml}
+      </div>
+    `;
+  }).join('');
+
+  if (aiIsGenerating) {
+    feed.innerHTML += `
+      <div class="ai-msg assistant">
+        <span class="ai-sender-tag">Assistant</span>
+        <div class="ai-bubble muted">Analyzing archive...</div>
+      </div>
+    `;
+  }
+
+  feed.scrollTop = feed.scrollHeight;
+}
+
+async function handleAiSubmit(e) {
+  e.preventDefault();
+  if (aiIsGenerating) return;
+
+  const input = document.getElementById('ai-prompt-input');
+  const promptText = (input?.value || '').trim();
+  if (!promptText) return;
+
+  const apiKey = getGroqApiKey();
+  if (!apiKey) {
+    showToast('Add your Groq API key in Settings → Account & AI first.');
+    return;
+  }
+
+  aiMessages.push({ role: 'user', text: promptText });
+  input.value = '';
+  input.style.height = 'auto';
+  aiIsGenerating = true;
+  document.getElementById('btn-ai-send').disabled = true;
+  renderAiChat();
+
+  try {
+    const modelId = await resolveActiveGroqModel(apiKey);
+    const subtitle = document.getElementById('ai-model-subtitle');
+    if (subtitle) subtitle.textContent = `${modelId} · Active`;
+
+    const systemInstruction = `You are a concise personal media archive assistant.
+Overall ratings are integers 1-10 (1=Slop, 5=Average, 7=Good, 8=Great, 9=Phenomenal, 10=Masterpiece).
+Only if the user explicitly asks to add, edit, or delete archive entries, append ONE \`\`\`json block at the end:
+{"operations":[{"type":"create_entry|update_entry|delete_entry","id":"...","title":"...","category":"Anime","status":"ongoing|completed|planned|on_hold|dropped","progress":0,"total_units":12,"rating":8,"summary":"...","updates":{"status":"completed","rating":9,"rewatch":1}}]}
+
+${buildTokenEfficientArchiveContext(promptText)}`;
+
+    // Hanya kirim 4 pesan terakhir (2 giliran chat) agar hemat token
+    const historyPayload = [
+      { role: 'system', content: systemInstruction },
+      ...aiMessages.slice(-4).map(m => ({ role: m.role, content: (m.text || '').slice(0, 800) }))
+    ];
+
+    const res = await fetch(GROQ_CHAT_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`
+      },
+      body: JSON.stringify({
+        model: modelId,
+        messages: historyPayload,
+        temperature: 0.45,
+        max_tokens: 900
+      })
+    });
+
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error?.message || `HTTP ${res.status}`);
+
+    const rawReply = data.choices?.[0]?.message?.content || 'No response received.';
+    const { cleanText, proposal } = extractAiActionProposal(rawReply);
+
+    aiMessages.push({
+      role: 'assistant',
+      text: cleanText,
+      proposal,
+      proposalState: 'pending',
+      modelLabel: modelId
+    });
+  } catch (err) {
+    aiMessages.push({
+      role: 'assistant',
+      text: `Error: ${err.message}`
+    });
+  } finally {
+    aiIsGenerating = false;
+    document.getElementById('btn-ai-send').disabled = false;
+    renderAiChat();
+  }
+}
+
+function dismissAiProposal(msgIdx) {
+  if (aiMessages[msgIdx]) {
+    aiMessages[msgIdx].proposalState = 'dismissed';
+    renderAiChat();
+  }
+}
+
+async function applyAiProposal(msgIdx) {
+  if (!currentUser) return showToast('Sign in required.');
+  const msg = aiMessages[msgIdx];
+  if (!msg?.proposal?.operations) return;
+
+  try {
+    for (const op of msg.proposal.operations) {
+      if (op.type === 'create_entry' && op.title) {
+        const cat = FORMAT_CATEGORIES.includes(op.category) ? op.category : 'Anime';
+        const st = STATUS_LABELS[op.status] ? op.status : 'planned';
+        const prog = Math.max(0, parseInt(op.progress, 10) || 0);
+        const tot = sanitizeTotalUnits(op.total_units);
+        const uLabel = getDefaultUnitLabel(cat);
+        const rVal = sanitizeOverallRating(op.rating);
+
+        const { error } = await db.from('media_logs').insert([{
+          title: op.title.trim(),
+          category: cat,
+          status: st,
+          progress: prog,
+          total_units: tot,
+          unit_label: uLabel,
+          rating: rVal,
+          metadata_json: {
+            tracks: [{ category: cat, status: st, progress: prog, total_units: tot, unit_label: uLabel, start_date: '', finish_date: '' }],
+            rating_groups: [],
+            rewatch: 0
+          },
+          updated_at: new Date().toISOString()
+        }]);
+        if (error) throw error;
+      } else if (op.type === 'update_entry') {
+        const target = allEntries.find(e => e.id === op.id || e.title.toLowerCase() === String(op.title || '').toLowerCase());
+        if (!target) continue;
+
+        const upd = op.updates || op;
+        const tracks = JSON.parse(JSON.stringify(target.tracks || []));
+        if (tracks[0]) {
+          if (upd.status && STATUS_LABELS[upd.status]) tracks[0].status = upd.status;
+          if (upd.progress !== undefined) tracks[0].progress = Math.max(0, parseInt(upd.progress, 10) || 0);
+          if (upd.total_units !== undefined) tracks[0].total_units = sanitizeTotalUnits(upd.total_units);
+        }
+        const nextRating = upd.rating !== undefined ? sanitizeOverallRating(upd.rating) : target.rating;
+        const nextRewatch = upd.rewatch !== undefined ? Math.max(0, parseInt(upd.rewatch, 10) || 0) : (target.rewatch || 0);
+        const totalUnitsSum = tracks.reduce((s, t) => s + (Number(t.progress) || 0), 0);
+
+        const { error } = await db.from('media_logs').update({
+          status: getEntryPrimaryStatus({ tracks }),
+          progress: totalUnitsSum,
+          rating: nextRating,
+          metadata_json: {
+            ...(target.metadata_json || {}),
+            tracks,
+            rewatch: nextRewatch
+          },
+          updated_at: new Date().toISOString()
+        }).eq('id', target.id);
+        if (error) throw error;
+      } else if (op.type === 'delete_entry') {
+        const target = allEntries.find(e => e.id === op.id || e.title.toLowerCase() === String(op.title || '').toLowerCase());
+        if (!target) continue;
+        const { error } = await db.from('media_logs').delete().eq('id', target.id);
+        if (error) throw error;
+      }
+    }
+
+    msg.proposalState = 'applied';
+    await loadMedia();
+    renderAiChat();
+    showToast('AI proposed changes applied.');
+  } catch (err) {
+    showToast(`Failed to apply AI changes: ${err.message}`);
+  }
+}
