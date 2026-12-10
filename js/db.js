@@ -87,3 +87,15 @@ export async function patchMany(ids, fn) {
   for (let i = 0; i < list.length; i += 6)
     await Promise.all(list.slice(i, i + 6).map(e => { const f = fromEntry(e); fn(f); return saveEntry(f, e); }));
 }
+
+export const DEFAULTS = { site_name: 'MediaList', icon_url: null, accent: '#6c7cff', groq_key: '', model_fast: 'llama-3.1-8b-instant', model_deep: 'llama-3.3-70b-versatile' };
+const cacheTheme = s => localStorage.setItem('ml_theme', JSON.stringify({ site_name: s.site_name, icon_url: s.icon_url, accent: s.accent }));
+export async function loadSettings() {
+  const { data, error } = await sb.from('app_settings').select('data').eq('id', 'main').maybeSingle();
+  const s = { ...DEFAULTS, ...(error ? {} : data?.data || {}) }; if (!error) cacheTheme(s); return s;
+}
+export async function saveSettings(patch) {
+  const next = { ...(await loadSettings()), ...patch };
+  const { error } = await sb.from('app_settings').upsert({ id: 'main', data: next, updated_at: new Date().toISOString() });
+  if (error) throw error; cacheTheme(next); return next;
+}

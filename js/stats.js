@@ -1,16 +1,9 @@
-import { sb, state, loadAll, STATUS } from './db.js';
+import { state, loadAll, STATUS } from './db.js';
 import { icon, esc } from './ui.js';
 
-const { data: { session } } = await sb.auth.getSession();
-if (!session) location.replace('index.html');
-sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT') location.replace('index.html'); });
+import { mountShell } from './shell.js';
+await mountShell('stats.html');
 const $ = id => document.getElementById(id);
-$('mark').innerHTML = icon('lib', 16);
-$('nav-lib').innerHTML = $('b-lib').innerHTML = icon('lib') + 'Library';
-$('nav-stats').innerHTML = $('b-stats').innerHTML = icon('chart') + 'Stats';
-$('nav-classic').innerHTML = $('b-classic').innerHTML = icon('apps') + 'Classic';
-$('signout').innerHTML = icon('out') + 'Sign out';
-$('signout').onclick = async () => { await sb.auth.signOut(); location.replace('index.html'); };
 
 const COL = ['#6c7cff', '#2dd4bf', '#fbbf24', '#f472b6', '#4ade80', '#a78bfa', '#fb923c', '#38bdf8'];
 const SCOL = { completed: '#4ade80', ongoing: '#6c7cff', planned: '#8b93a7', on_hold: '#fbbf24', dropped: '#ff6b7a' };
@@ -55,6 +48,10 @@ function render() {
   const fmts = group(rows, e => [e.category]);
   const top = [...rated].sort((a, b) => b.rating - a.rating || b.rewatch - a.rewatch || a.title.localeCompare(b.title)).slice(0, 10);
   const ongoing = rows.filter(e => e.status === 'ongoing').slice(0, 6);
+  const fin = rows.flatMap(e => e.tracks).map(t => String(t.finish_date || '')).filter(d => /^\d{4}-\d{2}/.test(d));
+  const now = new Date(), months = Array.from({ length: 12 }, (_, i) => { const d = new Date(now.getFullYear(), now.getMonth() - 11 + i, 1); return { k: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'), l: d.toLocaleString('en', { month: 'short' }), n: 0 }; });
+  fin.forEach(d => { const m = months.find(x => x.k === d.slice(0, 7)); if (m) m.n++; });
+  const mmax = Math.max(1, ...months.map(m => m.n));
 
   $('dash').classList.remove('in');
   $('dash').innerHTML = `
@@ -65,6 +62,8 @@ function render() {
     <div class="kpi"><span>Rewatches and rereads</span><b>${n0(rew)}</b><small>in total</small></div>
     <div class="kpi"><span>Logged progress</span><b style="font-size:20px;line-height:1.5">${esc(unitTxt)}</b><small>across all entries</small></div>
   </div>
+  <section class="panel"><h3>Finished per month</h3><p class="sub">${fin.length ? `Last 12 months, from ${fin.length} entries with a finish date.` : 'No finish dates yet. Fill in "Finished on" when you edit an entry and this chart builds itself.'}</p>
+    <div class="vbars" style="grid-template-columns:repeat(12,1fr)">${months.map(m => `<div class="vb" data-tip="${m.n} finished in ${m.l} ${m.k.slice(0, 4)}"><em>${m.n || ''}</em><i style="--h:${m.n / mmax * 140}px"></i><b>${m.l}</b></div>`).join('')}</div></section>
   <section class="panel w7"><h3>Rating distribution</h3><p class="sub">${rated.length ? 'How many titles got each score.' : 'No ratings yet.'}</p>
     <div class="vbars">${dist.map((c, i) => `<div class="vb" data-tip="${c} title${c === 1 ? '' : 's'} rated ${i + 1}"><em>${c || ''}</em><i style="--h:${c / dmax * 140}px"></i><b>${i + 1}</b></div>`).join('')}</div></section>
   <section class="panel w5"><h3>Formats</h3><p class="sub">Titles per format, with average rating.</p>${donut(fmts)}</section>

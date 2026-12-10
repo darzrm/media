@@ -18,9 +18,9 @@ export async function removeUrl(url, exceptId) {
 }
 
 export async function findOrphans() {
-  const [n, p] = await Promise.all([sb.from('notes').select('content'), sb.from('site_profile').select('*')]);
-  if (n.error || p.error || (n.data || []).length >= 1000) throw new Error('Could not read all references safely.');
-  const refs = JSON.stringify([state.entries.map(e => [e.cover_url, e.meta]), n.data, p.data]);
+  const [n, p, a] = await Promise.all([sb.from('notes').select('content'), sb.from('site_profile').select('*'), sb.from('app_settings').select('data')]);
+  if (n.error || p.error || a.error || (n.data || []).length >= 1000) throw new Error('Could not read all references safely.');
+  const refs = JSON.stringify([state.entries.map(e => [e.cover_url, e.meta]), n.data, p.data, a.data]);
   const files = [], { data: top } = await sb.storage.from(B).list('', { limit: 1000 });
   for (const t of top || []) {
     if (t.id) { files.push({ path: t.name, size: t.metadata?.size || 0 }); continue; }

@@ -22,6 +22,7 @@ export function openEditor(ex, onChange) {
         <div class="field"><span>Status</span><div class="seg" id="f-status" role="group" aria-label="Status"></div></div>
         <div class="row2"><label class="field"><span id="lb-prog">Progress</span><input id="f-prog" type="number" min="0" inputmode="numeric"></label>
           <label class="field"><span>Total</span><input id="f-total" type="number" min="1" inputmode="numeric" placeholder="Unknown"></label></div>
+        <div class="field"><span>Finished on</span><div class="row2" style="grid-template-columns:1fr auto"><input id="f-fin" placeholder="YYYY-MM-DD" inputmode="numeric" maxlength="10" autocomplete="off"><button type="button" class="btn ghost" id="f-today">Today</button></div></div>
         <div class="field"><span>Rating</span><div class="rate" id="f-rate"></div><p class="hint" id="rl"></p></div>
         <label class="field"><span>Genres</span><input id="f-gen" placeholder="Drama, Sci-Fi" autocomplete="off"></label>
         <label class="field"><span>Review</span><textarea id="f-rev" rows="3"></textarea></label>
@@ -30,7 +31,8 @@ export function openEditor(ex, onChange) {
     <div class="m-foot" id="foot"></div></form>`);
   const $ = s => m.el.querySelector(s);
   $('#f-title').value = ex?.title || ''; $('#f-rw').value = ex?.rewatch || 0; $('#f-prog').value = t0.progress || 0;
-  $('#f-total').value = t0.total_units || ''; $('#f-gen').value = (ex?.genres || []).join(', '); $('#f-rev').value = ex?.review || '';
+  $('#f-total').value = t0.total_units || ''; $('#f-fin').value = t0.finish_date || '';
+  const today = () => new Date().toLocaleDateString('sv-SE'); $('#f-today').onclick = () => { $('#f-fin').value = today(); }; $('#f-gen').value = (ex?.genres || []).join(', '); $('#f-rev').value = ex?.review || '';
 
   const paintCover = () => { const u = f.preview || f.cover; $('#cov').innerHTML = u ? `<img src="${esc(u)}" alt="">` : `<div class="ph">${icon('image', 28)}</div>`; $('#rm').style.display = u ? '' : 'none'; };
   const paintCat = () => { $('#f-cat').innerHTML = `<span>${esc(f.category)}</span>${icon('chev', 16)}`; $('#lb-prog').textContent = unitLabel(f.category) + 's done'; };
@@ -39,7 +41,7 @@ export function openEditor(ex, onChange) {
   paintCover(); paintCat(); paintStatus(); paintRate();
 
   $('#f-cat').onclick = e => openMenu(e.currentTarget, CATEGORIES.map(c => ({ v: c, l: c })), f.category, v => { f.category = v; paintCat(); });
-  $('#f-status').onclick = e => { const b = e.target.closest('[data-s]'); if (!b) return; f.status = b.dataset.s; const t = total($('#f-total').value); if (f.status === 'completed' && t) $('#f-prog').value = t; paintStatus(); };
+  $('#f-status').onclick = e => { const b = e.target.closest('[data-s]'); if (!b) return; f.status = b.dataset.s; const t = total($('#f-total').value); if (f.status === 'completed') { if (t) $('#f-prog').value = t; if (!$('#f-fin').value) $('#f-fin').value = today(); } paintStatus(); };
   $('#f-rate').onclick = e => { const b = e.target.closest('[data-r]'); if (!b) return; const r = +b.dataset.r; f.rating = f.rating === r ? null : r; paintRate(); };
   $('#pick').onclick = () => $('#file').click();
   $('#rm').onclick = () => { f.cover = null; f.blob = null; if (f.preview) URL.revokeObjectURL(f.preview); f.preview = null; $('#csize').textContent = ''; paintCover(); };
@@ -67,13 +69,15 @@ export function openEditor(ex, onChange) {
     e.preventDefault();
     const title = $('#f-title').value.trim();
     if (!title) { $('#f-title').focus(); return toast('Enter a title first', 'error'); }
+    const fin = $('#f-fin').value.trim();
+    if (fin && (!/^\d{4}-\d{2}-\d{2}$/.test(fin) || isNaN(Date.parse(fin)))) { $('#f-fin').focus(); return toast('Use the date format YYYY-MM-DD', 'error'); }
     const btn = $('#save'); btn.disabled = true; btn.textContent = 'Saving…';
     let uploaded = null;
     try {
       let cover = f.cover;
       if (f.blob) cover = uploaded = await store.upload(f.blob, 'covers');
       const saved = await saveEntry({ title, category: f.category, status: f.status, progress: Math.max(0, parseInt($('#f-prog').value, 10) || 0), total: total($('#f-total').value),
-        rating: rate(f.rating), rewatch: Math.max(0, parseInt($('#f-rw').value, 10) || 0), genres: $('#f-gen').value.split(',').map(s => s.trim()).filter(Boolean), review: $('#f-rev').value.trim(), cover }, ex);
+        rating: rate(f.rating), rewatch: Math.max(0, parseInt($('#f-rw').value, 10) || 0), genres: $('#f-gen').value.split(',').map(s => s.trim()).filter(Boolean), review: $('#f-rev').value.trim(), cover, finish: fin }, ex);
       if (ex?.cover_url && ex.cover_url !== saved.cover_url) await store.removeUrl(ex.cover_url, ex.id).catch(() => {});
       toast(ex ? 'Changes saved' : 'Entry added'); onChange(); m.close();
     } catch (err) {
