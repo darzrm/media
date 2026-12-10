@@ -1,26 +1,21 @@
-import { sb, state, loadAll } from './db.js';
+import { loadAll } from './db.js';
 import { initLibrary, render, skeleton, showError } from './library.js';
 import { openEditor } from './editor.js';
 import { icon, esc, toast, openMenu, openModal } from './ui.js';
 import * as store from './storage.js';
 
-const { data: { session } } = await sb.auth.getSession();
-if (!session) location.replace('index.html');
-sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT') location.replace('index.html'); });
-
+import { mountShell } from './shell.js';
+await mountShell('app.html');
 const $ = id => document.getElementById(id);
-$('mark').innerHTML = icon('lib', 16);
-$('nav-lib').innerHTML = icon('lib') + 'Library'; $('b-lib').innerHTML = icon('lib') + 'Library';
-$('nav-classic').innerHTML = icon('apps') + 'Classic view'; $('b-classic').innerHTML = icon('apps') + 'Classic';
-$('signout').innerHTML = icon('out') + 'Sign out'; $('more').innerHTML = icon('more');
-$('add').innerHTML = icon('plus') + 'Add entry'; $('b-add').innerHTML = icon('plus', 24); $('ico-search').innerHTML = icon('search', 16);
+$('more').innerHTML = icon('more'); $('add').innerHTML = icon('plus') + 'Add entry'; $('ico-search').innerHTML = icon('search', 16);
 $('v-grid').innerHTML = icon('grid', 16); $('v-list').innerHTML = icon('list', 16);
+const fab = Object.assign(document.createElement('button'), { className: 'fab', type: 'button', ariaLabel: 'New entry', innerHTML: icon('plus', 24) });
+document.querySelector('#bottom .nav:nth-child(2)').after(fab);
 
 const refresh = () => render();
 const add = () => openEditor(null, refresh);
 initLibrary({ onOpen: e => openEditor(e, refresh), onAdd: add });
-$('add').onclick = add; $('b-add').onclick = add;
-$('signout').onclick = async () => { await sb.auth.signOut(); location.replace('index.html'); };
+$('add').onclick = add; fab.onclick = add;
 
 $('more').onclick = e => openMenu(e.currentTarget, [{ v: 'clean', l: 'Clean up unused files' }, { v: 'reload', l: 'Reload library' }], null, v => v === 'clean' ? cleanup() : load());
 
