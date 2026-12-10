@@ -1,0 +1,67 @@
+import { state, STATUS, CATEGORIES } from './db.js';
+import { esc, icon, openMenu } from './ui.js';
+const SORTS = [{ v: 'updated', l: 'Recently updated' }, { v: 'rating', l: 'Highest rating' }, { v: 'title', l: 'Title (A to Z)' }];
+const saved = (() => { try { return JSON.parse(localStorage.getItem('ml2_prefs')) || {}; } catch { return {}; } })();
+const q = { search: '', status: 'all', cat: 'all', sort: saved.sort || 'updated', view: saved.view || 'grid' };
+const $ = id => document.getElementById(id);
+const store = () => localStorage.setItem('ml2_prefs', JSON.stringify({ sort: q.sort, view: q.view }));
+
+function filtered() {
+  const s = q.search.trim().toLowerCase();
+  const r = state.entries.filter(e => (q.status === 'all' || e.status === q.status) && (q.cat === 'all' || e.category === q.cat)
+    && (!s || [e.title, ...e.alt, ...e.genres, ...e.tags].some(x => String(x).toLowerCase().includes(s))));
+  const by = { updated: (a, b) => new Date(b.updated_at || 0) - new Date(a.updated_at || 0), rating: (a, b) => (b.rating ?? -1) - (a.rating ?? -1) || a.title.localeCompare(b.title), title: (a, b) => a.title.localeCompare(b.title) };
+  return r.sort(by[q.sort]);
+}
+const cover = e => e.cover_url ? `<img src="${esc(e.cover_url)}" alt="" loading="lazy" decoding="async">` : `<div class="ph">${icon('image', 28)}</div>`;
+
+function card(e) {
+  const c = `style="--c:var(--s-${e.status})"`, pct = e.total ? Math.min(100, Math.round(e.progress / e.total * 100)) : 0;
+  const prog = `${e.progress}${e.total ? ' / ' + e.total : ''} ${e.unit.toLowerCase()}s`;
+  return `<button class="card" type="button" data-id="${esc(e.id)}" ${c}>
+    <div class="cover">${cover(e)}${e.rating ? `<span class="rt">${e.rating}</span>` : ''}<span class="pill">${STATUS[e.status]}</span></div>
+    <div class="meta"><b>${esc(e.title)}</b><span>${esc(e.category)}</span><span>${prog}</span>${e.total ? `<i class="prog"><u style="width:${pct}%"></u></i>` : ''}</div>
+    <span class="pill">${STATUS[e.status]}</span><span class="lr">${e.rating ? e.rating + ' / 10' : ''}</span></button>`;
+}
+
+export function render() {
+  const all = state.entries, rows = filtered(), grid = $('items');
+  grid.className = 'grid' + (q.view === 'list' ? ' list' : '');
+  $('count').textContent = `${all.length} ${all.length === 1 ? 'title' : 'titles'}${rows.length !== all.length ? `, ${rows.length} shown` : ''}`;
+  const n = k => all.filter(e => e.status === k).length;
+  $('chips').innerHTML = [['all', 'All', all.length], ...Object.entries(STATUS).map(([k, l]) => [k, l, n(k)])]
+    .map(([k, l, c]) => `<button type="button" class="chip${q.status === k ? ' on' : ''}" data-s="${k}" aria-pressed="${q.status === k}">${l}<em>${c}</em></button>`).join('');
+  $('cat').innerHTML = `<span>${q.cat === 'all' ? 'All formats' : esc(q.cat)}</span>${icon('chev', 16)}`;
+  $('sort').innerHTML = `<span>${SORTS.find(s => s.v === q.sort).l}</span>${icon('chev', 16)}`;
+  $('v-grid').classList.toggle('on', q.view === 'grid'); $('v-list').classList.toggle('on', q.view === 'list');
+  if (!rows.length) {
+    grid.innerHTML = all.length
+      ? `<div class="empty"><h3>No matches</h3><p>Try a different search or clear the filters.</p><button class="btn ghost" type="button" data-clear>Clear filters</button></div>`
+      : `<div class="empty"><h3>Your library is empty</h3><p>Add the first title you watched or read.</p><button class="btn primary" type="button" data-add>${icon('plus')}Add entry</button></div>`;
+    return;
+  }
+  grid.innerHTML = rows.map(card).join('');
+}
+
+export function skeleton() { $('items').className = 'grid'; $('items').innerHTML = Array(12).fill('<div class="card sk"><div class="cover"></div></div>').join(''); }
+export function showError(msg, retry) {
+  $('items').innerHTML = `<div class="empty"><h3>Could not load your library</h3><p>${esc(msg)}</p><button class="btn ghost" type="button" id="retry">Try again</button></div>`;
+  $('retry').onclick = retry; $('count').textContent = '';
+}
+
+export function initLibrary({ onOpen, onAdd }) {
+  $('search').addEventListener('input', e => { q.search = e.target.value; render(); });
+  $('chips').addEventListener('click', e => { const b = e.target.closest('[data-s]'); if (b) { q.status = b.dataset.s; render(); } });
+  $('cat').onclick = e => openMenu(e.currentTarget, [{ v: 'all', l: 'All formats' }, ...CATEGORIES.map(c => ({ v: c, l: c }))], q.cat, v => { q.cat = v; render(); });
+  $('sort').onclick = e => openMenu(e.currentTarget, SORTS, q.sort, v => { q.sort = v; store(); render(); });
+  $('v-grid').onclick = () => { q.view = 'grid'; store(); render(); };
+  $('v-list').onclick = () => { q.view = 'list'; store(); render(); };
+  $('items').addEventListener('click', e => {
+    const c = e.target.closest('.card[data-id]');
+    if (c) return onOpen(state.entries.find(x => x.id === c.dataset.id));
+    if (e.target.closest('[data-add]')) onAdd();
+    if (e.target.closest('[data-clear]')) { q.status = 'all'; q.cat = 'all'; q.search = ''; $('search').value = ''; render(); }
+  });
+  $('items').addEventListener('error', e => { if (e.target.tagName === 'IMG') e.target.replaceWith(Object.assign(document.createElement('div'), { className: 'ph', innerHTML: icon('image', 28) })); }, true);
+  addEventListener('keydown', e => { if (e.key === '/' && !/INPUT|TEXTAREA/.test(document.activeElement.tagName) && !document.querySelector('.overlay')) { e.preventDefault(); $('search').focus(); } });
+}
