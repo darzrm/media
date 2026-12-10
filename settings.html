@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0d12">
+  <meta name="robots" content="noindex">
+  <title>Settings · MediaList</title>
+  <script src="js/guard.js"></script>
+  <script src="js/theme.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/app.css">
+  <link rel="stylesheet" href="css/pages.css">
+</head>
+<body>
+<div class="layout">
+  <aside class="side" id="side"></aside>
+  <main class="main settings">
+    <div class="head"><div><h2>Settings</h2><p class="count">Everything you can change without editing code.</p></div></div>
+    <div id="form" class="form"></div><div class="savebar" id="savebar"><span id="dirty">All changes saved</span><button class="btn primary" id="save" type="button" disabled>Save changes</button></div>
+  </main>
+  <nav class="bottom" id="bottom" aria-label="Main"></nav>
+</div>
+<div id="toasts" aria-live="polite"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="js/config.js"></script>
+<script type="module" src="js/settings.js"></script>
+</body>
+</html>
