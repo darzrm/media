@@ -7,6 +7,7 @@
   <meta name="robots" content="noindex">
   <title>MediaList</title>
   <script src="js/guard.js"></script>
+  <script src="js/theme.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -14,14 +15,7 @@
 </head>
 <body>
 <div class="layout">
-  <aside class="side">
-    <div class="brand"><span class="mark" id="mark"></span><span>MediaList</span></div>
-    <a class="nav on" href="app.html" id="nav-lib"></a>
-    <a class="nav" href="legacy.html" id="nav-classic"></a>
-    <span class="grow"></span>
-    <button class="nav" id="signout" type="button"></button>
-  </aside>
-
+  <aside class="side" id="side"></aside>
   <main class="main">
     <div class="head">
       <div><h2>Library</h2><p class="count" id="count">Loading…</p></div>
@@ -39,15 +33,9 @@
     <div class="chips" id="chips" role="group" aria-label="Filter by status"></div>
     <div id="items" class="grid"></div>
   </main>
-
-  <nav class="bottom" aria-label="Main">
-    <a class="nav on" href="app.html" id="b-lib"></a>
-    <button class="fab" id="b-add" type="button" aria-label="New entry"></button>
-    <a class="nav" href="legacy.html" id="b-classic"></a>
-  </nav>
+  <nav class="bottom" id="bottom" aria-label="Main"></nav>
 </div>
 <div id="toasts" aria-live="polite"></div>
-
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="js/config.js"></script>
 <script type="module" src="js/main.js"></script>
