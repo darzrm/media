@@ -1,16 +1,18 @@
 import { state, STATUS, CATEGORIES, unitLabel, total, rate, saveEntry, deleteRow } from './db.js';
 import { openModal, openMenu, icon, esc, toast } from './ui.js';
-import { cropImage } from './cropper.js';
+import { cropImage, fitImage } from './cropper.js';
+import { searchMeta, SOURCES } from './meta.js';
+import { openExtras } from './extras.js';
 import * as store from './storage.js';
 const RATE_LABEL = ['Slop', 'Horrible', 'Very bad', 'Bad', 'Average', 'Fine', 'Good', 'Great', 'Phenomenal', 'Masterpiece'];
 
 export function openEditor(ex, onChange) {
   const t0 = ex?.tracks[0] || {};
-  const f = { category: ex?.category || 'Anime', status: t0.status || 'planned', rating: ex?.rating || null, cover: ex?.cover_url || null, blob: null, preview: null };
+  const f = { category: ex?.category || 'Anime', status: t0.status || 'planned', rating: ex?.rating || null, cover: ex?.cover_url || null, blob: null, preview: null, rest: (ex?.tracks || []).slice(1).map(t => ({ ...t })), groups: JSON.parse(JSON.stringify(ex?.meta?.rating_groups || [])), alt: null };
   const extra = ex && (ex.tracks.length > 1 || (ex.meta.rating_groups || []).length);
   const m = openModal(`<form id="ef" novalidate>
     <div class="m-head"><h3>${ex ? 'Edit entry' : 'New entry'}</h3><button type="button" class="icon-btn" data-x aria-label="Close">${icon('x')}</button></div>
-    <div class="m-body"><div class="ed">
+    <div class="m-body">${ex ? '' : `<div class="msearch"><div class="row2" style="grid-template-columns:auto 1fr auto"><button type="button" class="select tool" id="ms-src"></button><input id="ms-q" placeholder="Search online to fill details" autocomplete="off"><button type="button" class="btn ghost" id="ms-go">Search</button></div><div id="ms-res" class="ms-res"></div></div>`}<div class="ed">
       <div class="ed-cover"><div class="cov" id="cov"></div><div class="cov-actions">
         <button type="button" class="btn ghost sm" id="pick">${icon('image', 15)}Upload cover</button>
         <button type="button" class="btn ghost sm" id="rm">Remove</button><small id="csize"></small>
@@ -26,7 +28,7 @@ export function openEditor(ex, onChange) {
         <div class="field"><span>Rating</span><div class="rate" id="f-rate"></div><p class="hint" id="rl"></p></div>
         <label class="field"><span>Genres</span><input id="f-gen" placeholder="Drama, Sci-Fi" autocomplete="off"></label>
         <label class="field"><span>Review</span><textarea id="f-rev" rows="3"></textarea></label>
-        ${extra ? '<p class="hint">This entry has extra formats or a unit graph. They are kept as they are. Edit them in Classic view.</p>' : ''}
+        <div class="field"><span>Formats and unit ratings</span><button type="button" class="select" id="f-extra"><span id="ex-sum"></span>${icon('chev', 16)}</button></div>
       </div></div></div>
     <div class="m-foot" id="foot"></div></form>`);
   const $ = s => m.el.querySelector(s);
@@ -38,7 +40,31 @@ export function openEditor(ex, onChange) {
   const paintCat = () => { $('#f-cat').innerHTML = `<span>${esc(f.category)}</span>${icon('chev', 16)}`; $('#lb-prog').textContent = unitLabel(f.category) + 's done'; };
   const paintStatus = () => { $('#f-status').innerHTML = Object.entries(STATUS).map(([k, l]) => `<button type="button" class="opt-b${f.status === k ? ' on' : ''}" data-s="${k}" aria-pressed="${f.status === k}">${l}</button>`).join(''); };
   const paintRate = () => { $('#f-rate').innerHTML = RATE_LABEL.map((_, i) => `<button type="button" class="${f.rating === i + 1 ? 'on' : ''}" data-r="${i + 1}" aria-label="Rate ${i + 1}" aria-pressed="${f.rating === i + 1}">${i + 1}</button>`).join(''); $('#rl').textContent = f.rating ? `${f.rating}/10, ${RATE_LABEL[Math.min(9, Math.max(0, Math.round(f.rating) - 1))]}` : 'Not rated'; };
-  paintCover(); paintCat(); paintStatus(); paintRate();
+  const sum = () => { $('#ex-sum').textContent = `${f.rest.length} extra format${f.rest.length === 1 ? '' : 's'}, ${f.groups.length} rating group${f.groups.length === 1 ? '' : 's'}`; };
+  paintCover(); paintCat(); paintStatus(); paintRate(); sum();
+  $('#f-extra').onclick = () => openExtras({ rest: f.rest, groups: f.groups }, r => { f.rest = r.rest; f.groups = r.groups; sum(); });
+  if (!ex) {
+    let src = 'anime', items = [];
+    const paintSrc = () => { $('#ms-src').innerHTML = `<span>${SOURCES.find(x => x.v === src).l}</span>${icon('chev', 16)}`; };
+    paintSrc(); $('#ms-src').onclick = e => openMenu(e.currentTarget, SOURCES, src, v => { src = v; paintSrc(); });
+    const run = async () => {
+      const q = $('#ms-q').value.trim(); if (!q) return; const res = $('#ms-res'); res.innerHTML = '<p class="hint">Searching…</p>';
+      try { items = await searchMeta(src, q); } catch { res.innerHTML = '<p class="hint">Lookup failed. Check your connection and try again.</p>'; return; }
+      res.innerHTML = items.length ? items.map((it, i) => `<div class="ms-it">${it.cover ? `<img src="${esc(it.cover)}" alt="" loading="lazy">` : `<div class="ph">${icon('image', 16)}</div>`}<div><b>${esc(it.title)}</b><span>${esc(it.category)}${it.total ? ', ' + it.total + ' units' : ''}</span></div><button type="button" class="btn ghost sm" data-i="${i}">Fill</button></div>`).join('') : '<p class="hint">No results. Try another spelling or source.</p>';
+    };
+    $('#ms-go').onclick = run; $('#ms-q').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); run(); } });
+    $('#ms-res').onclick = async e => {
+      const b = e.target.closest('[data-i]'); if (!b) return; const it = items[+b.dataset.i]; b.disabled = true;
+      $('#f-title').value = it.title; if (CATEGORIES.includes(it.category)) { f.category = it.category; paintCat(); }
+      if (it.total) $('#f-total').value = it.total; if (it.genres.length) $('#f-gen').value = it.genres.join(', '); f.alt = it.alt;
+      if (it.cover) {
+        try { f.blob = await fitImage(await (await fetch(it.cover)).blob()); if (f.preview) URL.revokeObjectURL(f.preview); f.preview = URL.createObjectURL(f.blob); $('#csize').textContent = `${Math.round(f.blob.size / 1024)} KB`; }
+        catch { f.blob = null; f.cover = it.cover; toast('Cover is linked from the source, not saved to your storage'); }
+        paintCover();
+      }
+      $('#ms-res').innerHTML = ''; toast('Details filled in');
+    };
+  }
 
   $('#f-cat').onclick = e => openMenu(e.currentTarget, CATEGORIES.map(c => ({ v: c, l: c })), f.category, v => { f.category = v; paintCat(); });
   $('#f-status').onclick = e => { const b = e.target.closest('[data-s]'); if (!b) return; f.status = b.dataset.s; const t = total($('#f-total').value); if (f.status === 'completed') { if (t) $('#f-prog').value = t; if (!$('#f-fin').value) $('#f-fin').value = today(); } paintStatus(); };
@@ -77,7 +103,7 @@ export function openEditor(ex, onChange) {
       let cover = f.cover;
       if (f.blob) cover = uploaded = await store.upload(f.blob, 'covers');
       const saved = await saveEntry({ title, category: f.category, status: f.status, progress: Math.max(0, parseInt($('#f-prog').value, 10) || 0), total: total($('#f-total').value),
-        rating: rate(f.rating), rewatch: Math.max(0, parseInt($('#f-rw').value, 10) || 0), genres: $('#f-gen').value.split(',').map(s => s.trim()).filter(Boolean), review: $('#f-rev').value.trim(), cover, finish: fin }, ex);
+        rating: rate(f.rating), rewatch: Math.max(0, parseInt($('#f-rw').value, 10) || 0), genres: $('#f-gen').value.split(',').map(s => s.trim()).filter(Boolean), review: $('#f-rev').value.trim(), cover, finish: fin, rest: f.rest, groups: f.groups, alt: f.alt || undefined }, ex);
       if (ex?.cover_url && ex.cover_url !== saved.cover_url) await store.removeUrl(ex.cover_url, ex.id).catch(() => {});
       toast(ex ? 'Changes saved' : 'Entry added'); onChange(); m.close();
     } catch (err) {

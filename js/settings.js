@@ -5,8 +5,6 @@ import { cropImage } from './cropper.js';
 import * as store from './storage.js';
 await mountShell('settings.html');
 const $ = id => document.getElementById(id);
-const SW = ['#6c7cff', '#2dd4bf', '#4ade80', '#fbbf24', '#fb923c', '#f472b6', '#a78bfa', '#38bdf8'];
-const hexOk = v => /^#[0-9a-f]{6}$/i.test(v);
 let cur = await loadSettings(), d = { ...cur }, blob = null, prev = null;
 
 $('form').innerHTML = `
@@ -15,8 +13,7 @@ $('form').innerHTML = `
   <div class="field"><span>Icon</span><div class="icon-row"><div class="icon-prev" id="s-prev"></div>
     <div class="seg"><button type="button" class="btn ghost sm" id="s-up">${icon('image', 15)}Upload icon</button><button type="button" class="btn ghost sm" id="s-rm">Use default</button></div><input type="file" id="s-file" accept="image/*" hidden></div>
     <p class="hint">On iPhone the icon is used when you add the site to your home screen. On Android the installed icon stays the default.</p></div></section>
-<section class="panel"><h3>Appearance</h3><p class="sub">Accent color for buttons and highlights.</p>
-  <div class="swatches" id="s-sw"></div><label class="field"><span>Custom color</span><input id="s-hex" maxlength="7" placeholder="#6c7cff" autocomplete="off" spellcheck="false"></label></section>
+<section class="panel"><h3>Theme</h3><p class="sub">All themes are monochrome. Pick one and it applies right away.</p><div class="tcs" id="s-th"></div></section>
 <section class="panel"><h3>Ask AI (Groq)</h3><p class="sub">Create a free key at <a class="lnk" href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a>. It is stored in your private settings table.</p>
   <label class="field"><span>API key</span><input id="s-key" type="password" autocomplete="off" spellcheck="false" placeholder="gsk_..."></label>
   <div class="row2"><label class="field"><span>Fast model</span><input id="s-mf" autocomplete="off" spellcheck="false"></label><label class="field"><span>Deep model</span><input id="s-md" autocomplete="off" spellcheck="false"></label></div>
@@ -26,18 +23,17 @@ $('form').innerHTML = `
   <p class="hint">Need Notes or the unit graph editor? <a class="lnk" href="legacy.html">Open Classic view</a>.</p></section>`;
 
 const prevPaint = () => { const u = prev || d.icon_url; $('s-prev').innerHTML = u ? `<img src="${esc(u)}" alt="">` : icon('lib', 26); $('s-rm').style.display = u ? '' : 'none'; };
-const swPaint = () => { $('s-sw').innerHTML = SW.map(c => `<button type="button" class="sw${d.accent.toLowerCase() === c ? ' on' : ''}" style="--c:${c}" data-c="${c}" aria-label="Accent ${c}" aria-pressed="${d.accent.toLowerCase() === c}"></button>`).join(''); };
-const live = () => { if (!hexOk(d.accent)) return; const n = parseInt(d.accent.slice(1), 16), m = c => Math.round(c + (255 - c) * .22).toString(16).padStart(2, '0'); const r = document.documentElement.style; r.setProperty('--accent', d.accent); r.setProperty('--accent-hi', '#' + m(n >> 16) + m((n >> 8) & 255) + m(n & 255)); };
+const TH = { graphite: ['#0e0e10', '#151517', '#ededee', '#27272b'], midnight: ['#000', '#0a0a0a', '#f2f2f2', '#1f1f1f'], ash: ['#1f1f21', '#272729', '#f0f0f1', '#3a3a3d'], paper: ['#f4f4f2', '#fff', '#161616', '#e0e0dc'], snow: ['#fff', '#fafafa', '#000', '#e4e4e4'] };
+const themePaint = () => { $('s-th').innerHTML = Object.entries(window.MLTheme.THEMES).map(([k, t]) => { const c = k === 'system' ? ['linear-gradient(135deg,#0e0e10 50%,#f4f4f2 50%)', '#888', '#888', '#555'] : TH[k]; return `<button type="button" class="tc${d.theme === k ? ' on' : ''}" data-t="${k}" aria-pressed="${d.theme === k}" style="--b:${c[0]};--s:${c[1]};--t:${c[2]};--l:${c[3]}"><i></i>${t.name}</button>`; }).join(''); };
 const dirty = () => { const x = blob || JSON.stringify(d) !== JSON.stringify(cur); $('save').disabled = !x; $('dirty').textContent = x ? 'You have unsaved changes' : 'All changes saved'; };
-$('s-name').value = d.site_name; $('s-hex').value = d.accent; $('s-key').value = d.groq_key; $('s-mf').value = d.model_fast; $('s-md').value = d.model_deep;
-prevPaint(); swPaint(); dirty();
+$('s-name').value = d.site_name; $('s-key').value = d.groq_key; $('s-mf').value = d.model_fast; $('s-md').value = d.model_deep;
+prevPaint(); themePaint(); dirty();
 
 $('s-name').oninput = e => { d.site_name = e.target.value; dirty(); };
 $('s-key').oninput = e => { d.groq_key = e.target.value.trim(); dirty(); };
 $('s-mf').oninput = e => { d.model_fast = e.target.value.trim(); dirty(); };
 $('s-md').oninput = e => { d.model_deep = e.target.value.trim(); dirty(); };
-$('s-hex').oninput = e => { const v = e.target.value.trim(); if (hexOk(v)) { d.accent = v; swPaint(); live(); dirty(); } };
-$('s-sw').onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; d.accent = b.dataset.c; $('s-hex').value = d.accent; swPaint(); live(); dirty(); };
+$('s-th').onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; d.theme = b.dataset.t; window.MLTheme.apply(d.theme); themePaint(); dirty(); };
 $('s-up').onclick = () => $('s-file').click();
 $('s-rm').onclick = () => { blob = null; if (prev) URL.revokeObjectURL(prev); prev = null; d.icon_url = null; prevPaint(); dirty(); };
 $('s-file').onchange = async e => {
@@ -48,7 +44,6 @@ $('s-file').onchange = async e => {
 
 $('save').onclick = async () => {
   if (!d.site_name.trim()) return toast('Site name cannot be empty', 'error');
-  if (!hexOk(d.accent)) return toast('Color must look like #6c7cff', 'error');
   const btn = $('save'); btn.disabled = true; btn.textContent = 'Saving…'; let up = null;
   try {
     const next = { ...d, site_name: d.site_name.trim() };

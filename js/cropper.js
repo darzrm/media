@@ -31,3 +31,11 @@ export async function cropImage(file, { aspect = 2 / 3, out = [600, 900], title 
     });
   });
 }
+
+// Perkecil gambar (tanpa crop) ke maksimal 600x900 dan kompres jadi WebP.
+export async function fitImage(blob, max = [600, 900]) {
+  const bmp = await createImageBitmap(blob), k = Math.min(1, max[0] / bmp.width, max[1] / bmp.height);
+  const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(bmp, 0, 0, c.width, c.height);
+  return new Promise((res, rej) => c.toBlob(b => b && b.type === 'image/webp' ? res(b) : c.toBlob(j => j ? res(j) : rej(new Error('encode failed')), 'image/jpeg', 0.85), 'image/webp', 0.82));
+}

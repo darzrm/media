@@ -5,8 +5,8 @@ import { mountShell } from './shell.js';
 await mountShell('stats.html');
 const $ = id => document.getElementById(id);
 
-const COL = ['#6c7cff', '#2dd4bf', '#fbbf24', '#f472b6', '#4ade80', '#a78bfa', '#fb923c', '#38bdf8'];
-const SCOL = { completed: '#4ade80', ongoing: '#6c7cff', planned: '#8b93a7', on_hold: '#fbbf24', dropped: '#ff6b7a' };
+const COL = ['var(--c1)', 'var(--c2)', 'var(--c3)', 'var(--c4)', 'var(--c5)', 'var(--c6)'];
+const SCOL = { completed: 'var(--s-completed)', ongoing: 'var(--s-ongoing)', planned: 'var(--s-planned)', on_hold: 'var(--s-on_hold)', dropped: 'var(--s-dropped)' };
 const n0 = n => Number(n).toLocaleString();
 const avgOf = a => a.length ? a.reduce((s, x) => s + x, 0) / a.length : null;
 const one = v => v == null ? '–' : v.toFixed(1);
@@ -20,12 +20,12 @@ function group(rows, keys) {
 const cover = e => e.cover_url ? `<img src="${esc(e.cover_url)}" alt="" loading="lazy" decoding="async">` : `<div class="ph">${icon('image', 26)}</div>`;
 
 function hrows(list, max, color) {
-  return list.map((g, i) => `<div class="hrow" data-tip="${esc(g.k)}: ${g.n}${g.avg != null ? ', avg ' + one(g.avg) : ''}"><span class="nm">${esc(g.k)}</span><span class="tr"><i style="--w:${Math.max(3, g.n / max * 100)}%;--c:${color || COL[i % COL.length]}"></i></span><span class="vl"><b>${g.n}</b>${g.avg != null ? ' · ' + one(g.avg) : ''}</span></div>`).join('');
+  return list.map((g, i) => `<div class="hrow" data-tip="${esc(g.k)}: ${g.n}${g.avg != null ? ', avg ' + one(g.avg) : ''}"><span class="nm">${esc(g.k)}</span><span class="tr"><i style="--w:${Math.max(3, g.n / max * 100)}%;--c:${color || 'var(--c2)'}"></i></span><span class="vl"><b>${g.n}</b>${g.avg != null ? ' · ' + one(g.avg) : ''}</span></div>`).join('');
 }
 
 function donut(list) {
   const R = 54, C = 2 * Math.PI * R, tot = list.reduce((s, g) => s + g.n, 0); let off = 0;
-  const arcs = list.map((g, i) => { const len = g.n / tot * C, s = `<circle cx="75" cy="75" r="${R}" stroke="${COL[i % COL.length]}" stroke-dasharray="${len - 2} ${C - len + 2}" stroke-dashoffset="${-off}" data-tip="${esc(g.k)}: ${g.n}"></circle>`; off += len; return s; }).join('');
+  const arcs = list.map((g, i) => { const len = g.n / tot * C, s = `<circle cx="75" cy="75" r="${R}" style="stroke:${COL[i % COL.length]}" stroke-dasharray="${len - 2} ${C - len + 2}" stroke-dashoffset="${-off}" data-tip="${esc(g.k)}: ${g.n}"></circle>`; off += len; return s; }).join('');
   const legend = list.map((g, i) => `<div class="dotrow" style="--c:${COL[i % COL.length]}"><span class="nm">${esc(g.k)}</span><span class="vl">${g.n}${g.avg != null ? ' · ' + one(g.avg) : ''}</span></div>`).join('');
   return `<div class="donut"><div class="mid"><svg viewBox="0 0 150 150" aria-hidden="true"><circle cx="75" cy="75" r="${R}" stroke="var(--surface-2)"></circle>${arcs}</svg><div><b>${tot}</b><span>titles</span></div></div><div>${legend}</div></div>`;
 }
