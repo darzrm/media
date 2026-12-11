@@ -1,5 +1,5 @@
 import { total } from './db.js';
-export const SOURCES = [{ v: 'anime', l: 'Anime (AniList)' }, { v: 'manga', l: 'Manga (AniList)' }, { v: 'tv', l: 'TV (TVmaze)' }, { v: 'book', l: 'Books (Open Library)' }, { v: 'vn', l: 'Visual novels (VNDB)' }];
+export const SOURCES = [{ v: 'anime', l: 'Anime' }, { v: 'manga', l: 'Manga' }, { v: 'tv', l: 'TV' }, { v: 'book', l: 'Books' }, { v: 'vn', l: 'VN' }];
 const J = { 'Content-Type': 'application/json' };
 
 export async function searchMeta(source, q) {

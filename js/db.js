@@ -98,8 +98,11 @@ export async function patchMany(ids, fn) {
     await Promise.all(list.slice(i, i + 6).map(e => { const f = fromEntry(e); fn(f); return saveEntry(f, e); }));
 }
 
-export const DEFAULTS = { site_name: 'MediaList', icon_url: null, theme: 'graphite', groq_key: '', model_fast: 'llama-3.1-8b-instant', model_deep: 'llama-3.3-70b-versatile' };
-const cacheTheme = s => localStorage.setItem('ml_theme', JSON.stringify({ site_name: s.site_name, icon_url: s.icon_url, theme: s.theme }));
+export const DEFAULTS = { site_name: 'MediaList', icon_url: null, theme: 'graphite', groq_key: '', model_fast: 'llama-3.1-8b-instant', model_deep: 'llama-3.3-70b-versatile',
+  profile_name: '', profile_bio: '', profile_avatar: null, bands: [3, 5, 7, 9], default_view: 'grid', default_sort: 'updated', confirm_delete: true };
+const cacheTheme = s => localStorage.setItem('ml_theme', JSON.stringify({ site_name: s.site_name, icon_url: s.icon_url, theme: s.theme, bands: s.bands, default_view: s.default_view, default_sort: s.default_sort, confirm_delete: s.confirm_delete }));
+export const getCached = () => { try { return JSON.parse(localStorage.getItem('ml_theme')) || {}; } catch { return {}; } };
+export const getBands = () => { const b = getCached().bands; return Array.isArray(b) && b.length === 4 ? b : DEFAULTS.bands; };
 export async function loadSettings() {
   const { data, error } = await sb.from('app_settings').select('data').eq('id', 'main').maybeSingle();
   const s = { ...DEFAULTS, ...(error ? {} : data?.data || {}) }; if (!error) cacheTheme(s); return s;

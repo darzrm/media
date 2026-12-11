@@ -12,7 +12,7 @@ const $ = id => document.getElementById(id);
 $('more').innerHTML = icon('more'); $('add').innerHTML = icon('plus') + 'Add entry'; $('ico-search').innerHTML = icon('search', 16);
 $('v-grid').innerHTML = icon('grid', 16); $('v-list').innerHTML = icon('list', 16);
 const fab = Object.assign(document.createElement('button'), { className: 'fab', type: 'button', ariaLabel: 'New entry', innerHTML: icon('plus', 24) });
-document.querySelector('#bottom .nav:nth-child(2)').after(fab);
+document.querySelector('#bottom .nav:nth-child(3)').after(fab);
 
 const refresh = () => render();
 const add = () => openEditor(null, refresh);

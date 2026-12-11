@@ -1,12 +1,12 @@
 import { sb, loadSettings } from './db.js';
 import { icon, esc } from './ui.js';
-const NAV = [['app.html', 'lib', 'Library'], ['stats.html', 'chart', 'Stats'], ['notes.html', 'note', 'Notes'], ['ai.html', 'spark', 'Ask AI'], ['settings.html', 'cog', 'Settings']];
+const NAV = [['home.html', 'home', 'Home'], ['app.html', 'lib', 'Library'], ['stats.html', 'chart', 'Stats'], ['notes.html', 'note', 'Notes'], ['ai.html', 'spark', 'Ask AI'], ['settings.html', 'cog', 'Settings']];
 
 export async function mountShell(active) {
   const { data: { session } } = await sb.auth.getSession();
   if (!session) { location.replace('index.html'); return null; }
   sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT') location.replace('index.html'); });
-  const link = ([h, i, l]) => `<a class="nav${h === active ? ' on' : ''}" href="${h}"${h === active ? ' aria-current="page"' : ''}>${icon(i)}${l}</a>`;
+  const link = ([h, i, l]) => `<a class="nav${h === active ? ' on' : ''}" href="${h}" title="${l}"${h === active ? ' aria-current="page"' : ''}>${icon(i)}<span class="lbl">${l}</span></a>`;
   let t = {}; try { t = JSON.parse(localStorage.getItem('ml_theme')) || {}; } catch {}
   const brand = t2 => `<span class="mark">${t2.icon_url ? `<img src="${esc(t2.icon_url)}" alt="" width="28" height="28" style="border-radius:8px;object-fit:cover">` : icon('lib', 16)}</span><span>${esc(t2.site_name || 'MediaList')}</span>`;
   const side = document.getElementById('side');

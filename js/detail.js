@@ -1,4 +1,4 @@
-import { STATUS, RATE_LABEL, fromEntry, saveEntry, total } from './db.js';
+import { STATUS, RATE_LABEL, fromEntry, saveEntry, total, getBands } from './db.js';
 import { openModal, icon, esc, toast } from './ui.js';
 import { mountGraph } from './graph.js';
 const fmt = s => s ? new Date(s + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
@@ -36,7 +36,7 @@ export function openDetail(entry, { onEdit, onChange }) {
       ${groups.length ? `<section class="dt-sec"><h4>Unit ratings</h4><div id="gr"></div></section>` : ''}
       ${e.review ? `<section class="dt-sec"><h4>Review</h4><p class="dt-review">${esc(e.review)}</p></section>` : ''}
       ${e.genres.length ? `<section class="dt-sec"><h4>Genres</h4><div class="wrap">${e.genres.map(g => `<span class="chip tag">${esc(g)}</span>`).join('')}</div></section>` : ''}`;
-    const gr = body.querySelector('#gr'); if (gr) mountGraph(gr, groups);
+    const gr = body.querySelector('#gr'); if (gr) mountGraph(gr, groups, getBands());
   };
   paint();
 

@@ -1,8 +1,9 @@
-import { state, STATUS, CATEGORIES } from './db.js';
+import { state, STATUS, CATEGORIES, getCached } from './db.js';
 import { esc, icon, openMenu } from './ui.js';
 const SORTS = [{ v: 'updated', l: 'Recently updated' }, { v: 'rating', l: 'Highest rating' }, { v: 'title', l: 'Title (A to Z)' }];
 const saved = (() => { try { return JSON.parse(localStorage.getItem('ml2_prefs')) || {}; } catch { return {}; } })();
-const q = { search: '', status: 'all', cat: 'all', sort: saved.sort || 'updated', view: saved.view || 'grid' };
+const defs = getCached();
+const q = { search: '', status: 'all', cat: 'all', sort: saved.sort || defs.default_sort || 'updated', view: saved.view || defs.default_view || 'grid' };
 const $ = id => document.getElementById(id);
 const sel = new Set(); let batch = false, lastRows = [];
 const chk = e => batch ? `<span class="chk${sel.has(e.id) ? ' on' : ''}">${icon('check', 14)}</span>` : '';
@@ -35,8 +36,8 @@ export function render() {
   const n = k => all.filter(e => e.status === k).length;
   $('chips').innerHTML = [['all', 'All', all.length], ...Object.entries(STATUS).map(([k, l]) => [k, l, n(k)])]
     .map(([k, l, c]) => `<button type="button" class="chip${q.status === k ? ' on' : ''}" data-s="${k}" aria-pressed="${q.status === k}">${l}<em>${c}</em></button>`).join('');
-  $('cat').innerHTML = `<span>${q.cat === 'all' ? 'All formats' : esc(q.cat)}</span>${icon('chev', 16)}`;
-  $('sort').innerHTML = `<span>${SORTS.find(s => s.v === q.sort).l}</span>${icon('chev', 16)}`;
+  $('cat').innerHTML = `${icon('filter', 16)}<span>${q.cat === 'all' ? 'All formats' : esc(q.cat)}</span>${icon('chev', 16)}`;
+  $('sort').innerHTML = `${icon('sort', 16)}<span>${SORTS.find(s => s.v === q.sort).l}</span>${icon('chev', 16)}`;
   $('v-grid').classList.toggle('on', q.view === 'grid'); $('v-list').classList.toggle('on', q.view === 'list');
   if (!rows.length) {
     grid.innerHTML = all.length
@@ -65,7 +66,7 @@ export function showError(msg, retry) {
 }
 
 export function initLibrary({ onOpen, onAdd }) {
-  $('search').addEventListener('input', e => { q.search = e.target.value; render(); });
+  let t; $('search').addEventListener('input', e => { const v = e.target.value; clearTimeout(t); t = setTimeout(() => { q.search = v; render(); }, 180); });
   $('chips').addEventListener('click', e => { const b = e.target.closest('[data-s]'); if (b) { q.status = b.dataset.s; render(); } });
   $('cat').onclick = e => openMenu(e.currentTarget, [{ v: 'all', l: 'All formats' }, ...CATEGORIES.map(c => ({ v: c, l: c }))], q.cat, v => { q.cat = v; render(); });
   $('sort').onclick = e => openMenu(e.currentTarget, SORTS, q.sort, v => { q.sort = v; store(); render(); });
