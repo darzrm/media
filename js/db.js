@@ -47,6 +47,7 @@ export function buildRow(f, ex) {
     return { id: g.id, name: (g.name || '').trim() || 'Season 1', unit_type: g.unit_type || 'Episode', total_units: n, units };
   });
   const meta = { ...(ex?.meta || {}), tracks: parts, rating_groups: groups, rewatch: f.rewatch, genres: f.genres, review: f.review };
+  if (f.alt?.length) meta.alt_titles = [...new Set([...(ex?.alt || []), ...f.alt])];
   return { title: f.title, category: parts[0].category, status: primary(parts), progress: parts.reduce((s, p) => s + p.progress, 0),
     total_units: parts[0].total_units, unit_label: parts[0].unit_label, rating: rate(f.rating), cover_url: f.cover, metadata_json: meta, updated_at: new Date().toISOString() };
 }
@@ -61,8 +62,17 @@ export async function loadAll() {
   return (state.entries = all.map(norm));
 }
 
+// Editor lama mengirim {category,status,progress,total,rest,groups}; ubah ke bentuk parts agar buildRow bisa memakainya.
+function adapt(f, ex) {
+  const t0 = ex?.tracks?.[0] || {}, same = ex && ex.category === f.category;
+  const first = { ...blankPart(f.category), ...t0, category: f.category, status: f.status, progress: f.progress, total_units: f.total, unit_label: (same && t0.unit_label) || unitLabel(f.category), finish_date: f.finish ?? t0.finish_date ?? '' };
+  const groups = (f.groups || []).map(g => { const units = (g.units || []).filter(u => Number(u.score) > 0);
+    return { id: g.id || uid(), name: g.name || 'Season 1', unit_type: g.unit_type || 'Episode', total: Math.max(1, parseInt(g.total_units, 10) || 0, ...units.map(u => Number(u.num) || 0)), scores: Object.fromEntries(units.map(u => [u.num, String(u.score)])) }; });
+  return { title: f.title, rating: f.rating, cover: f.cover, rewatch: f.rewatch, genres: f.genres, review: f.review, alt: f.alt, parts: [first, ...(f.rest || [])], groups };
+}
+
 export async function saveEntry(f, ex) {
-  const row = buildRow(f, ex);
+  const row = buildRow(f.parts ? f : adapt(f, ex), ex);
   const q = ex ? sb.from('media_logs').update(row).eq('id', ex.id) : sb.from('media_logs').insert([row]);
   const { data, error } = await q.select().single();
   if (error) throw error;

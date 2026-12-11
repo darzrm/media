@@ -4,6 +4,8 @@ const SORTS = [{ v: 'updated', l: 'Recently updated' }, { v: 'rating', l: 'Highe
 const saved = (() => { try { return JSON.parse(localStorage.getItem('ml2_prefs')) || {}; } catch { return {}; } })();
 const q = { search: '', status: 'all', cat: 'all', sort: saved.sort || 'updated', view: saved.view || 'grid' };
 const $ = id => document.getElementById(id);
+const sel = new Set(); let batch = false, lastRows = [];
+const chk = e => batch ? `<span class="chk${sel.has(e.id) ? ' on' : ''}">${icon('check', 14)}</span>` : '';
 const store = () => localStorage.setItem('ml2_prefs', JSON.stringify({ sort: q.sort, view: q.view }));
 
 function filtered() {
@@ -20,14 +22,14 @@ const cover = e => e.cover_url ? `<img src="${esc(e.cover_url)}" alt="" loading=
 function card(e) {
   const c = `style="--c:var(--s-${e.status})"`, pct = e.total ? Math.min(100, Math.round(e.progress / e.total * 100)) : 0;
   const prog = `${e.progress}${e.total ? ' / ' + e.total : ''} ${unitText(e.unit)}`;
-  return `<button class="card" type="button" data-id="${esc(e.id)}" ${c}>
-    <div class="cover">${cover(e)}${e.rating ? `<span class="rt">${e.rating}</span>` : ''}<span class="pill">${STATUS[e.status]}</span></div>
+  return `<button class="card${sel.has(e.id) ? ' sel' : ''}" type="button" data-id="${esc(e.id)}" ${c}>
+    <div class="cover">${cover(e)}${chk(e)}${e.rating ? `<span class="rt">${e.rating}</span>` : ''}<span class="pill">${STATUS[e.status]}</span></div>
     <div class="meta"><b>${esc(e.title)}</b><span>${esc(e.category)}</span><span>${prog}</span>${e.total ? `<i class="prog"><u style="width:${pct}%"></u></i>` : ''}</div>
     <span class="pill">${STATUS[e.status]}</span><span class="lr">${e.rating ? e.rating + ' / 10' : ''}</span></button>`;
 }
 
 export function render() {
-  const all = state.entries, rows = filtered(), grid = $('items');
+  const all = state.entries, rows = filtered(), grid = $('items'); paintBar(rows);
   grid.className = 'grid' + (q.view === 'list' ? ' list' : '');
   $('count').textContent = `${all.length} ${all.length === 1 ? 'title' : 'titles'}${rows.length !== all.length ? `, ${rows.length} shown` : ''}`;
   const n = k => all.filter(e => e.status === k).length;
@@ -45,6 +47,17 @@ export function render() {
   grid.innerHTML = rows.map(card).join('');
 }
 
+function paintBar(rows) {
+  lastRows = rows; const bar = $('bbar'); if (!bar) return;
+  bar.hidden = !batch; $('batch').textContent = batch ? 'Done' : 'Select';
+  $('b-count').textContent = `${sel.size} selected`; $('b-edit').disabled = $('b-del').disabled = !sel.size;
+  $('b-all').textContent = rows.length && rows.every(e => sel.has(e.id)) ? 'Clear' : 'Select all';
+}
+export const isBatch = () => batch;
+export const selectedIds = () => new Set(sel);
+export function setBatch(on) { batch = on; if (!on) sel.clear(); render(); }
+export function selectAllToggle() { const all = lastRows.every(e => sel.has(e.id)); lastRows.forEach(e => all ? sel.delete(e.id) : sel.add(e.id)); render(); }
+
 export function skeleton() { $('items').className = 'grid'; $('items').innerHTML = Array(12).fill('<div class="card sk"><div class="cover"></div></div>').join(''); }
 export function showError(msg, retry) {
   $('items').innerHTML = `<div class="empty"><h3>Could not load your library</h3><p>${esc(msg)}</p><button class="btn ghost" type="button" id="retry">Try again</button></div>`;
@@ -60,10 +73,12 @@ export function initLibrary({ onOpen, onAdd }) {
   $('v-list').onclick = () => { q.view = 'list'; store(); render(); };
   $('items').addEventListener('click', e => {
     const c = e.target.closest('.card[data-id]');
+    if (c && batch) { const id = c.dataset.id; sel.has(id) ? sel.delete(id) : sel.add(id); c.classList.toggle('sel', sel.has(id)); c.querySelector('.chk')?.classList.toggle('on', sel.has(id)); return paintBar(lastRows); }
     if (c) return onOpen(state.entries.find(x => x.id === c.dataset.id));
     if (e.target.closest('[data-add]')) onAdd();
     if (e.target.closest('[data-clear]')) { q.status = 'all'; q.cat = 'all'; q.search = ''; $('search').value = ''; render(); }
   });
   $('items').addEventListener('error', e => { if (e.target.tagName === 'IMG') e.target.replaceWith(Object.assign(document.createElement('div'), { className: 'ph', innerHTML: icon('image', 28) })); }, true);
-  addEventListener('keydown', e => { if (e.key === '/' && !/INPUT|TEXTAREA/.test(document.activeElement.tagName) && !document.querySelector('.overlay')) { e.preventDefault(); $('search').focus(); } });
+  addEventListener('keydown', e => { if (e.key === 'Escape' && batch && !document.querySelector('.overlay,#menu')) return setBatch(false);
+    if (e.key === '/' && !/INPUT|TEXTAREA/.test(document.activeElement.tagName) && !document.querySelector('.overlay')) { e.preventDefault(); $('search').focus(); } });
 }

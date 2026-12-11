@@ -1,5 +1,7 @@
 import { loadAll } from './db.js';
-import { initLibrary, render, skeleton, showError } from './library.js';
+import { initLibrary, render, skeleton, showError, isBatch, setBatch, selectedIds, selectAllToggle } from './library.js';
+import { openDetail } from './detail.js';
+import { openBatch } from './batch.js';
 import { openEditor } from './editor.js';
 import { icon, esc, toast, openMenu, openModal } from './ui.js';
 import * as store from './storage.js';
@@ -14,7 +16,11 @@ document.querySelector('#bottom .nav:nth-child(2)').after(fab);
 
 const refresh = () => render();
 const add = () => openEditor(null, refresh);
-initLibrary({ onOpen: e => openEditor(e, refresh), onAdd: add });
+initLibrary({ onOpen: e => openDetail(e, { onEdit: x => openEditor(x, refresh), onChange: refresh }), onAdd: add });
+$('batch').onclick = () => setBatch(!isBatch());
+$('b-all').onclick = selectAllToggle;
+$('b-edit').onclick = () => openBatch(selectedIds(), () => setBatch(false));
+$('b-del').onclick = () => openBatch(selectedIds(), () => setBatch(false), { del: true });
 $('add').onclick = add; fab.onclick = add;
 
 $('more').onclick = e => openMenu(e.currentTarget, [{ v: 'clean', l: 'Clean up unused files' }, { v: 'reload', l: 'Reload library' }], null, v => v === 'clean' ? cleanup() : load());

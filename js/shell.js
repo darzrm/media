@@ -1,6 +1,6 @@
 import { sb, loadSettings } from './db.js';
 import { icon, esc } from './ui.js';
-const NAV = [['app.html', 'lib', 'Library'], ['stats.html', 'chart', 'Stats'], ['ai.html', 'spark', 'Ask AI'], ['settings.html', 'cog', 'Settings']];
+const NAV = [['app.html', 'lib', 'Library'], ['stats.html', 'chart', 'Stats'], ['notes.html', 'note', 'Notes'], ['ai.html', 'spark', 'Ask AI'], ['settings.html', 'cog', 'Settings']];
 
 export async function mountShell(active) {
   const { data: { session } } = await sb.auth.getSession();
