@@ -21,6 +21,7 @@
       <div><h2>Library</h2><p class="count" id="count">Loading…</p></div>
       <div class="head-actions">
         <button class="icon-btn" id="more" type="button" aria-label="More actions" aria-haspopup="listbox"></button>
+        <button class="btn ghost" id="batch" type="button">Select</button>
         <button class="btn primary" id="add" type="button"></button>
       </div>
     </div>
@@ -33,6 +34,7 @@
     <div class="chips" id="chips" role="group" aria-label="Filter by status"></div>
     <div id="items" class="grid"></div>
   </main>
+  <div class="bbar" id="bbar" hidden><span id="b-count">0 selected</span><span class="grow"></span><button class="btn ghost sm" id="b-all" type="button">Select all</button><button class="btn ghost sm" id="b-edit" type="button" disabled>Edit</button><button class="btn danger sm" id="b-del" type="button" disabled>Delete</button></div>
   <nav class="bottom" id="bottom" aria-label="Main"></nav>
 </div>
 <div id="toasts" aria-live="polite"></div>
