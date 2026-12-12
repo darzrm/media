@@ -116,7 +116,7 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;bac
   .bottom .nav .lbl{display:none}
   .fab{width:48px;height:48px;border-radius:14px;background:var(--accent);color:var(--on-accent);display:grid;place-items:center;flex:none;box-shadow:0 10px 24px -8px rgba(0,0,0,.45)}
   .head-actions .btn{height:38px;width:38px;padding:0}.head-actions .btn .lbl{display:none}.main{padding-top:20px}
-  .tools{gap:8px}.search{flex:1 1 100%;min-width:0}.tool{flex:1 1 0;min-width:0}.view{flex:none}
+  .tools{gap:8px}.search{flex:1 1 100%;min-width:0}.tool{flex:0 0 auto;width:44px;padding:0;justify-content:center;min-width:0}.tool>span,.tool>svg:last-child{display:none}.view{flex:none;margin-left:auto}
   .ed{grid-template-columns:1fr}.ed-cover{display:grid;grid-template-columns:110px 1fr;gap:14px}.cov-actions{margin:0;align-content:end}
   .grid{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}.list .card{grid-template-columns:44px 1fr auto}.list .lr{display:none}
   .overlay{align-items:end;padding:0}.modal{max-width:none;border-radius:18px 18px 0 0;max-height:min(92dvh,calc(var(--mlvh,100vh) - 10px))}
