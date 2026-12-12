@@ -16,7 +16,8 @@ const primary = (tracks, fallback) => {
   for (const k of ['ongoing', 'on_hold', 'planned', 'dropped']) if (s.has(k)) return k;
   return tracks[0]?.status || fallback || 'planned';
 };
-const sumUnits = tracks => { const vals = tracks.map(t => total(t.total_units)).filter(v => v != null); return vals.length ? vals.reduce((a, b) => a + b, 0) : null; };
+// Total gabungan HANYA pasti kalau SEMUA part punya total; kalau satu saja belum diisi, keseluruhan jadi "?" (bukan sekadar menjumlah yang keisi).
+const sumUnits = tracks => tracks.some(t => total(t.total_units) == null) ? null : tracks.reduce((s, t) => s + (total(t.total_units) || 0), 0);
 const joinCats = tracks => [...new Set(tracks.map(t => t.category).filter(Boolean))];
 const uid = () => 'grp_' + Math.random().toString(36).slice(2, 9);
 

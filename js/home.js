@@ -10,10 +10,10 @@ const W = S.home_widgets || { profile: true, stats: true, continue: true, shortc
 
 main.innerHTML = `
   ${W.profile ? `<div class="hhead-wrap"><div class="banner home-banner" id="h-banner"></div>
-    <div class="hhead"><div class="havatar" id="h-ava"></div>
-      <div><h2 id="h-name">Hi</h2><p class="count" id="h-bio"></p></div></div></div>` : ''}
+    <div class="hhead"><div class="havatar" id="h-ava"></div></div>
+    <div class="hid"><h2 id="h-name">Hi</h2><p class="count" id="h-bio"></p></div></div>` : ''}
   ${W.stats ? `<div class="hstats" id="h-stats"></div>` : ''}
-  ${W.continue ? `<section class="panel" id="h-continue-wrap" hidden><h3>Continue</h3><div id="h-continue" class="hrail"></div></section>` : ''}
+  ${W.continue ? `<section class="panel" id="h-continue-wrap" hidden><h3>Continue</h3><div id="h-continue" class="hlist"></div></section>` : ''}
   ${W.shortcuts ? `<section class="panel"><h3>Shortcuts</h3><div class="hgrid" id="h-short"></div></section>` : ''}
   ${!W.profile && !W.stats && !W.continue && !W.shortcuts ? `<section class="panel"><p class="hint">All Home widgets are turned off. Turn some back on in <a class="lnk" href="settings.html">Settings</a>.</p></section>` : ''}`;
 const $ = id => document.getElementById(id);
@@ -48,7 +48,9 @@ function render() {
   if (W.continue) {
     const going = all.filter(e => e.status === 'ongoing').sort((a, b) => new Date(b.updated_at || 0) - new Date(a.updated_at || 0)).slice(0, 10);
     $('h-continue-wrap').hidden = !going.length;
-    $('h-continue').innerHTML = going.map(e => `<button type="button" class="hcard" data-id="${esc(e.id)}">${cover(e)}<b>${esc(e.title)}</b><span>${e.progress}${e.total ? ' / ' + e.total : ' / ?'}</span></button>`).join('');
+    $('h-continue').innerHTML = going.map(e => `<button type="button" class="hlrow" data-id="${esc(e.id)}"><span class="hlcov">${cover(e)}</span>
+      <span class="hlbody"><b>${esc(e.title)}</b><i class="prog${e.total ? '' : ' unk'}"><u style="width:${e.total ? Math.min(100, e.progress / e.total * 100) : 100}%"></u></i></span>
+      <span class="vl">${e.progress} / ${e.total ?? '?'}</span></button>`).join('');
     $('h-continue').onclick = e => { const b = e.target.closest('[data-id]'); if (b) openDetail(all.find(x => x.id === b.dataset.id), { onEdit: x => openEditor(x, refresh), onChange: refresh }); };
   }
 }

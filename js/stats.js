@@ -84,7 +84,7 @@ function render() {
   <section class="panel w5"><h3>Status</h3><p class="sub">Where everything stands.</p>
     <div class="stack">${byStatus.map(s => `<i style="--c:${SCOL[s.k]};flex:${s.n}" data-tip="${STATUS[s.k]}: ${s.n}"></i>`).join('')}</div>
     ${byStatus.map(s => `<div class="dotrow" style="--c:${SCOL[s.k]}"><span class="nm">${STATUS[s.k]}</span><span class="vl">${s.n}</span></div>`).join('')}
-    ${ongoing.length ? `<div class="ongoing"><h4>In progress</h4>${ongoing.map(e => `<div class="og" style="--c:var(--s-ongoing)"><span class="nm">${esc(e.title)}</span><span class="vl">${e.progress}${e.total ? ' / ' + e.total : ''}</span>${e.total ? `<i class="prog"><u style="width:${Math.min(100, e.progress / e.total * 100)}%"></u></i>` : ''}</div>`).join('')}</div>` : ''}</section>
+    ${ongoing.length ? `<div class="ongoing"><h4>In progress</h4>${ongoing.map(e => `<div class="og" style="--c:var(--s-ongoing)"><span class="nm">${esc(e.title)}</span><span class="vl">${e.progress} / ${e.total ?? '?'}</span><i class="prog${e.total ? '' : ' unk'}"><u style="width:${e.total ? Math.min(100, e.progress / e.total * 100) : 100}%"></u></i></div>`).join('')}</div>` : ''}</section>
   <section class="panel"><h3>Highlights</h3><p class="sub">Across every part in your library.</p>
     <div class="hl-grid">
       <div class="hl"><span>Time spent</span><b>${esc(timeTxt)}</b><small>estimated from category durations</small></div>
