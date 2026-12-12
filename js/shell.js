@@ -1,4 +1,4 @@
-import { sb, loadSettings } from './db.js';
+import { sb, loadSettings, loadProfile } from './db.js';
 import { icon, esc } from './ui.js';
 const NAV = [['home.html', 'home', 'Home'], ['app.html', 'lib', 'Library'], ['stats.html', 'chart', 'Stats'], ['notes.html', 'note', 'Notes'], ['ai.html', 'spark', 'Ask AI'], ['settings.html', 'cog', 'Settings']];
 
@@ -14,5 +14,6 @@ export async function mountShell(active) {
   document.getElementById('bottom').innerHTML = NAV.map(link).join('');
   document.getElementById('signout').onclick = async () => { await sb.auth.signOut(); location.replace('index.html'); };
   loadSettings().then(s => { side.querySelector('.brand').innerHTML = brand(s); }).catch(() => {});
+  loadProfile().catch(() => {}); // warm up cache (ml_profile) buat halaman lain, termasuk warna graph
   return session;
 }

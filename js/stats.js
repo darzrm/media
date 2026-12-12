@@ -1,10 +1,11 @@
-import { state, loadAll, STATUS } from './db.js';
+import { state, loadAll, STATUS, loadProfile, total } from './db.js';
 import { icon, esc } from './ui.js';
 
 import { mountShell } from './shell.js';
 await mountShell('stats.html');
 const $ = id => document.getElementById(id);
 
+let DUR = {};
 const COL = ['var(--c1)', 'var(--c2)', 'var(--c3)', 'var(--c4)', 'var(--c5)', 'var(--c6)'];
 const SCOL = { completed: 'var(--s-completed)', ongoing: 'var(--s-ongoing)', planned: 'var(--s-planned)', on_hold: 'var(--s-on_hold)', dropped: 'var(--s-dropped)' };
 const n0 = n => Number(n).toLocaleString();
@@ -31,9 +32,9 @@ function donut(list) {
 }
 
 function render() {
-  const all = state.entries, rows = cat === 'all' ? all : all.filter(e => e.category === cat);
+  const all = state.entries, rows = cat === 'all' ? all : all.filter(e => e.categories.includes(cat));
   $('count').textContent = `${rows.length} ${rows.length === 1 ? 'title' : 'titles'}${cat === 'all' ? '' : ' in ' + cat}`;
-  const cats = group(all, e => [e.category]);
+  const cats = group(all, e => e.categories);
   $('chips').innerHTML = [['all', 'All', all.length], ...cats.map(c => [c.k, c.k, c.n])].map(([k, l, c]) => `<button type="button" class="chip${cat === k ? ' on' : ''}" data-c="${esc(k)}" aria-pressed="${cat === k}">${esc(l)}<em>${c}</em></button>`).join('');
   if (!rows.length) { $('dash').innerHTML = `<div class="panel"><div class="pe">Nothing to chart yet. Add a few titles in the Library first.</div></div>`; return; }
 
@@ -45,9 +46,21 @@ function render() {
   const unitTxt = Object.entries(units).filter(([, v]) => v).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([u, v]) => `${n0(v)} ${u.toLowerCase()}`).join(', ') || 'No progress logged';
   const byStatus = Object.keys(STATUS).map(k => ({ k, n: rows.filter(e => e.status === k).length })).filter(s => s.n);
   const genres = group(rows, e => e.genres).slice(0, 10), gmax = Math.max(1, ...genres.map(g => g.n));
-  const fmts = group(rows, e => [e.category]);
+  const fmts = group(rows, e => e.categories);
   const top = [...rated].sort((a, b) => b.rating - a.rating || b.rewatch - a.rewatch || a.title.localeCompare(b.title)).slice(0, 10);
   const ongoing = rows.filter(e => e.status === 'ongoing').slice(0, 6);
+  const allParts = rows.flatMap(e => e.tracks.map(t => ({ ...t, _title: e.title })));
+  const minutes = allParts.reduce((s, t) => s + (Number(t.progress) || 0) * (DUR[t.category] || 20), 0);
+  const timeTxt = minutes >= 60 ? `${Math.round(minutes / 60)} h` : `${Math.round(minutes)} min`;
+  const withUnits = allParts.filter(t => total(t.total_units));
+  const mostUnits = withUnits.length ? withUnits.reduce((a, b) => (total(b.total_units) > total(a.total_units) ? b : a)) : null;
+  const leastUnits = withUnits.length ? withUnits.reduce((a, b) => (total(b.total_units) < total(a.total_units) ? b : a)) : null;
+  const allGroups = rows.flatMap(e => (e.meta.rating_groups || []).filter(g => (g.units || []).length).map(g => ({ ...g, _title: e.title, _avg: avgOf(g.units.map(u => +u.score)) })));
+  const bestGroup = allGroups.length ? allGroups.reduce((a, b) => (b._avg > a._avg ? b : a)) : null;
+  const worstGroup = allGroups.length ? allGroups.reduce((a, b) => (b._avg < a._avg ? b : a)) : null;
+  let streak = { n: 0, title: '', group: '' };
+  allGroups.forEach(g => { let run = 0, best = 0; [...g.units].sort((a, b) => a.num - b.num).forEach(u => { run = u.score >= 9.5 ? run + 1 : 0; best = Math.max(best, run); }); if (best > streak.n) streak = { n: best, title: g._title, group: g.name || 'Season 1' }; });
+
   const fin = rows.flatMap(e => e.tracks).map(t => String(t.finish_date || '')).filter(d => /^\d{4}-\d{2}/.test(d));
   const now = new Date(), months = Array.from({ length: 12 }, (_, i) => { const d = new Date(now.getFullYear(), now.getMonth() - 11 + i, 1); return { k: d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'), l: d.toLocaleString('en', { month: 'short' }), n: 0 }; });
   fin.forEach(d => { const m = months.find(x => x.k === d.slice(0, 7)); if (m) m.n++; });
@@ -72,6 +85,15 @@ function render() {
     <div class="stack">${byStatus.map(s => `<i style="--c:${SCOL[s.k]};flex:${s.n}" data-tip="${STATUS[s.k]}: ${s.n}"></i>`).join('')}</div>
     ${byStatus.map(s => `<div class="dotrow" style="--c:${SCOL[s.k]}"><span class="nm">${STATUS[s.k]}</span><span class="vl">${s.n}</span></div>`).join('')}
     ${ongoing.length ? `<div class="ongoing"><h4>In progress</h4>${ongoing.map(e => `<div class="og" style="--c:var(--s-ongoing)"><span class="nm">${esc(e.title)}</span><span class="vl">${e.progress}${e.total ? ' / ' + e.total : ''}</span>${e.total ? `<i class="prog"><u style="width:${Math.min(100, e.progress / e.total * 100)}%"></u></i>` : ''}</div>`).join('')}</div>` : ''}</section>
+  <section class="panel"><h3>Highlights</h3><p class="sub">Across every part in your library.</p>
+    <div class="hl-grid">
+      <div class="hl"><span>Time spent</span><b>${esc(timeTxt)}</b><small>estimated from category durations</small></div>
+      ${mostUnits ? `<div class="hl"><span>Longest part</span><b>${total(mostUnits.total_units)} ${(mostUnits.unit_label || 'unit').toLowerCase()}s</b><small>${esc(mostUnits._title)}${mostUnits.name ? ' · ' + esc(mostUnits.name) : ''}</small></div>` : ''}
+      ${leastUnits && leastUnits !== mostUnits ? `<div class="hl"><span>Shortest part</span><b>${total(leastUnits.total_units)} ${(leastUnits.unit_label || 'unit').toLowerCase()}s</b><small>${esc(leastUnits._title)}${leastUnits.name ? ' · ' + esc(leastUnits.name) : ''}</small></div>` : ''}
+      ${bestGroup ? `<div class="hl"><span>Best-rated graph</span><b>${bestGroup._avg.toFixed(2)}</b><small>${esc(bestGroup._title)} · ${esc(bestGroup.name || 'Season 1')}</small></div>` : ''}
+      ${worstGroup && worstGroup !== bestGroup ? `<div class="hl"><span>Lowest-rated graph</span><b>${worstGroup._avg.toFixed(2)}</b><small>${esc(worstGroup._title)} · ${esc(worstGroup.name || 'Season 1')}</small></div>` : ''}
+      ${streak.n >= 2 ? `<div class="hl"><span>Best 9.5+ streak</span><b>${streak.n} in a row</b><small>${esc(streak.title)} · ${esc(streak.group)}</small></div>` : ''}
+    </div></section>
   ${top.length ? `<section class="panel"><h3>Highest rated</h3><p class="sub">Your top ${top.length}.</p><div class="rail">${top.map(e => `<div class="card"><div class="cover">${cover(e)}<span class="rt">${e.rating}</span></div><div class="meta"><b>${esc(e.title)}</b><span>${esc(e.category)}</span></div></div>`).join('')}</div></section>` : ''}`;
   requestAnimationFrame(() => requestAnimationFrame(() => $('dash').classList.add('in')));
 }
@@ -81,4 +103,4 @@ const tip = $('tip');
 document.addEventListener('pointerover', e => { const t = e.target.closest('[data-tip]'); if (!t) return; tip.textContent = t.dataset.tip; const r = t.getBoundingClientRect(); tip.classList.add('on'); tip.style.left = Math.max(8, Math.min(innerWidth - tip.offsetWidth - 8, r.left + r.width / 2 - tip.offsetWidth / 2)) + 'px'; tip.style.top = Math.max(8, r.top - tip.offsetHeight - 8) + 'px'; });
 document.addEventListener('pointerout', e => { if (e.target.closest('[data-tip]')) tip.classList.remove('on'); });
 
-try { await loadAll(); render(); } catch (err) { $('dash').innerHTML = `<div class="panel"><div class="pe">Could not load stats: ${esc(err.message)}</div></div>`; $('count').textContent = ''; }
+try { DUR = (await loadProfile()).formatDurations || {}; await loadAll(); render(); } catch (err) { $('dash').innerHTML = `<div class="panel"><div class="pe">Could not load stats: ${esc(err.message)}</div></div>`; $('count').textContent = ''; }

@@ -8,7 +8,16 @@ export const unitLabel = c => c === 'Movie' ? 'Movie' : ['Manga', 'Manhwa', 'Man
 export const total = v => { const n = Number(v); return Number.isFinite(n) && n > 0 ? Math.round(n) : null; };
 export const rate = v => { const n = Number(v); return Number.isFinite(n) && n > 0 ? Math.min(10, Math.max(1, Math.round(n * 10) / 10)) : null; };
 const list = v => Array.isArray(v) ? v.map(String).filter(Boolean) : typeof v === 'string' ? v.split(',').map(s => s.trim()).filter(Boolean) : [];
-const primary = (tracks, fallback) => { const s = new Set(tracks.map(t => t.status)); for (const k of ['ongoing', 'completed', 'on_hold', 'planned']) if (s.has(k)) return k; return tracks[0]?.status || fallback || 'planned'; };
+// Status gabungan: Completed HANYA kalau semua part completed; selain itu prioritas ongoing > on_hold > planned > dropped.
+const primary = (tracks, fallback) => {
+  if (!tracks.length) return fallback || 'planned';
+  if (tracks.every(t => t.status === 'completed')) return 'completed';
+  const s = new Set(tracks.map(t => t.status));
+  for (const k of ['ongoing', 'on_hold', 'planned', 'dropped']) if (s.has(k)) return k;
+  return tracks[0]?.status || fallback || 'planned';
+};
+const sumUnits = tracks => { const vals = tracks.map(t => total(t.total_units)).filter(v => v != null); return vals.length ? vals.reduce((a, b) => a + b, 0) : null; };
+const joinCats = tracks => [...new Set(tracks.map(t => t.category).filter(Boolean))];
 const uid = () => 'grp_' + Math.random().toString(36).slice(2, 9);
 
 export function norm(row) {
@@ -17,9 +26,11 @@ export function norm(row) {
   meta = meta && typeof meta === 'object' ? meta : {};
   const tracks = Array.isArray(meta.tracks) && meta.tracks.length ? meta.tracks
     : [{ category: row.category || 'Anime', status: row.status || 'ongoing', progress: Number(row.progress) || 0, total_units: total(row.total_units), unit_label: row.unit_label || unitLabel(row.category), start_date: '', finish_date: '' }];
+  const categories = joinCats(tracks);
   return { ...row, meta, tracks, rating: rate(row.rating), status: primary(tracks, row.status),
-    progress: tracks.reduce((s, t) => s + (Number(t.progress) || 0), 0), total: total(tracks[0].total_units),
-    unit: tracks[0].unit_label || unitLabel(row.category), genres: list(meta.genres), tags: list(meta.tags), alt: list(meta.alt_titles),
+    progress: tracks.reduce((s, t) => s + (Number(t.progress) || 0), 0), total: sumUnits(tracks),
+    categories, category: categories.join(', ') || row.category, unit: tracks.length > 1 ? 'unit' : (tracks[0].unit_label || unitLabel(row.category)),
+    genres: list(meta.genres), tags: list(meta.tags), alt: list(meta.alt_titles),
     rewatch: Math.max(0, parseInt(meta.rewatch ?? 0, 10) || 0), review: typeof meta.review === 'string' ? meta.review : '' };
 }
 
@@ -48,8 +59,8 @@ export function buildRow(f, ex) {
   });
   const meta = { ...(ex?.meta || {}), tracks: parts, rating_groups: groups, rewatch: f.rewatch, genres: f.genres, review: f.review };
   if (f.alt?.length) meta.alt_titles = [...new Set([...(ex?.alt || []), ...f.alt])];
-  return { title: f.title, category: parts[0].category, status: primary(parts), progress: parts.reduce((s, p) => s + p.progress, 0),
-    total_units: parts[0].total_units, unit_label: parts[0].unit_label, rating: rate(f.rating), cover_url: f.cover, metadata_json: meta, updated_at: new Date().toISOString() };
+  return { title: f.title, category: joinCats(parts).join(', ') || parts[0].category, status: primary(parts), progress: parts.reduce((s, p) => s + p.progress, 0),
+    total_units: sumUnits(parts), unit_label: parts.length > 1 ? 'unit' : parts[0].unit_label, rating: rate(f.rating), cover_url: f.cover, metadata_json: meta, updated_at: new Date().toISOString() };
 }
 
 export async function loadAll() {
@@ -99,10 +110,9 @@ export async function patchMany(ids, fn) {
 }
 
 export const DEFAULTS = { site_name: 'MediaList', icon_url: null, theme: 'graphite', groq_key: '', model_fast: 'llama-3.1-8b-instant', model_deep: 'llama-3.3-70b-versatile',
-  profile_name: '', profile_bio: '', profile_avatar: null, bands: [3, 5, 7, 9], default_view: 'grid', default_sort: 'updated', confirm_delete: true };
-const cacheTheme = s => localStorage.setItem('ml_theme', JSON.stringify({ site_name: s.site_name, icon_url: s.icon_url, theme: s.theme, bands: s.bands, default_view: s.default_view, default_sort: s.default_sort, confirm_delete: s.confirm_delete }));
+  default_view: 'grid', default_sort: 'updated', confirm_delete: true, home_widgets: { profile: true, stats: true, continue: true, shortcuts: true } };
+const cacheTheme = s => localStorage.setItem('ml_theme', JSON.stringify({ site_name: s.site_name, icon_url: s.icon_url, theme: s.theme, default_view: s.default_view, default_sort: s.default_sort, confirm_delete: s.confirm_delete, home_widgets: s.home_widgets }));
 export const getCached = () => { try { return JSON.parse(localStorage.getItem('ml_theme')) || {}; } catch { return {}; } };
-export const getBands = () => { const b = getCached().bands; return Array.isArray(b) && b.length === 4 ? b : DEFAULTS.bands; };
 export async function loadSettings() {
   const { data, error } = await sb.from('app_settings').select('data').eq('id', 'main').maybeSingle();
   const s = { ...DEFAULTS, ...(error ? {} : data?.data || {}) }; if (!error) cacheTheme(s); return s;
@@ -111,4 +121,53 @@ export async function saveSettings(patch) {
   const next = { ...(await loadSettings()), ...patch };
   const { error } = await sb.from('app_settings').upsert({ id: 'main', data: next, updated_at: new Date().toISOString() });
   if (error) throw error; cacheTheme(next); return next;
+}
+
+// ---- Profil: pakai tabel site_profile yang SUDAH ADA (jangan bikin sistem baru).
+// Kolom utama: name, bio, avatar, banner, handle. Kolom socials (jsonb) menyimpan dua
+// entri lama: _type:"profile_ext" (duplikat profil buat Classic view) dan
+// _type:"system_prefs" (warna graph + durasi tonton per kategori).
+export const DEFAULT_GRAPH_COLORS = [
+  { key: 't95', min: 9.5, label: '9.5 – 10.0', bg: '#00b7ff', text: '#ffffff' },
+  { key: 't90', min: 9, label: '9.0 – 9.4', bg: '#1c5918', text: '#ffffff' },
+  { key: 't80', min: 8, label: '8.0 – 8.9', bg: '#178c11', text: '#000000' },
+  { key: 't70', min: 7, label: '7.0 – 7.9', bg: '#cccc41', text: '#000000' },
+  { key: 't55', min: 5.5, label: '5.5 – 6.9', bg: '#ea580c', text: '#000000' },
+  { key: 't00', min: 0.01, label: '0.1 – 5.4', bg: '#b91c1c', text: '#000000' }
+];
+export const MONO_GRAPH_COLORS = DEFAULT_GRAPH_COLORS.map((b, i) => ({ ...b, bg: `var(--c${i + 1})`, text: 'var(--on-accent)' }));
+export const DEFAULT_DURATIONS = { Anime: 24, Manga: 10, Manhwa: 10, Manhua: 10, Novel: 35, 'Light Novel': 35, 'Web Novel': 25, Movie: 120, 'TV Show': 45, 'Visual Novel': 60 };
+
+const profileCache = p => localStorage.setItem('ml_profile', JSON.stringify({ name: p.name, bio: p.bio, avatar: p.avatar, banner: p.banner, handle: p.handle }));
+export const getCachedProfile = () => { try { return JSON.parse(localStorage.getItem('ml_profile')) || {}; } catch { return {}; } };
+
+export async function loadProfile() {
+  const { data, error } = await sb.from('site_profile').select('*').eq('id', 'main').maybeSingle();
+  if (error || !data) return { name: '', bio: '', avatar: null, banner: null, handle: '', graphColors: DEFAULT_GRAPH_COLORS, formatDurations: DEFAULT_DURATIONS };
+  const socials = Array.isArray(data.socials) ? data.socials : [];
+  const prefs = socials.find(x => x && x._type === 'system_prefs') || {};
+  const p = { name: data.name || '', bio: data.bio || '', avatar: data.avatar || null, banner: data.banner || null, handle: data.handle || '',
+    graphColors: Array.isArray(prefs.graphColors) && prefs.graphColors.length ? prefs.graphColors : DEFAULT_GRAPH_COLORS,
+    formatDurations: prefs.formatDurations && typeof prefs.formatDurations === 'object' ? { ...DEFAULT_DURATIONS, ...prefs.formatDurations } : DEFAULT_DURATIONS };
+  profileCache(p); return p;
+}
+
+export async function saveProfile(patch) {
+  const { data } = await sb.from('site_profile').select('*').eq('id', 'main').maybeSingle();
+  const row = data || { id: 'main' };
+  const next = { name: patch.name ?? row.name ?? '', bio: patch.bio ?? row.bio ?? '', avatar: patch.avatar !== undefined ? patch.avatar : row.avatar ?? null,
+    banner: patch.banner !== undefined ? patch.banner : row.banner ?? null, handle: patch.handle ?? row.handle ?? '' };
+  const socials = Array.isArray(row.socials) ? [...row.socials] : [];
+  const extI = socials.findIndex(x => x && x._type === 'profile_ext');
+  const ext = { _type: 'profile_ext', name: next.name, bio: next.bio, handle: next.handle, avatar_url: next.avatar, banner_url: next.banner };
+  if (extI >= 0) socials[extI] = ext; else socials.push(ext);
+  if (patch.graphColors || patch.formatDurations) {
+    const prefI = socials.findIndex(x => x && x._type === 'system_prefs');
+    const prevPrefs = prefI >= 0 ? socials[prefI] : { _type: 'system_prefs' };
+    const prefs = { ...prevPrefs, graphColors: patch.graphColors || prevPrefs.graphColors || DEFAULT_GRAPH_COLORS, formatDurations: patch.formatDurations || prevPrefs.formatDurations || DEFAULT_DURATIONS };
+    if (prefI >= 0) socials[prefI] = prefs; else socials.push(prefs);
+  }
+  const { data: saved, error } = await sb.from('site_profile').upsert({ ...row, ...next, socials, updated_at: new Date().toISOString() }).select().single();
+  if (error) throw error;
+  return loadProfile();
 }

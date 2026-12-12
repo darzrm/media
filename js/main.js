@@ -9,10 +9,8 @@ import * as store from './storage.js';
 import { mountShell } from './shell.js';
 await mountShell('app.html');
 const $ = id => document.getElementById(id);
-$('more').innerHTML = icon('more'); $('add').innerHTML = icon('plus') + 'Add entry'; $('ico-search').innerHTML = icon('search', 16);
+$('more').innerHTML = icon('more'); $('add').innerHTML = icon('plus', 16) + '<span class="lbl">Add entry</span>'; $('batch').innerHTML = icon('check', 16) + '<span class="lbl">Select</span>'; $('ico-search').innerHTML = icon('search', 16);
 $('v-grid').innerHTML = icon('grid', 16); $('v-list').innerHTML = icon('list', 16);
-const fab = Object.assign(document.createElement('button'), { className: 'fab', type: 'button', ariaLabel: 'New entry', innerHTML: icon('plus', 24) });
-document.querySelector('#bottom .nav:nth-child(3)').after(fab);
 
 const refresh = () => render();
 const add = () => openEditor(null, refresh);
@@ -21,7 +19,7 @@ $('batch').onclick = () => setBatch(!isBatch());
 $('b-all').onclick = selectAllToggle;
 $('b-edit').onclick = () => openBatch(selectedIds(), () => setBatch(false));
 $('b-del').onclick = () => openBatch(selectedIds(), () => setBatch(false), { del: true });
-$('add').onclick = add; fab.onclick = add;
+$('add').onclick = add;
 
 $('more').onclick = e => openMenu(e.currentTarget, [{ v: 'clean', l: 'Clean up unused files' }, { v: 'reload', l: 'Reload library' }], null, v => v === 'clean' ? cleanup() : load());
 

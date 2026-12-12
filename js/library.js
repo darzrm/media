@@ -1,6 +1,6 @@
 import { state, STATUS, CATEGORIES, getCached } from './db.js';
 import { esc, icon, openMenu } from './ui.js';
-const SORTS = [{ v: 'updated', l: 'Recently updated' }, { v: 'rating', l: 'Highest rating' }, { v: 'title', l: 'Title (A to Z)' }];
+const SORTS = [{ v: 'updated', l: 'Recently updated' }, { v: 'rating', l: 'Highest rating' }, { v: 'progress', l: 'Progress' }, { v: 'title', l: 'Title (A to Z)' }, { v: 'title_desc', l: 'Title (Z to A)' }];
 const saved = (() => { try { return JSON.parse(localStorage.getItem('ml2_prefs')) || {}; } catch { return {}; } })();
 const defs = getCached();
 const q = { search: '', status: 'all', cat: 'all', sort: saved.sort || defs.default_sort || 'updated', view: saved.view || defs.default_view || 'grid' };
@@ -11,9 +11,11 @@ const store = () => localStorage.setItem('ml2_prefs', JSON.stringify({ sort: q.s
 
 function filtered() {
   const s = q.search.trim().toLowerCase();
-  const r = state.entries.filter(e => (q.status === 'all' || e.status === q.status) && (q.cat === 'all' || e.category === q.cat)
+  const r = state.entries.filter(e => (q.status === 'all' || e.status === q.status) && (q.cat === 'all' || e.categories.includes(q.cat))
     && (!s || [e.title, ...e.alt, ...e.genres, ...e.tags].some(x => String(x).toLowerCase().includes(s))));
-  const by = { updated: (a, b) => new Date(b.updated_at || 0) - new Date(a.updated_at || 0), rating: (a, b) => (b.rating ?? -1) - (a.rating ?? -1) || a.title.localeCompare(b.title), title: (a, b) => a.title.localeCompare(b.title) };
+  const pct = e => e.total ? e.progress / e.total : (e.progress > 0 ? 0.0001 : -1);
+  const by = { updated: (a, b) => new Date(b.updated_at || 0) - new Date(a.updated_at || 0), rating: (a, b) => (b.rating ?? -1) - (a.rating ?? -1) || a.title.localeCompare(b.title),
+    progress: (a, b) => pct(b) - pct(a) || a.title.localeCompare(b.title), title: (a, b) => a.title.localeCompare(b.title), title_desc: (a, b) => b.title.localeCompare(a.title) };
   return r.sort(by[q.sort]);
 }
 const UNITS = { eps: 'episodes', ep: 'episodes', ch: 'chapters', chap: 'chapters', vol: 'volumes' };
@@ -22,10 +24,10 @@ const cover = e => e.cover_url ? `<img src="${esc(e.cover_url)}" alt="" loading=
 
 function card(e) {
   const c = `style="--c:var(--s-${e.status})"`, pct = e.total ? Math.min(100, Math.round(e.progress / e.total * 100)) : 0;
-  const prog = `${e.progress}${e.total ? ' / ' + e.total : ''} ${unitText(e.unit)}`;
-  return `<button class="card${sel.has(e.id) ? ' sel' : ''}" type="button" data-id="${esc(e.id)}" ${c}>
+  const showBar = e.progress > 0 || e.total;
+  return `<button class="card${sel.has(e.id) ? ' sel' : ''}" type="button" data-id="${esc(e.id)}" ${c} aria-label="${esc(e.title)}, ${STATUS[e.status]}${e.rating ? ', rated ' + e.rating + ' of 10' : ''}">
     <div class="cover">${cover(e)}${chk(e)}${e.rating ? `<span class="rt">${e.rating}</span>` : ''}<span class="pill">${STATUS[e.status]}</span></div>
-    <div class="meta"><b>${esc(e.title)}</b><span>${esc(e.category)}</span><span>${prog}</span>${e.total ? `<i class="prog"><u style="width:${pct}%"></u></i>` : ''}</div>
+    <div class="meta"><b>${esc(e.title)}</b>${showBar ? `<i class="prog${e.total ? '' : ' unk'}"><u style="width:${pct}%"></u></i>` : ''}</div>
     <span class="pill">${STATUS[e.status]}</span><span class="lr">${e.rating ? e.rating + ' / 10' : ''}</span></button>`;
 }
 

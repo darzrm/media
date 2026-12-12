@@ -1,3 +1,14 @@
+// Ukur tinggi layar yang BENERAN kelihatan (bukan cuma dvh) supaya modal tidak
+// pernah kepotong, bahkan di browser yang tidak mengecilkan viewport saat keyboard muncul.
+function setVH() {
+  const h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  document.documentElement.style.setProperty('--mlvh', h + 'px');
+}
+setVH();
+addEventListener('resize', setVH);
+window.visualViewport?.addEventListener('resize', setVH);
+window.visualViewport?.addEventListener('scroll', setVH);
+
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const P = {plus:'M12 5v14M5 12h14',search:'M21 21l-4.3-4.3M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14z',grid:'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',list:'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',x:'M18 6L6 18M6 6l12 12',image:'M4 5h16v14H4zM8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM20 16l-5-5-9 8',trash:'M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14',more:'M5 12h.01M12 12h.01M19 12h.01',lib:'M4 4h4v16H4zM10 4h4v16h-4zM17 5l3.5 1-4 14-3.5-1z',apps:'M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM14 14h5v5h-5z',out:'M9 21H5V3h4M16 17l5-5-5-5M21 12H9',chev:'M6 9l6 6 6-6',check:'M5 12l5 5L20 7',spark:'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z',cog:'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6',edit:'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z',note:'M6 3h9l5 5v13H6zM14 3v6h6M9 13h8M9 17h6',link:'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',chart:'M4 20V11M10 20V4M16 20v-6M22 20H2',broom:'M19 3l-7 7M9 11l4 4M4 20c3 0 6-1 8-5l-4-4c-4 2-5 5-5 9z',filter:'M4 5h16l-6 8v6l-4-2v-4z',sort:'M7 4v16M7 4l-3 3M7 4l3 3M17 20V4M17 20l-3-3M17 20l3-3',home:'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10',rows:'M4 6h16M4 12h16M4 18h16',close:'M18 6L6 18M6 6l12 12'};
 export const icon = (n, s = 18) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[n]}"/></svg>`;

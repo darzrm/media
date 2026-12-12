@@ -1,10 +1,11 @@
 import { esc, icon } from './ui.js';
 const W = 600, H = 230, L = 30, R = 12, T = 12, B = 28, DASH = ['', '7 4', '2 4', '10 4 2 4'], SHADE = ['var(--c1)', 'var(--c3)', 'var(--c2)', 'var(--c4)'];
-const DEF_BANDS = [3, 5, 7, 9]; // batas atas tiap warna; sisanya pakai warna terakhir
-const colorFor = (score, bands) => { const i = bands.findIndex(b => score <= b); return `var(--c${(i < 0 ? bands.length : i) + 1})`; };
+// bands: [{min,bg,text}, ...] diurutkan dari min TERTINGGI ke terendah (format situs lama)
+const colorFor = (score, bands) => bands.find(b => score >= b.min) || bands[bands.length - 1] || { bg: 'var(--c3)', text: 'var(--on-accent)' };
 
 // Grafik garis atau grid nilai per unit. groups (format sama dengan situs lama): [{name, unit_type, total_units, units:[{num,score}]}]
-export function mountGraph(box, groups, bands = DEF_BANDS) {
+export function mountGraph(box, groups, bands) {
+  bands = Array.isArray(bands) && bands.length ? bands : [{ min: 0, bg: 'var(--c3)', text: 'var(--on-accent)' }];
   const gs = groups.filter(g => (g.units || []).length);
   if (!gs.length) { box.innerHTML = ''; return; }
   let pick = -1, mode = localStorage.getItem('ml_gmode') === 'grid' ? 'grid' : 'line';
@@ -28,7 +29,7 @@ export function mountGraph(box, groups, bands = DEF_BANDS) {
   const drawGrid = vis => {
     const blocks = vis.map(g => {
       const map = new Map(g.units.map(u => [u.num, u.score])), n = Math.max(Number(g.total_units) || 0, ...map.keys(), 1);
-      const cells = Array.from({ length: n }, (_, k) => { const s = map.get(k + 1); return s ? `<span class="gcell" style="background:${colorFor(s, bands)}" data-tip="${esc(g.name || 'Season 1')}, ${esc(g.unit_type || 'Episode')} ${k + 1}: ${s}">${s}</span>` : `<span class="gcell empty">${k + 1}</span>`; }).join('');
+      const cells = Array.from({ length: n }, (_, k) => { const s = map.get(k + 1); if (!s) return `<span class="gcell empty">${k + 1}</span>`; const c = colorFor(s, bands); return `<span class="gcell" style="background:${c.bg};color:${c.text}" data-tip="${esc(g.name || 'Season 1')}, ${esc(g.unit_type || 'Episode')} ${k + 1}: ${s}">${s}</span>`; }).join('');
       return `${vis.length > 1 ? `<p class="hint" style="margin-bottom:6px">${esc(g.name || 'Season 1')}</p>` : ''}<div class="gcells">${cells}</div>`;
     }).join('<div style="height:10px"></div>');
     const all = vis.flatMap(g => g.units.map(u => +u.score)), avg = all.length ? all.reduce((a, b) => a + b, 0) / all.length : 0;
