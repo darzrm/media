@@ -1455,6 +1455,57 @@ function toggleDashboardWidget(widgetId) {
   refreshIcons();
 }
 
+function getCombinedProgress(tracks) {
+  const list = Array.isArray(tracks) ? tracks : [];
+  let prog = 0;
+  let max = 0;
+  let allMax = list.length > 0;
+  list.forEach(t => {
+    const p = Number(t.progress) || 0;
+    const tot = sanitizeTotalUnits(t.total_units);
+    if (tot) {
+      max += tot;
+      prog += t.status === 'completed' ? Math.max(p, tot) : p;
+    } else {
+      allMax = false;
+      prog += p;
+    }
+  });
+  const labels = [...new Set(list.map(t => t.unit_label || getDefaultUnitLabel(t.category)))];
+  const label = labels.length === 1 ? labels[0] : 'Units';
+  const pct = allMax && max > 0 ? Math.min(100, Math.round((prog / max) * 100)) : 100;
+  return { prog, max, allMax: allMax && max > 0, pct, label, count: list.length };
+}
+
+function formatCombinedProgressText(c) {
+  const lbl = c.label || 'Units';
+  const plural = c.prog !== 1 && !/s$/i.test(lbl) ? 's' : '';
+  if (c.allMax) return `${c.prog} / ${c.max} ${lbl}${c.max !== 1 && !/s$/i.test(lbl) ? 's' : ''}`;
+  if (c.count > 1) return `${c.prog} / ? ${lbl}${/s$/i.test(lbl) ? '' : 's'}`;
+  return `${c.prog} ${lbl}${plural}`;
+}
+
+function formatCombinedProgressCompact(c) {
+  if (c.allMax) return `${c.prog}/${c.max}`;
+  return c.count > 1 ? `${c.prog}/?` : `${c.prog}u`;
+}
+
+function buildCombinedProgressHtml(tracks) {
+  const c = getCombinedProgress(tracks);
+  const rightBadge = c.allMax ? `${c.pct}%` : 'Ongoing';
+  return `
+    <div style="display:flex; flex-direction:column; gap:4px; margin-top:4px;">
+      <div class="home-spotlight-prog-row">
+        <span>${escapeHtml(formatCombinedProgressText(c))}</span>
+        <span>${rightBadge}</span>
+      </div>
+      <div class="progress-track-bar">
+        <div class="progress-track-fill ${!c.allMax ? 'unknown-total' : ''}" style="width:${c.pct}%;"></div>
+      </div>
+    </div>
+  `;
+}
+
 function buildMultiTrackBarsHtml(tracks, maxVisible = 4) {
   const list = tracks.slice(0, maxVisible);
   const extraCount = tracks.length - list.length;
@@ -1571,31 +1622,23 @@ function renderHome() {
             <div class="home-spotlight-info">
               <div class="home-spotlight-tag">
                 <i data-lucide="play"></i>
-                <span>Active Spotlight${visibleLeadTracks.length > 1 ? ` · ${visibleLeadTracks.length} Tracks` : ''}</span>
+                <span>Active Spotlight${lead.tracks.length > 1 ? ` · ${lead.tracks.length} Parts` : ''}</span>
               </div>
               <div class="home-spotlight-title">${escapeHtml(lead.title)}</div>
               <div class="home-spotlight-meta">${escapeHtml(leadCats)}${lead.rating ? ` · ${formatOverallRatingFull(lead.rating)}` : ''}</div>
-              ${buildMultiTrackBarsHtml(visibleLeadTracks, 4)}
+              ${buildCombinedProgressHtml(lead.tracks)}
             </div>
           </article>
 
           <div class="home-queue-list">
             ${queueList.length > 0 ? queueList.map(item => {
-              const activeTrks = item.tracks.filter(tr => tr.status === 'ongoing');
-              const trks = activeTrks.length > 0 ? activeTrks : item.tracks;
-              const badgeStr = trks.map(t => `${trks.length > 1 ? t.category + ' ' : ''}${formatTrackProgressCompact(t)}`).join(' · ');
-
-              const miniBars = trks.slice(0, 3).map(t => {
-                const prog = Number(t.progress) || 0;
-                const tot = sanitizeTotalUnits(t.total_units);
-                const hasMax = Boolean(tot && tot > 0);
-                const pct = hasMax ? Math.min(100, Math.round((prog / tot) * 100)) : 100;
-                return `
-                  <div class="progress-track-bar" title="${escapeHtml(t.category)}: ${escapeHtml(formatTrackProgressText(t))}">
-                    <div class="progress-track-fill ${!hasMax ? 'unknown-total' : ''}" style="width:${pct}%;"></div>
-                  </div>
-                `;
-              }).join('');
+              const comb = getCombinedProgress(item.tracks);
+              const badgeStr = formatCombinedProgressCompact(comb);
+              const miniBars = `
+                <div class="progress-track-bar" title="${escapeHtml(formatCombinedProgressText(comb))}">
+                  <div class="progress-track-fill ${!comb.allMax ? 'unknown-total' : ''}" style="width:${comb.pct}%;"></div>
+                </div>
+              `;
 
               return `
                 <article class="home-media-card" onclick="openDetailModal('${item.id}')">
@@ -4029,26 +4072,26 @@ function renderStatsOverviewTab(container) {
   const catList = Object.entries(categoryStats).sort((a, b) => b[1].count - a[1].count);
 
   container.innerHTML = `
-    <div class="home-kpi-strip">
-      <div class="stat-mini-card">
-        <div class="stat-mini-val">${total}</div>
-        <div class="stat-mini-label">Total Archive Entries</div>
+    <div class="stat-band" style="--n:5;">
+      <div class="stat-band-item">
+        <div class="stat-band-val">${total}</div>
+        <div class="stat-band-label">Total Archive Entries</div>
       </div>
-      <div class="stat-mini-card">
-        <div class="stat-mini-val">${meanRating}</div>
-        <div class="stat-mini-label">Mean Rating (${ratedEntries.length} rated)</div>
+      <div class="stat-band-item">
+        <div class="stat-band-val">${meanRating}</div>
+        <div class="stat-band-label">Mean Rating (${ratedEntries.length} rated)</div>
       </div>
-      <div class="stat-mini-card">
-        <div class="stat-mini-val">${medianRating}</div>
-        <div class="stat-mini-label">Median Rating</div>
+      <div class="stat-band-item">
+        <div class="stat-band-val">${medianRating}</div>
+        <div class="stat-band-label">Median Rating</div>
       </div>
-      <div class="stat-mini-card">
-        <div class="stat-mini-val">${totalUnits.toLocaleString()}</div>
-        <div class="stat-mini-label">Units (${totalHours.toLocaleString()} hrs)</div>
+      <div class="stat-band-item">
+        <div class="stat-band-val">${totalUnits.toLocaleString()}</div>
+        <div class="stat-band-label">Units (${totalHours.toLocaleString()} hrs)</div>
       </div>
-      <div class="stat-mini-card">
-        <div class="stat-mini-val">${totalRewatches}</div>
-        <div class="stat-mini-label">Total Rewatches</div>
+      <div class="stat-band-item">
+        <div class="stat-band-val">${totalRewatches}</div>
+        <div class="stat-band-label">Total Rewatches</div>
       </div>
     </div>
 
@@ -4156,13 +4199,13 @@ function renderStatsPeaksExplorerTab(container) {
         <span class="unit-pill">${filtered.length} Streaks Found · Max Run: ${longestRun} units</span>
       </div>
 
-      <div class="explorer-controls-bar">
-        <div class="search-wrap" style="min-width:170px;">
+      <div class="explorer-controls-bar" style="--cols:4;">
+        <div class="search-wrap">
           <i data-lucide="search" class="input-icon"></i>
           <input type="text" class="input" placeholder="Filter by title or season..." value="${escapeHtml(peaksExplorerState.search)}" oninput="updatePeaksExplorer('search', this.value)">
         </div>
 
-        <div class="c-select" style="width:136px;" data-cselect="peaksCat">
+        <div class="c-select" data-cselect="peaksCat">
           <input type="hidden" value="${escapeHtml(peaksExplorerState.category)}">
           <button type="button" class="c-trigger" style="height:32px; font-size:12px;" onclick="toggleCSelect('peaksCat', event)">
             <span>${peaksExplorerState.category === 'all' ? 'All Formats' : escapeHtml(peaksExplorerState.category)}</span>
@@ -4176,7 +4219,7 @@ function renderStatsPeaksExplorerTab(container) {
           </div>
         </div>
 
-        <div class="c-select" style="width:128px;" data-cselect="peaksThresh">
+        <div class="c-select" data-cselect="peaksThresh">
           <input type="hidden" value="${peaksExplorerState.threshold}">
           <button type="button" class="c-trigger" style="height:32px; font-size:12px;" onclick="toggleCSelect('peaksThresh', event)">
             <span>Score ≥ ${peaksExplorerState.threshold.toFixed(1)}</span>
@@ -4189,7 +4232,7 @@ function renderStatsPeaksExplorerTab(container) {
           </div>
         </div>
 
-        <div class="c-select" style="width:125px;" data-cselect="peaksMinLen">
+        <div class="c-select" data-cselect="peaksMinLen">
           <input type="hidden" value="${peaksExplorerState.minStreakLen}">
           <button type="button" class="c-trigger" style="height:32px; font-size:12px;" onclick="toggleCSelect('peaksMinLen', event)">
             <span>Min ${peaksExplorerState.minStreakLen}+ Units</span>
@@ -4202,15 +4245,15 @@ function renderStatsPeaksExplorerTab(container) {
           </div>
         </div>
 
-        <div class="c-select" style="width:138px;" data-cselect="peaksSort">
+        <div class="c-select" data-cselect="peaksSort">
           <input type="hidden" value="${peaksExplorerState.sortBy}">
           <button type="button" class="c-trigger" style="height:32px; font-size:12px;" onclick="toggleCSelect('peaksSort', event)">
-            <span>Sort: ${peaksExplorerState.sortBy === 'avg' ? 'Mean Score' : (peaksExplorerState.sortBy === 'title' ? 'Title' : 'Streak Length')}</span>
+            <span>Sort: ${peaksExplorerState.sortBy === 'avg' ? 'Mean' : (peaksExplorerState.sortBy === 'title' ? 'Title' : 'Length')}</span>
             <i data-lucide="chevron-down"></i>
           </button>
           <div class="c-menu right-align" onclick="event.stopPropagation()">
-            <div class="c-opt ${peaksExplorerState.sortBy === 'length' ? 'active' : ''}" data-val="length" onclick="pickCSelect('peaksSort','length',v=>updatePeaksExplorer('sortBy',v),'Sort: Streak Length')">Sort: Streak Length</div>
-            <div class="c-opt ${peaksExplorerState.sortBy === 'avg' ? 'active' : ''}" data-val="avg" onclick="pickCSelect('peaksSort','avg',v=>updatePeaksExplorer('sortBy',v),'Sort: Mean Score')">Sort: Mean Score</div>
+            <div class="c-opt ${peaksExplorerState.sortBy === 'length' ? 'active' : ''}" data-val="length" onclick="pickCSelect('peaksSort','length',v=>updatePeaksExplorer('sortBy',v),'Sort: Length')">Sort: Length</div>
+            <div class="c-opt ${peaksExplorerState.sortBy === 'avg' ? 'active' : ''}" data-val="avg" onclick="pickCSelect('peaksSort','avg',v=>updatePeaksExplorer('sortBy',v),'Sort: Mean')">Sort: Mean</div>
             <div class="c-opt ${peaksExplorerState.sortBy === 'title' ? 'active' : ''}" data-val="title" onclick="pickCSelect('peaksSort','title',v=>updatePeaksExplorer('sortBy',v),'Sort: Title')">Sort: Title</div>
           </div>
         </div>
@@ -4295,13 +4338,13 @@ function renderStatsUnitsExplorerTab(container) {
         <span class="unit-pill">${filtered.length} of ${allUnits.length} Rated Units</span>
       </div>
 
-      <div class="explorer-controls-bar">
-        <div class="search-wrap" style="min-width:170px;">
+      <div class="explorer-controls-bar" style="--cols:3;">
+        <div class="search-wrap">
           <i data-lucide="search" class="input-icon"></i>
           <input type="text" class="input" placeholder="Search title or episode..." value="${escapeHtml(unitsExplorerState.search)}" oninput="updateUnitsExplorer('search', this.value)">
         </div>
 
-        <div class="c-select" style="width:136px;" data-cselect="unitsCat">
+        <div class="c-select" data-cselect="unitsCat">
           <input type="hidden" value="${escapeHtml(unitsExplorerState.category)}">
           <button type="button" class="c-trigger" style="height:32px; font-size:12px;" onclick="toggleCSelect('unitsCat', event)">
             <span>${unitsExplorerState.category === 'all' ? 'All Formats' : escapeHtml(unitsExplorerState.category)}</span>
@@ -4315,7 +4358,7 @@ function renderStatsUnitsExplorerTab(container) {
           </div>
         </div>
 
-        <div class="c-select" style="width:128px;" data-cselect="unitsMinScore">
+        <div class="c-select" data-cselect="unitsMinScore">
           <input type="hidden" value="${unitsExplorerState.minScore}">
           <button type="button" class="c-trigger" style="height:32px; font-size:12px;" onclick="toggleCSelect('unitsMinScore', event)">
             <span>Score ≥ ${unitsExplorerState.minScore.toFixed(1)}</span>
@@ -4328,7 +4371,7 @@ function renderStatsUnitsExplorerTab(container) {
           </div>
         </div>
 
-        <div class="c-select" style="width:145px;" data-cselect="unitsSort">
+        <div class="c-select" data-cselect="unitsSort">
           <input type="hidden" value="${unitsExplorerState.sortBy}">
           <button type="button" class="c-trigger" style="height:32px; font-size:12px;" onclick="toggleCSelect('unitsSort', event)">
             <span>${unitsExplorerState.sortBy === 'score_asc' ? 'Lowest Score' : (unitsExplorerState.sortBy === 'title' ? 'Title A–Z' : 'Highest Score')}</span>
@@ -4596,26 +4639,26 @@ function renderStatsActivityAndWrappedTab(container) {
       </div>
     </div>
 
-    <div class="home-kpi-strip">
-      <div class="stat-mini-card">
-        <div class="stat-mini-val">${snapA.total}${snapB ? ` <span class="muted">/ ${snapB.total}</span>` : ''}</div>
-        <div class="stat-mini-label">Entries Logged</div>
+    <div class="stat-band" style="--n:5;">
+      <div class="stat-band-item">
+        <div class="stat-band-val">${snapA.total}${snapB ? ` <span class="muted">/ ${snapB.total}</span>` : ''}</div>
+        <div class="stat-band-label">Entries Logged</div>
       </div>
-      <div class="stat-mini-card">
-        <div class="stat-mini-val">${snapA.completed}${snapB ? ` <span class="muted">/ ${snapB.completed}</span>` : ''}</div>
-        <div class="stat-mini-label">Completed</div>
+      <div class="stat-band-item">
+        <div class="stat-band-val">${snapA.completed}${snapB ? ` <span class="muted">/ ${snapB.completed}</span>` : ''}</div>
+        <div class="stat-band-label">Completed</div>
       </div>
-      <div class="stat-mini-card">
-        <div class="stat-mini-val">${snapA.mean}${snapB ? ` <span class="muted">/ ${snapB.mean}</span>` : ''}</div>
-        <div class="stat-mini-label">Mean Rating</div>
+      <div class="stat-band-item">
+        <div class="stat-band-val">${snapA.mean}${snapB ? ` <span class="muted">/ ${snapB.mean}</span>` : ''}</div>
+        <div class="stat-band-label">Mean Rating</div>
       </div>
-      <div class="stat-mini-card">
-        <div class="stat-mini-val">${snapA.units.toLocaleString()}${snapB ? ` <span class="muted">/ ${snapB.units.toLocaleString()}</span>` : ''}</div>
-        <div class="stat-mini-label">Total Units</div>
+      <div class="stat-band-item">
+        <div class="stat-band-val">${snapA.units.toLocaleString()}${snapB ? ` <span class="muted">/ ${snapB.units.toLocaleString()}</span>` : ''}</div>
+        <div class="stat-band-label">Total Units</div>
       </div>
-      <div class="stat-mini-card">
-        <div class="stat-mini-val">${snapA.hours.toLocaleString()}h${snapB ? ` <span class="muted">/ ${snapB.hours.toLocaleString()}h</span>` : ''}</div>
-        <div class="stat-mini-label">Estimated Time</div>
+      <div class="stat-band-item">
+        <div class="stat-band-val">${snapA.hours.toLocaleString()}h${snapB ? ` <span class="muted">/ ${snapB.hours.toLocaleString()}h</span>` : ''}</div>
+        <div class="stat-band-label">Estimated Time</div>
       </div>
     </div>
 

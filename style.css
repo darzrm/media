@@ -4578,3 +4578,116 @@ body.density-compact .list-item {
   );
   opacity: 0.75;
 }
+
+
+/* ===== Stats: symmetric stat band (works for any item count) ===== */
+.stat-band {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  width: 100%;
+}
+
+.stat-band-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 16px;
+  min-width: 0;
+}
+
+.stat-band-item + .stat-band-item {
+  border-top: 1px solid var(--border);
+}
+
+.stat-band-label {
+  order: 1;
+  font-size: 12.5px;
+  color: var(--muted);
+  min-width: 0;
+}
+
+.stat-band-val {
+  order: 2;
+  font-family: var(--font-mono);
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+  text-align: right;
+}
+
+@media (min-width: 761px) {
+  .stat-band {
+    grid-template-columns: repeat(var(--n, 5), minmax(0, 1fr));
+  }
+
+  .stat-band-item {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 3px;
+    padding: 14px 16px;
+  }
+
+  .stat-band-item + .stat-band-item {
+    border-top: 0;
+    border-left: 1px solid var(--border);
+  }
+
+  .stat-band-label {
+    order: 2;
+    font-size: 11.5px;
+  }
+
+  .stat-band-val {
+    order: 1;
+    font-size: 19px;
+    text-align: left;
+  }
+}
+
+/* ===== Explorer filters: even grid ===== */
+.explorer-controls-bar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.explorer-controls-bar > .search-wrap {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.explorer-controls-bar > .c-select {
+  width: 100%;
+  min-width: 0;
+}
+
+.explorer-controls-bar > .c-select:nth-child(even):last-child {
+  grid-column: 1 / -1;
+}
+
+.explorer-controls-bar > .c-select:nth-child(odd) .c-menu {
+  left: auto;
+  right: 0;
+}
+
+.explorer-controls-bar .c-trigger span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (min-width: 761px) {
+  .explorer-controls-bar {
+    grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr));
+  }
+
+  .explorer-controls-bar > .c-select:nth-child(even):last-child {
+    grid-column: auto;
+  }
+}
