@@ -110,7 +110,7 @@ export async function patchMany(ids, fn) {
     await Promise.all(list.slice(i, i + 6).map(e => { const f = fromEntry(e); fn(f); return saveEntry(f, e); }));
 }
 
-export const DEFAULTS = { site_name: 'MediaList', icon_url: null, theme: 'graphite', groq_key: '', model_fast: 'llama-3.1-8b-instant', model_deep: 'llama-3.3-70b-versatile',
+export const DEFAULTS = { site_name: 'MediaList', icon_url: null, theme: 'graphite', ai_model: 'auto',
   default_view: 'grid', default_sort: 'updated', confirm_delete: true, home_widgets: { profile: true, stats: true, continue: true, shortcuts: true } };
 const cacheTheme = s => localStorage.setItem('ml_theme', JSON.stringify({ site_name: s.site_name, icon_url: s.icon_url, theme: s.theme, default_view: s.default_view, default_sort: s.default_sort, confirm_delete: s.confirm_delete, home_widgets: s.home_widgets }));
 export const getCached = () => { try { return JSON.parse(localStorage.getItem('ml_theme')) || {}; } catch { return {}; } };
@@ -171,4 +171,12 @@ export async function saveProfile(patch) {
   const { data: saved, error } = await sb.from('site_profile').upsert({ ...row, ...next, socials, updated_at: new Date().toISOString() }).select().single();
   if (error) throw error;
   return loadProfile();
+}
+
+// Semua panggilan AI lewat Edge Function (key Groq tersimpan di server, tidak pernah sampai ke browser).
+export async function ai(body) {
+  const { data, error } = await sb.functions.invoke('groq-assistant', { body });
+  if (error) { let m = error.message; try { const j = await error.context.json(); m = j.error || m; } catch {} throw new Error(m); }
+  if (data?.error) throw new Error(data.error);
+  return data;
 }

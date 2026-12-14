@@ -1,4 +1,4 @@
-import { sb, loadSettings, saveSettings, loadProfile, saveProfile, DEFAULT_GRAPH_COLORS, MONO_GRAPH_COLORS, DEFAULTS } from './db.js';
+import { sb, loadSettings, saveSettings, loadProfile, saveProfile, DEFAULT_GRAPH_COLORS, MONO_GRAPH_COLORS, DEFAULTS, ai } from './db.js';
 import { mountShell } from './shell.js';
 import { icon, esc, toast, openMenu } from './ui.js';
 import { cropImage } from './cropper.js';
@@ -30,10 +30,10 @@ $('form').innerHTML = `
 <section class="panel"><h3>Graph colors</h3><p class="sub">Shading used for the unit-rating grid, same tiers as Classic view.</p>
   <div class="seg-sm" style="margin-bottom:10px"><button type="button" class="btn ghost sm" id="s-tpl-mono">Monochrome template</button><button type="button" class="btn ghost sm" id="s-tpl-series">SeriesGraph template</button></div>
   <div class="bands2" id="s-bands"></div></section>
-<section class="panel"><h3>Ask AI (Groq)</h3><p class="sub">Create a free key at <a class="lnk" href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a>. It is stored in your private settings table.</p>
-  <label class="field"><span>API key</span><input id="s-key" type="password" autocomplete="off" spellcheck="false" placeholder="gsk_..."></label>
-  <div class="row2"><label class="field"><span>Fast model</span><input id="s-mf" autocomplete="off" spellcheck="false"></label><label class="field"><span>Deep model</span><input id="s-md" autocomplete="off" spellcheck="false"></label></div>
-  <p class="hint">Groq renames models now and then. If the AI says a model was not found, paste a current model name here.</p></section>
+<section class="panel"><h3>Ask AI (Groq)</h3><p class="sub">Key dibuat gratis di <a class="lnk" href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a>. Key disimpan di server dan tidak pernah dikirim balik ke browser.</p>
+  <p class="stat-pill" id="ai-stat"><i></i><span>Checking…</span></p>
+  <label class="field"><span>New API key</span><div class="keyrow"><input id="s-key" type="password" autocomplete="off" spellcheck="false" placeholder="gsk_..."><button type="button" class="btn ghost" id="s-keysave">Save key</button></div></label>
+  <div class="field"><span>Model</span><button type="button" class="select" id="s-aim"></button><p class="hint" id="ai-models-hint">Auto memilih model cepat atau dalam sesuai pertanyaan.</p></div></section>
 <section class="panel"><h3>Data</h3><p class="sub">A full copy of your library, notes and profile. The Groq key is left out.</p>
   <button type="button" class="btn ghost" id="s-bk">Download backup (JSON)</button></section>
 <section class="panel"><h3>Danger zone</h3><p class="sub">Free up Supabase storage by removing cover, icon, avatar or banner files that nothing uses anymore.</p>
@@ -43,23 +43,20 @@ $('form').innerHTML = `
 const prevPaint = () => { const u = prev || d.icon_url; $('s-prev').innerHTML = u ? `<img src="${esc(u)}" alt="">` : icon('lib', 26); $('s-rm').style.display = u ? '' : 'none'; };
 const abPaint = () => { const u = abPrev || p.avatar; $('ab-prev').innerHTML = u ? `<img src="${esc(u)}" alt="">` : icon('lib', 26); $('ab-rm').style.display = u ? '' : 'none'; };
 const bnPaint = () => { const u = bnPrev || p.banner; $('bn-prev').style.backgroundImage = u ? `url(${JSON.stringify(u)})` : ''; };
-const VIEWS = [['grid', 'grid'], ['list', 'list']], SORTS = [{ v: 'updated', l: 'Recently updated' }, { v: 'rating', l: 'Highest rating' }, { v: 'progress', l: 'Progress' }, { v: 'title', l: 'Title (A to Z)' }];
+const VIEWS = [['grid', 'grid'], ['list', 'list']], SORTS = [{ v: 'updated', l: 'Recently updated' }, { v: 'updated_asc', l: 'Oldest updated' }, { v: 'title', l: 'Title A to Z' }, { v: 'title_desc', l: 'Title Z to A' }, { v: 'rating', l: 'Rating, highest first' }, { v: 'rating_asc', l: 'Rating, lowest first' }, { v: 'units', l: 'Units, most first' }, { v: 'units_asc', l: 'Units, fewest first' }, { v: 'progress', l: 'Progress, most complete' }, { v: 'progress_asc', l: 'Progress, least complete' }];
 const WIDGETS = [['profile', 'Profile header'], ['stats', 'Quick stats'], ['continue', 'Continue list'], ['shortcuts', 'Shortcuts']];
 const viewPaint = () => { $('s-view').innerHTML = VIEWS.map(([v, i]) => `<button type="button" class="opt-b${d.default_view === v ? ' on' : ''}" data-v="${v}" aria-pressed="${d.default_view === v}">${icon(i, 16)}</button>`).join(''); };
-const sortPaint = () => { $('s-sort').innerHTML = `<span>${SORTS.find(s => s.v === d.default_sort).l}</span>${icon('chev', 16)}`; };
+const sortPaint = () => { $('s-sort').innerHTML = `<span>${(SORTS.find(s => s.v === d.default_sort) || SORTS[0]).l}</span>${icon('chev', 16)}`; };
 const widgetsPaint = () => { $('s-widgets').innerHTML = WIDGETS.map(([k, l]) => `<button type="button" class="${d.home_widgets[k] ? 'on' : ''}" data-k="${k}" aria-pressed="${!!d.home_widgets[k]}">${d.home_widgets[k] ? icon('check', 13) : ''}${l}</button>`).join(''); };
 const bandsPaint = () => { $('s-bands').innerHTML = p.graphColors.map((b, i) => `<div class="b2row"><span class="b2lbl">${esc(b.label)}</span><input type="color" data-i="${i}" value="${/^#/.test(b.bg) ? b.bg : '#808080'}" aria-label="Color for ${esc(b.label)}"></div>`).join(''); };
 const TH = { graphite: ['#0e0e10', '#151517', '#ededee', '#27272b'], midnight: ['#000', '#0a0a0a', '#f2f2f2', '#1f1f1f'], ash: ['#1f1f21', '#272729', '#f0f0f1', '#3a3a3d'], paper: ['#f4f4f2', '#fff', '#161616', '#e0e0dc'], snow: ['#fff', '#fafafa', '#000', '#e4e4e4'] };
 const themePaint = () => { $('s-th').innerHTML = Object.entries(window.MLTheme.THEMES).map(([k, t]) => { const c = k === 'system' ? ['linear-gradient(135deg,#0e0e10 50%,#f4f4f2 50%)', '#888', '#888', '#555'] : TH[k]; return `<button type="button" class="tc${d.theme === k ? ' on' : ''}" data-t="${k}" aria-pressed="${d.theme === k}" style="--b:${c[0]};--s:${c[1]};--t:${c[2]};--l:${c[3]}"><i></i>${t.name}</button>`; }).join(''); };
 const dirty = () => { const x = blob || abBlob || bnBlob || JSON.stringify(d) !== JSON.stringify(cur) || JSON.stringify(p) !== JSON.stringify(curP); $('save').disabled = !x; $('dirty').textContent = x ? 'You have unsaved changes' : 'All changes saved'; };
-$('s-name').value = d.site_name; $('s-key').value = d.groq_key; $('s-mf').value = d.model_fast; $('s-md').value = d.model_deep;
+$('s-name').value = d.site_name;
 $('s-pname').value = p.name || ''; $('s-pbio').value = p.bio || ''; $('s-phandle').value = p.handle || ''; $('s-confirm').checked = d.confirm_delete !== false;
 prevPaint(); abPaint(); bnPaint(); themePaint(); viewPaint(); sortPaint(); widgetsPaint(); bandsPaint(); dirty();
 
 $('s-name').oninput = e => { d.site_name = e.target.value; dirty(); };
-$('s-key').oninput = e => { d.groq_key = e.target.value.trim(); dirty(); };
-$('s-mf').oninput = e => { d.model_fast = e.target.value.trim(); dirty(); };
-$('s-md').oninput = e => { d.model_deep = e.target.value.trim(); dirty(); };
 $('s-th').onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; d.theme = b.dataset.t; window.MLTheme.apply(d.theme); themePaint(); dirty(); };
 $('s-up').onclick = () => $('s-file').click();
 $('s-rm').onclick = () => { blob = null; if (prev) URL.revokeObjectURL(prev); prev = null; d.icon_url = null; prevPaint(); dirty(); };
@@ -99,6 +96,29 @@ function bandsPaintAsColors() {
   bandsPaint();
 }
 
+// ---- AI: status key, simpan key (write-only), pilihan model dari daftar live Groq ----
+let liveModels = [];
+const aimLabel = () => { const v = d.ai_model || 'auto'; $('s-aim').innerHTML = `<span>${v === 'auto' ? 'Auto (recommended)' : v === 'fast' ? 'Fast' : v === 'deep' ? 'Deep' : esc(v)}</span>${icon('chev', 16)}`; };
+const aiStatus = async () => {
+  const el = $('ai-stat'); el.className = 'stat-pill'; el.querySelector('span').textContent = 'Checking…';
+  try {
+    const r = await ai({ action: 'status' });
+    if (!r.has_key) el.querySelector('span').textContent = 'No key saved yet';
+    else if (r.valid) { el.classList.add('ok'); el.querySelector('span').textContent = `Key ${r.key_hint} is valid`; }
+    else el.querySelector('span').textContent = `Key ${r.key_hint} was rejected by Groq. Save a new one.`;
+  } catch (e) { el.querySelector('span').textContent = e.message; }
+  try { const m = await ai({ action: 'models' }); liveModels = m.models || []; $('ai-models-hint').textContent = `Auto sekarang memakai ${m.auto.fast} (cepat) dan ${m.auto.deep} (dalam). ${liveModels.length} model aktif di akun Groq lu.`; } catch { /* key belum valid */ }
+};
+aimLabel(); aiStatus();
+$('s-aim').onclick = e => openMenu(e.currentTarget, [{ v: 'auto', l: 'Auto (recommended)' }, { v: 'fast', l: 'Fast' }, { v: 'deep', l: 'Deep' }, ...liveModels.map(m => ({ v: m.id, l: m.id }))], d.ai_model || 'auto', v => { d.ai_model = v; aimLabel(); dirty(); });
+$('s-keysave').onclick = async () => {
+  const k = $('s-key').value.trim(); if (!k) return toast('Paste the key first', 'error');
+  const b = $('s-keysave'); b.disabled = true; b.textContent = 'Checking…';
+  try { const r = await ai({ action: 'set_key', key: k }); $('s-key').value = ''; toast(`Key ${r.key_hint} saved`); aiStatus(); }
+  catch (e) { toast(e.message, 'error'); }
+  b.disabled = false; b.textContent = 'Save key';
+};
+
 $('save').onclick = async () => {
   if (!d.site_name.trim()) return toast('Site name cannot be empty', 'error');
   const btn = $('save'); btn.disabled = true; btn.textContent = 'Saving…'; let up = null, upAv = null, upBn = null;
@@ -131,7 +151,7 @@ $('s-bk').onclick = async e => {
     let media = []; for (let f = 0; ; f += 1000) { const { data, error } = await sb.from('media_logs').select('*').range(f, f + 999); if (error) throw error; media = media.concat(data); if (data.length < 1000) break; }
     const [n, pr] = await Promise.all([sb.from('notes').select('*'), sb.from('site_profile').select('*')]);
     if (n.error || pr.error) throw new Error('Could not read notes or profile');
-    const { groq_key, ...safe } = cur;
+    const safe = cur;
     const url = URL.createObjectURL(new Blob([JSON.stringify({ exported_at: new Date().toISOString(), media_logs: media, notes: n.data, site_profile: pr.data, settings: safe }, null, 1)], { type: 'application/json' }));
     const a = Object.assign(document.createElement('a'), { href: url, download: `medialist-backup-${new Date().toLocaleDateString('sv-SE')}.json` }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
     toast(`Backup ready, ${media.length} entries`);
