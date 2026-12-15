@@ -374,6 +374,8 @@
             </div>
           </div>
 
+          <div id="ai-usage-card" class="ai-usage-card"></div>
+
           <div id="ai-chat-feed" class="ai-chat-feed"></div>
 
           <div class="ai-bottom-dock">
@@ -714,6 +716,28 @@
                     </div>
                   </div>
                 </div>
+                <div class="grid-2">
+                  <div class="field">
+                    <label>Daily token budget</label>
+                    <input type="number" inputmode="numeric" id="set-ai-budget" class="input" min="0" step="1000" placeholder="100000">
+                  </div>
+                  <div class="field">
+                    <label>Reply length</label>
+                    <div class="c-select" data-cselect="groqLength">
+                      <input type="hidden" id="set-groq-length" value="normal">
+                      <button type="button" class="c-trigger" onclick="toggleCSelect('groqLength', event)">
+                        <span id="label-groqLength">Normal</span>
+                        <i data-lucide="chevron-down"></i>
+                      </button>
+                      <div class="c-menu right-align" onclick="event.stopPropagation()">
+                        <div class="c-opt" data-val="short" onclick="pickCSelect('groqLength','short',null,'Short')">Short</div>
+                        <div class="c-opt active" data-val="normal" onclick="pickCSelect('groqLength','normal',null,'Normal')">Normal</div>
+                        <div class="c-opt" data-val="long" onclick="pickCSelect('groqLength','long',null,'Long')">Long</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <p class="muted">The budget is counted on this device and resets every day. Set 0 for no limit.</p>
                 <div class="btn-row">
                   <button type="button" class="btn btn-primary btn-sm" onclick="saveGroqSettings()">Save Key</button>
                   <button type="button" class="btn btn-ghost btn-sm" onclick="clearGroqSettings()">Remove Key</button>
@@ -1183,37 +1207,22 @@
 
           <!-- Rich Formatting Toolbar -->
           <div class="note-toolbar">
-            <button type="button" class="note-tool-btn" onclick="execNoteCmd('bold')" title="Bold">
-              <i data-lucide="bold"></i>
-            </button>
-            <button type="button" class="note-tool-btn" onclick="execNoteCmd('italic')" title="Italic">
-              <i data-lucide="italic"></i>
-            </button>
-            <button type="button" class="note-tool-btn" onclick="execNoteCmd('underline')" title="Underline">
-              <i data-lucide="underline"></i>
-            </button>
-            <button type="button" class="note-tool-btn" onclick="execNoteCmd('strikeThrough')" title="Strikethrough">
-              <i data-lucide="strikethrough"></i>
-            </button>
-            <span class="bar-divider"></span>
-            <button type="button" class="note-tool-btn" onclick="execNoteCmd('insertUnorderedList')" title="Bullet List">
-              <i data-lucide="list"></i>
-            </button>
-            <button type="button" class="note-tool-btn" onclick="insertNoteQuote()" title="Blockquote">
-              <i data-lucide="quote"></i>
-            </button>
-            <span class="bar-divider"></span>
-            <label class="note-tool-btn upload-btn" title="Upload Image">
-              <i data-lucide="image-plus"></i>
-              <input type="file" accept="image/*" hidden onchange="uploadNoteImageFile(this)">
-            </label>
-            <button type="button" class="note-tool-btn" onclick="openNoteImageUrlPrompt()" title="Insert Image URL">
-              <i data-lucide="link"></i>
-            </button>
-            <button type="button" class="note-tool-btn note-tag-trigger" onclick="triggerNoteMentionManual(event)" title="Link Entry or Graph">
-              <i data-lucide="at-sign"></i>
-              <span>Link Media</span>
-            </button>
+            <div class="note-toolbar-row" style="--n:6;">
+              <button type="button" class="note-tool-btn" onclick="execNoteCmd('bold')" title="Bold" aria-label="Bold"><i data-lucide="bold"></i></button>
+              <button type="button" class="note-tool-btn" onclick="execNoteCmd('italic')" title="Italic" aria-label="Italic"><i data-lucide="italic"></i></button>
+              <button type="button" class="note-tool-btn" onclick="execNoteCmd('underline')" title="Underline" aria-label="Underline"><i data-lucide="underline"></i></button>
+              <button type="button" class="note-tool-btn" onclick="execNoteCmd('strikeThrough')" title="Strikethrough" aria-label="Strikethrough"><i data-lucide="strikethrough"></i></button>
+              <button type="button" class="note-tool-btn" onclick="execNoteCmd('insertUnorderedList')" title="Bullet list" aria-label="Bullet list"><i data-lucide="list"></i></button>
+              <button type="button" class="note-tool-btn" onclick="insertNoteQuote()" title="Quote" aria-label="Quote"><i data-lucide="quote"></i></button>
+            </div>
+            <div class="note-toolbar-row" style="--n:3;">
+              <label class="note-tool-btn upload-btn" title="Upload image">
+                <i data-lucide="image-plus"></i><span>Image</span>
+                <input type="file" accept="image/*" hidden onchange="uploadNoteImageFile(this)">
+              </label>
+              <button type="button" class="note-tool-btn" onclick="openNoteImageUrlPrompt()" title="Insert image URL"><i data-lucide="link"></i><span>Image URL</span></button>
+              <button type="button" class="note-tool-btn" onclick="openMediaLinkPicker(event)" title="Link a media entry or its graph"><i data-lucide="at-sign"></i><span>Link media</span></button>
+            </div>
           </div>
 
           <!-- Rich Contenteditable Area + @Mention Autocomplete -->
@@ -1284,6 +1293,51 @@
           <button type="submit" class="btn btn-primary">Save View</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- MODAL: IMAGE CROP -->
+  <div id="crop-modal" class="modal-overlay layer-top" onclick="if(event.target===this) cancelCrop()">
+    <div class="modal-card crop-card">
+      <div class="modal-head">
+        <h3 id="crop-modal-title">Crop image</h3>
+        <button type="button" class="icon-close-btn" onclick="cancelCrop()" aria-label="Close">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <div class="modal-body crop-body">
+        <div id="crop-aspect-row" class="crop-aspect-row"></div>
+        <div class="crop-stage-wrap"><canvas id="crop-canvas"></canvas></div>
+        <div class="crop-zoom-row">
+          <i data-lucide="zoom-out"></i>
+          <input type="range" id="crop-zoom" min="1" max="4" step="0.01" value="1" oninput="onCropZoomInput(this.value)" aria-label="Zoom">
+          <i data-lucide="zoom-in"></i>
+        </div>
+        <p class="muted crop-hint">Drag to move. Pinch or use the slider to zoom.</p>
+      </div>
+      <div class="modal-sticky-foot">
+        <button type="button" class="btn btn-ghost" onclick="cancelCrop()">Cancel</button>
+        <button type="button" class="btn btn-primary" onclick="confirmCrop()">Crop &amp; use</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: LINK MEDIA PICKER -->
+  <div id="media-link-modal" class="modal-overlay layer-top" onclick="if(event.target===this) closeMediaLinkPicker()">
+    <div class="modal-card media-link-card">
+      <div class="modal-head">
+        <h3>Link media</h3>
+        <button type="button" class="icon-close-btn" onclick="closeMediaLinkPicker()" aria-label="Close">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <div class="media-link-search">
+        <div class="search-wrap">
+          <i data-lucide="search" class="input-icon"></i>
+          <input type="text" id="media-link-search" class="input" placeholder="Search your library..." oninput="renderMediaLinkList()" autocomplete="off">
+        </div>
+      </div>
+      <div id="media-link-list" class="media-link-list"></div>
     </div>
   </div>
 

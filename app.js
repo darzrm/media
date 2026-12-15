@@ -1081,23 +1081,282 @@ function submitUrlModal(e) {
   closeUrlModal();
 }
 
+/* ---------- Image cropper (used by every image upload) ---------- */
+const CROP_PRESETS = {
+  covers:  { def: '2:3',  max: 1200, label: 'Cover',  options: [['2:3', '2:3'], ['3:4', '3:4'], ['1:1', '1:1'], ['orig', 'Original']] },
+  avatars: { def: '1:1',  max: 640,  label: 'Avatar', options: [['1:1', '1:1'], ['4:5', '4:5'], ['orig', 'Original']] },
+  banners: { def: '8:3',  max: 1800, label: 'Banner', options: [['8:3', '8:3'], ['16:9', '16:9'], ['3:1', '3:1'], ['orig', 'Original']] },
+  notes:   { def: 'orig', max: 1600, label: 'Image',  options: [['orig', 'Original'], ['16:9', '16:9'], ['4:3', '4:3'], ['1:1', '1:1']] }
+};
+
+let cropState = null;
+
+function openImageCropper(file, folder) {
+  return new Promise(resolve => {
+    const preset = CROP_PRESETS[folder] || CROP_PRESETS.notes;
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      showToast('This image format cannot be opened. Try JPG, PNG or WebP.');
+      resolve(null);
+    };
+    img.onload = () => {
+      cropState = {
+        img, url, preset, resolve,
+        aspectKey: preset.def, z: 1, ox: 0, oy: 0,
+        W: 0, H: 0, fw: 0, fh: 0, dpr: window.devicePixelRatio || 1,
+        pointers: new Map(), pinchDist: 0
+      };
+      document.getElementById('crop-modal-title').textContent = `Crop ${preset.label.toLowerCase()}`;
+      const row = document.getElementById('crop-aspect-row');
+      row.style.setProperty('--n', preset.options.length);
+      row.innerHTML = preset.options.map(([key, label]) =>
+        `<button type="button" class="crop-aspect-btn" data-aspect="${key}" onclick="setCropAspect('${key}')">${label}</button>`
+      ).join('');
+      document.getElementById('crop-modal').classList.add('active');
+      syncModalScrollLock();
+      refreshIcons();
+      requestAnimationFrame(() => {
+        setupCropCanvas();
+        setCropAspect(preset.def);
+      });
+    };
+    img.src = url;
+  });
+}
+
+function setupCropCanvas() {
+  const st = cropState;
+  if (!st) return;
+  const canvas = document.getElementById('crop-canvas');
+  const wrap = canvas.parentElement;
+  st.W = Math.max(240, Math.round(wrap.clientWidth));
+  st.H = Math.round(Math.min(window.innerHeight * 0.44, 340));
+  canvas.style.width = st.W + 'px';
+  canvas.style.height = st.H + 'px';
+  canvas.width = Math.round(st.W * st.dpr);
+  canvas.height = Math.round(st.H * st.dpr);
+  st.ctx = canvas.getContext('2d');
+  st.ctx.setTransform(st.dpr, 0, 0, st.dpr, 0, 0);
+
+  canvas.onpointerdown = onCropPointerDown;
+  canvas.onpointermove = onCropPointerMove;
+  canvas.onpointerup = canvas.onpointercancel = onCropPointerUp;
+  canvas.onwheel = e => {
+    e.preventDefault();
+    setCropZoom(st.z * Math.exp(-e.deltaY * 0.0015));
+  };
+}
+
+function parseCropAspect(key) {
+  const st = cropState;
+  if (key === 'orig') return st.img.naturalWidth / st.img.naturalHeight;
+  const [w, h] = key.split(':').map(Number);
+  return w / h;
+}
+
+function setCropAspect(key) {
+  const st = cropState;
+  if (!st || !st.ctx) return;
+  st.aspectKey = key;
+  const a = parseCropAspect(key);
+  const pad = 14;
+  const maxW = st.W - pad * 2;
+  const maxH = st.H - pad * 2;
+  if (maxW / maxH > a) {
+    st.fh = maxH;
+    st.fw = maxH * a;
+  } else {
+    st.fw = maxW;
+    st.fh = maxW / a;
+  }
+  st.z = 1;
+  st.ox = 0;
+  st.oy = 0;
+  document.getElementById('crop-zoom').value = 1;
+  document.querySelectorAll('#crop-aspect-row .crop-aspect-btn').forEach(b =>
+    b.classList.toggle('active', b.dataset.aspect === key)
+  );
+  drawCrop();
+}
+
+function cropCoverScale() {
+  const st = cropState;
+  return Math.max(st.fw / st.img.naturalWidth, st.fh / st.img.naturalHeight);
+}
+
+function clampCrop() {
+  const st = cropState;
+  const s = cropCoverScale() * st.z;
+  const maxOx = Math.max(0, (st.img.naturalWidth * s - st.fw) / 2);
+  const maxOy = Math.max(0, (st.img.naturalHeight * s - st.fh) / 2);
+  st.ox = Math.min(maxOx, Math.max(-maxOx, st.ox));
+  st.oy = Math.min(maxOy, Math.max(-maxOy, st.oy));
+}
+
+function setCropZoom(z) {
+  const st = cropState;
+  if (!st) return;
+  st.z = Math.min(4, Math.max(1, z));
+  document.getElementById('crop-zoom').value = st.z;
+  clampCrop();
+  drawCrop();
+}
+
+function onCropZoomInput(v) {
+  setCropZoom(parseFloat(v) || 1);
+}
+
+function drawCrop() {
+  const st = cropState;
+  if (!st || !st.ctx) return;
+  const { ctx, W, H, img, fw, fh } = st;
+  const s = cropCoverScale() * st.z;
+  const iw = img.naturalWidth * s;
+  const ih = img.naturalHeight * s;
+  const cx = W / 2 + st.ox;
+  const cy = H / 2 + st.oy;
+
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, W, H);
+  ctx.drawImage(img, cx - iw / 2, cy - ih / 2, iw, ih);
+
+  const fx = (W - fw) / 2;
+  const fy = (H - fh) / 2;
+  ctx.fillStyle = 'rgba(0,0,0,0.62)';
+  ctx.beginPath();
+  ctx.rect(0, 0, W, H);
+  ctx.rect(fx, fy, fw, fh);
+  ctx.fill('evenodd');
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let i = 1; i < 3; i++) {
+    ctx.moveTo(fx + (fw * i) / 3, fy);
+    ctx.lineTo(fx + (fw * i) / 3, fy + fh);
+    ctx.moveTo(fx, fy + (fh * i) / 3);
+    ctx.lineTo(fx + fw, fy + (fh * i) / 3);
+  }
+  ctx.stroke();
+
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(fx + 0.75, fy + 0.75, fw - 1.5, fh - 1.5);
+}
+
+function onCropPointerDown(e) {
+  const st = cropState;
+  if (!st) return;
+  e.target.setPointerCapture(e.pointerId);
+  st.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (st.pointers.size === 2) {
+    const [a, b] = [...st.pointers.values()];
+    st.pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+  }
+}
+
+function onCropPointerMove(e) {
+  const st = cropState;
+  if (!st || !st.pointers.has(e.pointerId)) return;
+  const prev = st.pointers.get(e.pointerId);
+  st.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+  if (st.pointers.size === 1) {
+    st.ox += e.clientX - prev.x;
+    st.oy += e.clientY - prev.y;
+    clampCrop();
+    drawCrop();
+  } else if (st.pointers.size === 2) {
+    const [a, b] = [...st.pointers.values()];
+    const dist = Math.hypot(a.x - b.x, a.y - b.y);
+    if (st.pinchDist > 0) setCropZoom(st.z * (dist / st.pinchDist));
+    st.pinchDist = dist;
+  }
+}
+
+function onCropPointerUp(e) {
+  const st = cropState;
+  if (!st) return;
+  st.pointers.delete(e.pointerId);
+  st.pinchDist = 0;
+}
+
+function closeCropModal() {
+  document.getElementById('crop-modal').classList.remove('active');
+  syncModalScrollLock();
+  if (cropState) {
+    URL.revokeObjectURL(cropState.url);
+    cropState = null;
+  }
+}
+
+function cancelCrop() {
+  const st = cropState;
+  closeCropModal();
+  if (st) st.resolve(null);
+}
+
+function confirmCrop() {
+  const st = cropState;
+  if (!st) return;
+  const s = cropCoverScale() * st.z;
+  const srcW = st.fw / s;
+  const srcH = st.fh / s;
+  const sx = (st.img.naturalWidth - srcW) / 2 - st.ox / s;
+  const sy = (st.img.naturalHeight - srcH) / 2 - st.oy / s;
+
+  let outW = srcW;
+  let outH = srcH;
+  const longSide = Math.max(outW, outH);
+  if (longSide > st.preset.max) {
+    const k = st.preset.max / longSide;
+    outW *= k;
+    outH *= k;
+  }
+  outW = Math.max(1, Math.round(outW));
+  outH = Math.max(1, Math.round(outH));
+
+  const out = document.createElement('canvas');
+  out.width = outW;
+  out.height = outH;
+  out.getContext('2d').drawImage(st.img, sx, sy, srcW, srcH, 0, 0, outW, outH);
+
+  const finish = (blob, ext) => {
+    const resolve = st.resolve;
+    closeCropModal();
+    resolve(blob ? { blob, ext } : null);
+  };
+
+  out.toBlob(blob => {
+    if (blob && blob.type === 'image/webp') return finish(blob, 'webp');
+    out.toBlob(jpg => finish(jpg, 'jpg'), 'image/jpeg', 0.88);
+  }, 'image/webp', 0.86);
+}
+
+
 async function uploadImageFile(fileInput, targetInputId, folder, previewImgId = null) {
   if (!currentUser) return showToast('Sign in required to upload images.');
   const file = fileInput.files?.[0];
   if (!file) return;
+  fileInput.value = '';
 
-  const ext = file.name.split('.').pop() || 'jpg';
-  const filePath = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+  const cropped = await openImageCropper(file, folder);
+  if (!cropped) return;
+
+  const filePath = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${cropped.ext}`;
 
   showToast('Uploading image...');
-  const { error } = await db.storage.from(STORAGE_BUCKET).upload(filePath, file, {
+  const { error } = await db.storage.from(STORAGE_BUCKET).upload(filePath, cropped.blob, {
     cacheControl: '3600',
-    upsert: false
+    upsert: false,
+    contentType: cropped.blob.type
   });
 
   if (error) {
     showToast(`Upload failed: ${error.message}`);
-    fileInput.value = '';
     return;
   }
 
@@ -1116,7 +1375,6 @@ async function uploadImageFile(fileInput, targetInputId, folder, previewImgId = 
       }
     }
   }
-  fileInput.value = '';
   showToast('Image uploaded.');
   return publicUrl;
 }
@@ -1478,16 +1736,11 @@ function getCombinedProgress(tracks) {
 }
 
 function formatCombinedProgressText(c) {
-  const lbl = c.label || 'Units';
-  const plural = c.prog !== 1 && !/s$/i.test(lbl) ? 's' : '';
-  if (c.allMax) return `${c.prog} / ${c.max} ${lbl}${c.max !== 1 && !/s$/i.test(lbl) ? 's' : ''}`;
-  if (c.count > 1) return `${c.prog} / ? ${lbl}${/s$/i.test(lbl) ? '' : 's'}`;
-  return `${c.prog} ${lbl}${plural}`;
+  return c.allMax ? `${c.prog} / ${c.max}` : `${c.prog} / ?`;
 }
 
 function formatCombinedProgressCompact(c) {
-  if (c.allMax) return `${c.prog}/${c.max}`;
-  return c.count > 1 ? `${c.prog}/?` : `${c.prog}u`;
+  return c.allMax ? `${c.prog}/${c.max}` : `${c.prog}/?`;
 }
 
 function buildCombinedProgressHtml(tracks) {
@@ -3336,7 +3589,7 @@ function addTrackRow(track = {}) {
     .join('');
 
   const statusOptionsHtml = Object.entries(STATUS_LABELS)
-    .map(([k, lbl]) => `<div class="c-opt ${k === status ? 'active' : ''}" data-val="${k}" onclick="pickCSelect('${uid}_st','${k}',onTrackStatusChange,'${escapeHtml(lbl)}')">${escapeHtml(lbl)}</div>`)
+    .map(([k, lbl]) => `<div class="c-opt ${k === status ? 'active' : ''}" data-val="${k}" onclick="pickCSelect('${uid}_st','${k}',v=>onTrackStatusChange(v,'${uid}'),'${escapeHtml(lbl)}')">${escapeHtml(lbl)}</div>`)
     .join('');
 
   const labelOptionsHtml = ['Episode', 'Chapter', 'Volume', 'Movie', 'Route']
@@ -3374,11 +3627,11 @@ function addTrackRow(track = {}) {
     <div class="track-row-2-triple">
       <div class="mini-field">
         <span>Progress</span>
-        <input type="number" class="input t-prog" min="0" value="${progress}">
+        <input type="number" inputmode="numeric" class="input t-prog" min="0" value="${progress}" oninput="queueTrackSmart('${uid}')" onchange="onTrackNumbersChanged('${uid}')">
       </div>
       <div class="mini-field">
         <span>Total</span>
-        <input type="number" class="input t-total" min="1" placeholder="?" value="${totalUnits}">
+        <input type="number" inputmode="numeric" class="input t-total" min="1" placeholder="?" value="${totalUnits}" oninput="queueTrackSmart('${uid}')" onchange="onTrackNumbersChanged('${uid}')">
       </div>
       <div class="mini-field">
         <span>Unit</span>
@@ -3417,18 +3670,79 @@ function onTrackCategoryChange(newCat) {
   pickCSelect(`${uid}_lbl`, defaultUnit, null, defaultUnit);
 }
 
-function onTrackStatusChange(newStatus) {
-  const openCard = document.activeElement?.closest('.track-card');
-  if (!openCard) return;
+function todayLocalISO() {
+  const d = new Date();
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+function getTrackCardByUid(uid) {
+  return document.querySelector(`#tracks-container .track-card[data-uid="${uid}"]`);
+}
+
+function fillTrackDateIfEmpty(card, selector) {
+  const el = card.querySelector(selector);
+  if (el && !el.value) {
+    el.value = todayLocalISO();
+    return true;
+  }
+  return false;
+}
+
+function onTrackStatusChange(newStatus, uid) {
+  const card = getTrackCardByUid(uid);
+  if (!card) return;
+  delete card.dataset.autoCompleted;
+  delete card.dataset.autoFinish;
+
+  if (newStatus === 'ongoing' || newStatus === 'completed') {
+    fillTrackDateIfEmpty(card, '.t-start');
+  }
   if (newStatus === 'completed') {
-    const progInput = openCard.querySelector('.t-prog');
-    const totalInput = openCard.querySelector('.t-total');
-    const tot = sanitizeTotalUnits(totalInput.value);
-    if (tot) progInput.value = tot;
-    const finishInput = openCard.querySelector('.t-finish');
-    if (finishInput && !finishInput.value) {
-      finishInput.value = new Date().toISOString().split('T')[0];
+    const tot = sanitizeTotalUnits(card.querySelector('.t-total').value);
+    if (tot) card.querySelector('.t-prog').value = tot;
+    fillTrackDateIfEmpty(card, '.t-finish');
+  }
+}
+
+const trackSmartTimers = {};
+function queueTrackSmart(uid) {
+  clearTimeout(trackSmartTimers[uid]);
+  trackSmartTimers[uid] = setTimeout(() => onTrackNumbersChanged(uid), 650);
+}
+
+function onTrackNumbersChanged(uid) {
+  clearTimeout(trackSmartTimers[uid]);
+  const card = getTrackCardByUid(uid);
+  if (!card) return;
+
+  const prog = Number(card.querySelector('.t-prog').value) || 0;
+  const tot = sanitizeTotalUnits(card.querySelector('.t-total').value);
+  const status = card.querySelector('.t-status').value;
+
+  if (tot && prog >= tot) {
+    if (status !== 'completed') {
+      card.dataset.prevStatus = status;
+      card.dataset.autoCompleted = '1';
+      pickCSelect(`${uid}_st`, 'completed', null, STATUS_LABELS.completed);
     }
+    fillTrackDateIfEmpty(card, '.t-start');
+    if (fillTrackDateIfEmpty(card, '.t-finish')) card.dataset.autoFinish = '1';
+    return;
+  }
+
+  if (card.dataset.autoCompleted === '1' && status === 'completed') {
+    const back = card.dataset.prevStatus || 'ongoing';
+    pickCSelect(`${uid}_st`, back, null, STATUS_LABELS[back] || back);
+    if (card.dataset.autoFinish === '1') card.querySelector('.t-finish').value = '';
+    delete card.dataset.autoCompleted;
+    delete card.dataset.autoFinish;
+    return;
+  }
+
+  if (prog > 0 && status === 'planned') {
+    pickCSelect(`${uid}_st`, 'ongoing', null, STATUS_LABELS.ongoing);
+    fillTrackDateIfEmpty(card, '.t-start');
   }
 }
 
@@ -4072,26 +4386,26 @@ function renderStatsOverviewTab(container) {
   const catList = Object.entries(categoryStats).sort((a, b) => b[1].count - a[1].count);
 
   container.innerHTML = `
-    <div class="stat-band" style="--n:5;">
-      <div class="stat-band-item">
-        <div class="stat-band-val">${total}</div>
-        <div class="stat-band-label">Total Archive Entries</div>
+    <div class="home-kpi-strip kpi-fill">
+      <div class="stat-mini-card">
+        <div class="stat-mini-val">${total}</div>
+        <div class="stat-mini-label">Total Archive Entries</div>
       </div>
-      <div class="stat-band-item">
-        <div class="stat-band-val">${meanRating}</div>
-        <div class="stat-band-label">Mean Rating (${ratedEntries.length} rated)</div>
+      <div class="stat-mini-card">
+        <div class="stat-mini-val">${meanRating}</div>
+        <div class="stat-mini-label">Mean Rating (${ratedEntries.length} rated)</div>
       </div>
-      <div class="stat-band-item">
-        <div class="stat-band-val">${medianRating}</div>
-        <div class="stat-band-label">Median Rating</div>
+      <div class="stat-mini-card">
+        <div class="stat-mini-val">${medianRating}</div>
+        <div class="stat-mini-label">Median Rating</div>
       </div>
-      <div class="stat-band-item">
-        <div class="stat-band-val">${totalUnits.toLocaleString()}</div>
-        <div class="stat-band-label">Units (${totalHours.toLocaleString()} hrs)</div>
+      <div class="stat-mini-card">
+        <div class="stat-mini-val">${totalUnits.toLocaleString()}</div>
+        <div class="stat-mini-label">Units (${totalHours.toLocaleString()} hrs)</div>
       </div>
-      <div class="stat-band-item">
-        <div class="stat-band-val">${totalRewatches}</div>
-        <div class="stat-band-label">Total Rewatches</div>
+      <div class="stat-mini-card">
+        <div class="stat-mini-val">${totalRewatches}</div>
+        <div class="stat-mini-label">Total Rewatches</div>
       </div>
     </div>
 
@@ -4639,26 +4953,26 @@ function renderStatsActivityAndWrappedTab(container) {
       </div>
     </div>
 
-    <div class="stat-band" style="--n:5;">
-      <div class="stat-band-item">
-        <div class="stat-band-val">${snapA.total}${snapB ? ` <span class="muted">/ ${snapB.total}</span>` : ''}</div>
-        <div class="stat-band-label">Entries Logged</div>
+    <div class="home-kpi-strip kpi-fill">
+      <div class="stat-mini-card">
+        <div class="stat-mini-val">${snapA.total}${snapB ? ` <span class="muted">/ ${snapB.total}</span>` : ''}</div>
+        <div class="stat-mini-label">Entries Logged</div>
       </div>
-      <div class="stat-band-item">
-        <div class="stat-band-val">${snapA.completed}${snapB ? ` <span class="muted">/ ${snapB.completed}</span>` : ''}</div>
-        <div class="stat-band-label">Completed</div>
+      <div class="stat-mini-card">
+        <div class="stat-mini-val">${snapA.completed}${snapB ? ` <span class="muted">/ ${snapB.completed}</span>` : ''}</div>
+        <div class="stat-mini-label">Completed</div>
       </div>
-      <div class="stat-band-item">
-        <div class="stat-band-val">${snapA.mean}${snapB ? ` <span class="muted">/ ${snapB.mean}</span>` : ''}</div>
-        <div class="stat-band-label">Mean Rating</div>
+      <div class="stat-mini-card">
+        <div class="stat-mini-val">${snapA.mean}${snapB ? ` <span class="muted">/ ${snapB.mean}</span>` : ''}</div>
+        <div class="stat-mini-label">Mean Rating</div>
       </div>
-      <div class="stat-band-item">
-        <div class="stat-band-val">${snapA.units.toLocaleString()}${snapB ? ` <span class="muted">/ ${snapB.units.toLocaleString()}</span>` : ''}</div>
-        <div class="stat-band-label">Total Units</div>
+      <div class="stat-mini-card">
+        <div class="stat-mini-val">${snapA.units.toLocaleString()}${snapB ? ` <span class="muted">/ ${snapB.units.toLocaleString()}</span>` : ''}</div>
+        <div class="stat-mini-label">Total Units</div>
       </div>
-      <div class="stat-band-item">
-        <div class="stat-band-val">${snapA.hours.toLocaleString()}h${snapB ? ` <span class="muted">/ ${snapB.hours.toLocaleString()}h</span>` : ''}</div>
-        <div class="stat-band-label">Estimated Time</div>
+      <div class="stat-mini-card">
+        <div class="stat-mini-val">${snapA.hours.toLocaleString()}h${snapB ? ` <span class="muted">/ ${snapB.hours.toLocaleString()}h</span>` : ''}</div>
+        <div class="stat-mini-label">Estimated Time</div>
       </div>
     </div>
 
@@ -4926,12 +5240,78 @@ function openNoteImageUrlPrompt() {
   openUrlModal('', 'NOTE_EDITOR_INSERT', 'Insert Image URL');
 }
 
-function triggerNoteMentionManual(event) {
+let noteSavedRange = null;
+
+function mediaLinkRowHtml(item, inline = false) {
+  const cover = item.cover_url || 'https://placehold.co/72x104/121215/3f3f46?text=?';
+  const cats = [...new Set((item.tracks || []).map(t => t.category))].join(' / ');
+  const rating = item.rating ? ` · ${item.rating}/10` : '';
+  const hasGraph = hasUnitRatings(item);
+  return `
+    <div class="media-link-item">
+      <img class="media-link-thumb" src="${escapeHtml(cover)}" alt="" onerror="this.src='https://placehold.co/72x104/121215/3f3f46?text=?'">
+      <div class="media-link-info">
+        <span class="media-link-title">${escapeHtml(item.title)}</span>
+        <span class="media-link-sub">${escapeHtml(cats)}${rating}</span>
+      </div>
+      <div class="media-link-actions">
+        <button type="button" class="btn btn-ghost btn-xs" onmousedown="event.preventDefault()" onclick="${inline ? 'insertMediaMentionChip' : 'pickMediaLink'}('${item.id}', false)">Entry</button>
+        ${hasGraph ? `<button type="button" class="btn btn-primary btn-xs" onmousedown="event.preventDefault()" onclick="${inline ? 'insertMediaMentionChip' : 'pickMediaLink'}('${item.id}', true)">Graph</button>` : ''}
+      </div>
+    </div>
+  `;
+}
+
+function openMediaLinkPicker(event) {
   if (event) event.stopPropagation();
   const editor = document.getElementById('note-rich-editor');
+  const sel = window.getSelection();
+  noteSavedRange = (sel && sel.rangeCount && editor.contains(sel.anchorNode)) ? sel.getRangeAt(0).cloneRange() : null;
+
+  const search = document.getElementById('media-link-search');
+  search.value = '';
+  renderMediaLinkList();
+  document.getElementById('media-link-modal').classList.add('active');
+  syncModalScrollLock();
+  refreshIcons();
+}
+
+function closeMediaLinkPicker() {
+  document.getElementById('media-link-modal').classList.remove('active');
+  syncModalScrollLock();
+}
+
+function renderMediaLinkList() {
+  const list = document.getElementById('media-link-list');
+  if (!list) return;
+  const q = (document.getElementById('media-link-search')?.value || '').trim().toLowerCase();
+  const items = allEntries
+    .filter(e => !q || e.title.toLowerCase().includes(q) || (e.alt_titles || []).some(a => String(a).toLowerCase().includes(q)))
+    .sort((a, b) => new Date(b.updated_at || 0) - new Date(a.updated_at || 0))
+    .slice(0, 60);
+
+  list.innerHTML = items.length
+    ? items.map(mediaLinkRowHtml).join('')
+    : `<div class="stats-empty-box"><span>${allEntries.length ? 'No entries match your search.' : 'Your library is empty.'}</span></div>`;
+}
+
+function pickMediaLink(mediaId, openGraph) {
+  closeMediaLinkPicker();
+  const editor = document.getElementById('note-rich-editor');
   editor.focus();
-  document.execCommand('insertText', false, '@');
-  handleNoteEditorInput();
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  if (noteSavedRange) {
+    sel.addRange(noteSavedRange);
+  } else {
+    const r = document.createRange();
+    r.selectNodeContents(editor);
+    r.collapse(false);
+    sel.addRange(r);
+  }
+  noteMentionQueryStart = null;
+  insertMediaMentionChip(mediaId, openGraph);
+  noteSavedRange = null;
 }
 
 function handleNoteEditorInput() {
@@ -4974,15 +5354,7 @@ function renderNoteMentionDropdown(query) {
     return;
   }
 
-  menu.innerHTML = matches.map(item => `
-    <div class="note-mention-opt">
-      <span class="item-title" style="max-width:230px;">${escapeHtml(item.title)}</span>
-      <div class="btn-row">
-        <button type="button" class="btn btn-ghost btn-xs" onclick="insertMediaMentionChip('${item.id}', false)">Entry</button>
-        ${hasUnitRatings(item) ? `<button type="button" class="btn btn-primary btn-xs" onclick="insertMediaMentionChip('${item.id}', true)">Graph</button>` : ''}
-      </div>
-    </div>
-  `).join('');
+  menu.innerHTML = matches.map(m => mediaLinkRowHtml(m, true)).join('');
   menu.style.display = 'block';
 }
 
@@ -5144,6 +5516,136 @@ async function importBackup(fileInput) {
 /* ============================================================================
    25. GROQ AI ASSISTANT — TOKEN-EFFICIENT ARCHIVE CONTEXT
    ============================================================================ */
+const AI_BUDGET_STORAGE = 'ml_ai_budget_v1';
+const AI_USAGE_STORAGE = 'ml_ai_usage_v1';
+const AI_LENGTH_STORAGE = 'ml_ai_length_v1';
+const AI_DEFAULT_BUDGET = 100000;
+const AI_LENGTH_PRESETS = {
+  short: { label: 'Short', tokens: 450 },
+  normal: { label: 'Normal', tokens: 900 },
+  long: { label: 'Long', tokens: 1500 }
+};
+const AI_SUGGESTIONS = [
+  { icon: 'star', title: 'Recommendations', hint: 'Based on your 9 and 10 ratings', prompt: 'Recommend new titles based on my 9/10 and 10/10 entries' },
+  { icon: 'flame', title: 'Analyze streaks', hint: 'Rating spread and high runs', prompt: 'Analyze my rating distribution and 9+ episode streaks' },
+  { icon: 'list-checks', title: 'Backlog check', hint: 'What you are watching or reading', prompt: 'Summarize my currently watching and reading backlog' },
+  { icon: 'notebook-pen', title: 'Draft a note', hint: 'From your recent completions', prompt: 'Draft a short journal note about my recent completions' }
+];
+
+let aiLiveLimits = null;
+let aiUsageExpanded = false;
+
+function fmtNum(n) {
+  return (Number(n) || 0).toLocaleString();
+}
+
+function getAiBudget() {
+  const raw = localStorage.getItem(AI_BUDGET_STORAGE);
+  if (raw === null || raw === '') return AI_DEFAULT_BUDGET;
+  const n = parseInt(raw, 10);
+  return Number.isFinite(n) && n >= 0 ? n : AI_DEFAULT_BUDGET;
+}
+
+function getAiReplyMode() {
+  const m = localStorage.getItem(AI_LENGTH_STORAGE);
+  return AI_LENGTH_PRESETS[m] ? m : 'normal';
+}
+
+function setAiReplyMode(mode) {
+  if (!AI_LENGTH_PRESETS[mode]) return;
+  localStorage.setItem(AI_LENGTH_STORAGE, mode);
+  pickCSelect('groqLength', mode, null, AI_LENGTH_PRESETS[mode].label);
+  renderAiUsageCard();
+}
+
+function loadAiUsage() {
+  const today = todayLocalISO();
+  try {
+    const u = JSON.parse(localStorage.getItem(AI_USAGE_STORAGE) || 'null');
+    if (u && u.day === today) return u;
+  } catch {}
+  return { day: today, tokens: 0, prompt: 0, completion: 0, requests: 0 };
+}
+
+function addAiUsage(usage) {
+  const u = loadAiUsage();
+  u.requests += 1;
+  if (usage) {
+    u.prompt += usage.prompt;
+    u.completion += usage.completion;
+    u.tokens += usage.total;
+  }
+  try { localStorage.setItem(AI_USAGE_STORAGE, JSON.stringify(u)); } catch {}
+}
+
+function captureAiRateHeaders(res) {
+  const num = name => {
+    const v = res.headers.get(name);
+    return v === null || v === '' ? null : Number(v);
+  };
+  const live = {
+    remTok: num('x-ratelimit-remaining-tokens'),
+    limTok: num('x-ratelimit-limit-tokens'),
+    remReq: num('x-ratelimit-remaining-requests'),
+    limReq: num('x-ratelimit-limit-requests')
+  };
+  if (Object.values(live).some(v => v !== null && Number.isFinite(v))) aiLiveLimits = live;
+}
+
+function toggleAiUsageDetails() {
+  aiUsageExpanded = !aiUsageExpanded;
+  renderAiUsageCard();
+}
+
+function renderAiUsageCard() {
+  const el = document.getElementById('ai-usage-card');
+  if (!el) return;
+  const u = loadAiUsage();
+  const budget = getAiBudget();
+  const pct = budget > 0 ? Math.min(100, (u.tokens / budget) * 100) : 0;
+  const level = budget > 0 ? (pct >= 100 ? 'full' : (pct >= 80 ? 'high' : 'ok')) : 'ok';
+  const live = aiLiveLimits;
+  const mode = getAiReplyMode();
+  const dash = '–';
+
+  const stats = [
+    [fmtNum(u.requests), 'Requests today'],
+    [budget > 0 ? fmtNum(Math.max(0, budget - u.tokens)) : dash, 'Budget left'],
+    [fmtNum(u.prompt), 'Input tokens'],
+    [fmtNum(u.completion), 'Output tokens'],
+    [live && live.remTok !== null ? fmtNum(live.remTok) : dash, 'Left this minute'],
+    [live && live.remReq !== null ? fmtNum(live.remReq) : dash, 'Requests left']
+  ];
+
+  el.innerHTML = `
+    <button type="button" class="ai-usage-toggle" onclick="toggleAiUsageDetails()" aria-expanded="${aiUsageExpanded}">
+      <span class="ai-usage-title"><i data-lucide="gauge"></i><span>Token usage today</span></span>
+      <span class="ai-usage-figures">${fmtNum(u.tokens)}${budget > 0 ? ` / ${fmtNum(budget)}` : ' · no limit'}</span>
+      <i data-lucide="${aiUsageExpanded ? 'chevron-up' : 'chevron-down'}"></i>
+    </button>
+    <div class="ai-meter"><div class="ai-meter-fill ${level}" style="width:${pct}%;"></div></div>
+    ${aiUsageExpanded ? `
+      <div class="ai-usage-grid">
+        ${stats.map(([v, l]) => `<div class="ai-usage-stat"><strong>${v}</strong><span>${l}</span></div>`).join('')}
+      </div>
+      <div class="ai-length-row" role="group" aria-label="Reply length">
+        ${Object.entries(AI_LENGTH_PRESETS).map(([k, p]) =>
+          `<button type="button" class="ai-length-btn ${k === mode ? 'active' : ''}" onclick="setAiReplyMode('${k}')">${p.label} · ${fmtNum(p.tokens)}</button>`
+        ).join('')}
+      </div>
+    ` : ''}
+  `;
+  refreshIcons();
+}
+
+function copyAiMessage(idx) {
+  const msg = aiMessages[idx];
+  if (!msg || !msg.text) return;
+  const done = () => showToast('Copied.');
+  if (navigator.clipboard?.writeText) navigator.clipboard.writeText(msg.text).then(done).catch(() => showToast('Copy failed.'));
+  else showToast('Copy not supported here.');
+}
+
 function getGroqApiKey() {
   return (localStorage.getItem(GROQ_KEY_STORAGE) || '').trim();
 }
@@ -5158,8 +5660,10 @@ function initGroqUiState() {
   const keyInput = document.getElementById('set-groq-key');
   const statusPill = document.getElementById('groq-key-status');
   const subtitle = document.getElementById('ai-model-subtitle');
+  const budgetInput = document.getElementById('set-ai-budget');
 
   if (keyInput && key) keyInput.value = key;
+  if (budgetInput) budgetInput.value = getAiBudget();
   if (statusPill) statusPill.textContent = key ? 'Configured' : 'Not Set';
   if (subtitle) {
     subtitle.textContent = key
@@ -5167,14 +5671,20 @@ function initGroqUiState() {
       : 'API Key Not Configured';
   }
   pickCSelect('groqModel', model, null, model === 'auto' ? 'Auto (Best Available)' : model);
+  const mode = getAiReplyMode();
+  pickCSelect('groqLength', mode, null, AI_LENGTH_PRESETS[mode].label);
 }
 
 function saveGroqSettings() {
   const keyVal = (document.getElementById('set-groq-key')?.value || '').trim();
   const modelVal = document.getElementById('set-groq-model')?.value || 'auto';
+  const lengthVal = document.getElementById('set-groq-length')?.value || 'normal';
+  const budgetRaw = parseInt(document.getElementById('set-ai-budget')?.value, 10);
   if (keyVal) localStorage.setItem(GROQ_KEY_STORAGE, keyVal);
   else localStorage.removeItem(GROQ_KEY_STORAGE);
   localStorage.setItem(GROQ_MODEL_STORAGE, modelVal);
+  if (AI_LENGTH_PRESETS[lengthVal]) localStorage.setItem(AI_LENGTH_STORAGE, lengthVal);
+  localStorage.setItem(AI_BUDGET_STORAGE, String(Number.isFinite(budgetRaw) && budgetRaw >= 0 ? budgetRaw : AI_DEFAULT_BUDGET));
   initGroqUiState();
   renderAiChat();
   showToast('Groq AI settings saved locally.');
@@ -5304,20 +5814,33 @@ function extractAiActionProposal(rawText) {
 
 function renderAiChat() {
   const feed = document.getElementById('ai-chat-feed');
+  renderAiUsageCard();
   if (!feed) return;
 
   const hasKey = Boolean(getGroqApiKey());
 
   if (aiMessages.length === 0) {
     feed.innerHTML = `
-      <div class="ai-msg assistant">
-        <span class="ai-sender-tag">Assistant</span>
-        <div class="ai-bubble">${hasKey
-          ? `Ready to analyze your ${allEntries.length} archive entries, suggest recommendations, or prepare batch updates.`
-          : `Set your Groq API key in Settings → Account & AI to start chatting with your archive.`
-        }</div>
+      <div class="ai-welcome">
+        <div class="ai-welcome-icon"><i data-lucide="sparkles"></i></div>
+        <h3>${hasKey ? 'What do you want to explore?' : 'Connect Groq to start'}</h3>
+        <p class="muted">${hasKey
+          ? `Ask about your ${allEntries.length} entries, get recommendations, or prepare batch updates.`
+          : 'Add your Groq API key in Settings to chat with your archive.'}</p>
+        ${hasKey ? `
+          <div class="ai-suggest-grid">
+            ${AI_SUGGESTIONS.map((s, i) => `
+              <button type="button" class="ai-suggest-card" onclick="useQuickPrompt(AI_SUGGESTIONS[${i}].prompt)">
+                <i data-lucide="${s.icon}"></i>
+                <strong>${escapeHtml(s.title)}</strong>
+                <span>${escapeHtml(s.hint)}</span>
+              </button>
+            `).join('')}
+          </div>
+        ` : `<button type="button" class="btn btn-primary btn-sm" onclick="switchPage('settings'); switchSettingsTab('account');">Open settings</button>`}
       </div>
     `;
+    refreshIcons();
     return;
   }
 
@@ -5366,11 +5889,25 @@ function renderAiChat() {
       `;
     }
 
+    const u = msg.usage;
+    const chips = [];
+    if (u) {
+      chips.push(`<span title="Tokens sent">In ${fmtNum(u.prompt)}</span>`);
+      chips.push(`<span title="Tokens generated">Out ${fmtNum(u.completion)}</span>`);
+      chips.push(`<span title="Tokens used by this reply">Total ${fmtNum(u.total)}</span>`);
+    }
+    if (msg.ms) chips.push(`<span>${(msg.ms / 1000).toFixed(1)}s</span>`);
+    const copyBtn = msg.text && !msg.isError
+      ? `<button type="button" class="ai-copy-btn" onclick="copyAiMessage(${idx})" title="Copy reply" aria-label="Copy reply"><i data-lucide="copy"></i></button>`
+      : '';
+    const metaHtml = (chips.length || copyBtn) ? `<div class="ai-msg-meta">${chips.join('')}${copyBtn}</div>` : '';
+
     return `
       <div class="ai-msg assistant">
         <span class="ai-sender-tag">${escapeHtml(msg.modelLabel || 'Assistant')}</span>
-        ${msg.text ? `<div class="ai-bubble">${escapeHtml(msg.text)}</div>` : ''}
+        ${msg.text ? `<div class="ai-bubble ${msg.isError ? 'error' : ''}">${escapeHtml(msg.text)}</div>` : ''}
         ${actionCardHtml}
+        ${metaHtml}
       </div>
     `;
   }).join('');
@@ -5379,11 +5916,12 @@ function renderAiChat() {
     feed.innerHTML += `
       <div class="ai-msg assistant">
         <span class="ai-sender-tag">Assistant</span>
-        <div class="ai-bubble muted">Analyzing archive...</div>
+        <div class="ai-bubble"><span class="ai-typing"><i></i><i></i><i></i></span></div>
       </div>
     `;
   }
 
+  refreshIcons();
   feed.scrollTop = feed.scrollHeight;
 }
 
@@ -5401,12 +5939,28 @@ async function handleAiSubmit(e) {
     return;
   }
 
+  const budget = getAiBudget();
+  if (budget > 0 && loadAiUsage().tokens >= budget) {
+    aiMessages.push({ role: 'user', text: promptText });
+    aiMessages.push({
+      role: 'assistant',
+      isError: true,
+      text: `Daily token budget reached (${fmtNum(budget)} tokens). Raise it in Settings → Account & AI, or try again tomorrow.`
+    });
+    input.value = '';
+    input.style.height = 'auto';
+    renderAiChat();
+    return;
+  }
+
   aiMessages.push({ role: 'user', text: promptText });
   input.value = '';
   input.style.height = 'auto';
   aiIsGenerating = true;
   document.getElementById('btn-ai-send').disabled = true;
   renderAiChat();
+
+  const startedAt = performance.now();
 
   try {
     const modelId = await resolveActiveGroqModel(apiKey);
@@ -5422,7 +5976,10 @@ ${buildTokenEfficientArchiveContext(promptText)}`;
 
     const historyPayload = [
       { role: 'system', content: systemInstruction },
-      ...aiMessages.slice(-4).map(m => ({ role: m.role, content: (m.text || '').slice(0, 800) }))
+      ...aiMessages
+        .filter(m => !m.isError)
+        .slice(-4)
+        .map(m => ({ role: m.role, content: (m.text || '').slice(0, 800) }))
     ];
 
     const res = await fetch(GROQ_CHAT_URL, {
@@ -5435,27 +5992,46 @@ ${buildTokenEfficientArchiveContext(promptText)}`;
         model: modelId,
         messages: historyPayload,
         temperature: 0.45,
-        max_tokens: 900
+        max_tokens: AI_LENGTH_PRESETS[getAiReplyMode()].tokens
       })
     });
 
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error?.message || `HTTP ${res.status}`);
+    captureAiRateHeaders(res);
+
+    let data = {};
+    try { data = await res.json(); } catch {}
+    if (!res.ok) {
+      const err = new Error(data.error?.message || `HTTP ${res.status}`);
+      err.status = res.status;
+      err.retryAfter = res.headers.get('retry-after');
+      throw err;
+    }
 
     const rawReply = data.choices?.[0]?.message?.content || 'No response received.';
     const { cleanText, proposal } = extractAiActionProposal(rawReply);
+
+    const p = Number(data.usage?.prompt_tokens) || 0;
+    const c = Number(data.usage?.completion_tokens) || 0;
+    const usage = data.usage ? { prompt: p, completion: c, total: Number(data.usage.total_tokens) || (p + c) } : null;
+    addAiUsage(usage);
 
     aiMessages.push({
       role: 'assistant',
       text: cleanText,
       proposal,
       proposalState: 'pending',
-      modelLabel: modelId
+      modelLabel: modelId,
+      usage,
+      ms: performance.now() - startedAt
     });
   } catch (err) {
+    const wait = err.retryAfter ? ` Try again in ${err.retryAfter}s.` : '';
     aiMessages.push({
       role: 'assistant',
-      text: `Error: ${err.message}`
+      isError: true,
+      text: err.status === 429
+        ? `Groq rate limit reached.${wait} ${err.message}`.trim()
+        : `Error: ${err.message}`
     });
   } finally {
     aiIsGenerating = false;
