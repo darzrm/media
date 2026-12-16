@@ -155,16 +155,19 @@
 
       <!-- PAGE 1: DASHBOARD -->
       <section id="page-home" class="page active">
-        <div class="page-head-bar">
-          <div>
-            <h2 class="page-heading">Personal Dashboard</h2>
-            <p class="page-subheading">Overview of your active rotation, milestones, and recent activity</p>
-          </div>
-          <div class="page-head-controls">
-            <button type="button" class="btn btn-ghost btn-sm" onclick="toggleDashboardConfigPopover(event)" title="Configure Dashboard">
-              <i data-lucide="sliders-horizontal"></i>
-              <span>Customize</span>
-            </button>
+        <div class="page-card">
+          <div class="page-card-head">
+            <div class="page-card-icon"><i data-lucide="layout-dashboard"></i></div>
+            <div class="page-card-text">
+              <h2 class="page-heading">Personal Dashboard</h2>
+              <p class="page-subheading">Overview of your active rotation, milestones, and recent activity</p>
+            </div>
+            <div class="page-card-actions">
+              <button type="button" class="btn btn-ghost btn-sm" onclick="toggleDashboardConfigPopover(event)" title="Configure dashboard">
+                <i data-lucide="sliders-horizontal"></i>
+                <span>Customize</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -184,104 +187,106 @@
 
       <!-- PAGE 2: MEDIA LIBRARY -->
       <section id="page-list" class="page">
-        <div class="page-head-bar">
-          <div>
-            <h2 class="page-heading">Media Library</h2>
-            <p class="page-subheading" id="library-result-summary">Browse, filter, and manage your collection</p>
-          </div>
-          <div class="page-head-controls">
-            <button type="button" id="btn-batch-toggle" class="btn btn-ghost btn-sm" style="display:none;" onclick="toggleBatchMode(null, this)" title="Batch Edit">
-              <i data-lucide="check-square"></i>
-              <span>Batch Edit</span>
-            </button>
-            <button type="button" id="btn-add-entry" class="btn btn-primary btn-sm" style="display:none;" onclick="openModal()" title="New Entry">
-              <i data-lucide="plus"></i>
-              <span>Add Entry</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- Quick Filter Pills & Custom Saved Views -->
-        <div class="library-quick-strip">
-          <div id="quick-filter-pills" class="quick-pills-scroll"></div>
-          <div class="saved-views-actions">
-            <button type="button" class="btn btn-ghost btn-xs" onclick="openSaveViewModal()" title="Save Current Filter & Sort as Custom View">
-              <i data-lucide="bookmark-plus"></i>
-              <span>Save View</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- Primary Search, Filter, Sort, View Toolbar -->
-        <div class="filter-bar-single">
-          <div class="search-wrap">
-            <i data-lucide="search" class="input-icon"></i>
-            <input type="text" id="search-input" class="input" placeholder="Search title, alt title, genre, or tag..." oninput="renderList()">
-            <button type="button" id="btn-clear-search" class="clear-input-btn" style="display:none;" onclick="clearLibrarySearch()" aria-label="Clear Search">
-              <i data-lucide="x"></i>
-            </button>
-          </div>
-
-          <!-- CASCADING FILTER POPOVER -->
-          <div id="cascading-filter-wrap" class="cascade-wrap">
-            <button type="button" id="btn-open-filters" class="btn btn-ghost toolbar-btn" onclick="toggleFilterPopover(event)" title="Advanced Filters">
-              <i data-lucide="filter"></i>
-              <span class="btn-label-hide">Filters</span>
-              <span id="filter-active-badge" class="filter-badge" style="display:none;">0</span>
-            </button>
-
-            <div id="filter-popover-shell" class="cascade-shell right-anchor" onclick="event.stopPropagation()">
-              <div class="cascade-panel level-1">
-                <div class="cascade-head">
-                  <span>Filter Conditions</span>
-                  <button type="button" class="cascade-clear-btn" onclick="resetAllFilters(event)">Reset All</button>
-                </div>
-                <div id="filter-l1-list" class="cascade-list"></div>
-              </div>
-
-              <div id="filter-l2-panel" class="cascade-panel level-2" style="display:none;">
-                <div class="cascade-head">
-                  <span id="filter-l2-title">Options</span>
-                </div>
-                <div id="filter-l2-body" class="cascade-list scrollable"></div>
-              </div>
+        <div class="page-card library-card">
+          <div class="page-card-head">
+            <div class="page-card-icon"><i data-lucide="library"></i></div>
+            <div class="page-card-text">
+              <h2 class="page-heading">Media Library</h2>
+              <p class="page-subheading" id="library-result-summary">Browse, filter, and manage your collection</p>
+            </div>
+            <div class="page-card-actions">
+              <button type="button" id="btn-batch-toggle" class="btn btn-ghost btn-sm" style="display:none;" onclick="toggleBatchMode(null, this)" title="Batch Edit">
+                <i data-lucide="check-square"></i>
+                <span>Batch Edit</span>
+              </button>
+              <button type="button" id="btn-add-entry" class="btn btn-primary btn-sm" style="display:none;" onclick="openModal()" title="New Entry">
+                <i data-lucide="plus"></i>
+                <span>Add Entry</span>
+              </button>
             </div>
           </div>
 
-          <!-- SORT POPOVER -->
-          <div id="sort-popover-wrap" class="cascade-wrap">
-            <button type="button" id="btn-open-sort" class="btn btn-ghost toolbar-btn" onclick="toggleSortPopover(event)" title="Sort Collection">
-              <i id="sort-dir-icon" data-lucide="arrow-down-wide-narrow"></i>
-              <span id="sort-btn-label" class="btn-label-hide">Overall Rating</span>
-            </button>
-
-            <div id="sort-popover-shell" class="cascade-shell right-anchor single-panel" onclick="event.stopPropagation()">
-              <div class="cascade-panel level-1">
-                <div class="cascade-head">
-                  <span>Sort By</span>
-                  <button type="button" id="btn-toggle-sort-dir" class="cascade-dir-btn" onclick="toggleSortDirection(event)" title="Toggle Direction">
-                    <i id="sort-menu-dir-icon" data-lucide="arrow-down"></i>
-                    <span id="sort-menu-dir-text">Highest</span>
+          <div class="page-card-body">
+              <div class="library-quick-strip">
+                <div id="quick-filter-pills" class="quick-pills-scroll"></div>
+                <div class="saved-views-actions">
+                  <button type="button" class="btn btn-ghost btn-xs" onclick="openSaveViewModal()" title="Save Current Filter & Sort as Custom View">
+                    <i data-lucide="bookmark-plus"></i>
+                    <span>Save View</span>
                   </button>
                 </div>
-                <div id="sort-options-list" class="cascade-list"></div>
               </div>
-            </div>
-          </div>
 
-          <!-- VIEW SWITCH -->
-          <div class="view-toggle" role="group" aria-label="View Mode">
-            <button type="button" id="btn-view-grid" class="active" onclick="setView('grid')" title="Grid View" aria-label="Grid View">
-              <i data-lucide="layout-grid"></i>
-            </button>
-            <button type="button" id="btn-view-list" onclick="setView('list')" title="List View" aria-label="List View">
-              <i data-lucide="list"></i>
-            </button>
+              <div class="filter-bar-single">
+                <div class="search-wrap">
+                  <i data-lucide="search" class="input-icon"></i>
+                  <input type="text" id="search-input" class="input" placeholder="Search title, alt title, genre, or tag..." oninput="renderList()">
+                  <button type="button" id="btn-clear-search" class="clear-input-btn" style="display:none;" onclick="clearLibrarySearch()" aria-label="Clear Search">
+                    <i data-lucide="x"></i>
+                  </button>
+                </div>
+
+                <!-- CASCADING FILTER POPOVER -->
+                <div id="cascading-filter-wrap" class="cascade-wrap">
+                  <button type="button" id="btn-open-filters" class="btn btn-ghost toolbar-btn" onclick="toggleFilterPopover(event)" title="Advanced Filters">
+                    <i data-lucide="filter"></i>
+                    <span class="btn-label-hide">Filters</span>
+                    <span id="filter-active-badge" class="filter-badge" style="display:none;">0</span>
+                  </button>
+
+                  <div id="filter-popover-shell" class="cascade-shell right-anchor" onclick="event.stopPropagation()">
+                    <div class="cascade-panel level-1">
+                      <div class="cascade-head">
+                        <span>Filter Conditions</span>
+                        <button type="button" class="cascade-clear-btn" onclick="resetAllFilters(event)">Reset All</button>
+                      </div>
+                      <div id="filter-l1-list" class="cascade-list"></div>
+                    </div>
+
+                    <div id="filter-l2-panel" class="cascade-panel level-2" style="display:none;">
+                      <div class="cascade-head">
+                        <span id="filter-l2-title">Options</span>
+                      </div>
+                      <div id="filter-l2-body" class="cascade-list scrollable"></div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- SORT POPOVER -->
+                <div id="sort-popover-wrap" class="cascade-wrap">
+                  <button type="button" id="btn-open-sort" class="btn btn-ghost toolbar-btn" onclick="toggleSortPopover(event)" title="Sort Collection">
+                    <i id="sort-dir-icon" data-lucide="arrow-down-wide-narrow"></i>
+                    <span id="sort-btn-label" class="btn-label-hide">Overall Rating</span>
+                  </button>
+
+                  <div id="sort-popover-shell" class="cascade-shell right-anchor single-panel" onclick="event.stopPropagation()">
+                    <div class="cascade-panel level-1">
+                      <div class="cascade-head">
+                        <span>Sort By</span>
+                        <button type="button" id="btn-toggle-sort-dir" class="cascade-dir-btn" onclick="toggleSortDirection(event)" title="Toggle Direction">
+                          <i id="sort-menu-dir-icon" data-lucide="arrow-down"></i>
+                          <span id="sort-menu-dir-text">Highest</span>
+                        </button>
+                      </div>
+                      <div id="sort-options-list" class="cascade-list"></div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- VIEW SWITCH -->
+                <div class="view-toggle" role="group" aria-label="View Mode">
+                  <button type="button" id="btn-view-grid" class="active" onclick="setView('grid')" title="Grid View" aria-label="Grid View">
+                    <i data-lucide="layout-grid"></i>
+                  </button>
+                  <button type="button" id="btn-view-list" onclick="setView('list')" title="List View" aria-label="List View">
+                    <i data-lucide="list"></i>
+                  </button>
+                </div>
+              </div>
+
+              <div id="active-filter-chips" class="active-chips-row" style="display:none;"></div>
           </div>
         </div>
-
-        <!-- Active Filter Chips Strip -->
-        <div id="active-filter-chips" class="active-chips-row" style="display:none;"></div>
 
         <div id="media-container" class="media-grid"></div>
       </section>
