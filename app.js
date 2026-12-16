@@ -241,12 +241,269 @@ function saveLocalUiPrefsToStorage() {
   try {
     localStorage.setItem(LOCAL_UI_STORAGE, JSON.stringify(localUiPrefs));
   } catch {}
+  queueCloudSave(CLOUD_ROW_WEB);
 }
 
 function applyLocalUiPrefs() {
-  document.body.classList.toggle('theme-graphite', localUiPrefs.contrast === 'graphite');
+  const root = document.documentElement;
+  const id = THEMES.some(t => t.id === localUiPrefs.contrast) ? localUiPrefs.contrast : 'obsidian';
+  THEMES.forEach(t => root.classList.toggle(`theme-${t.id}`, t.id === id));
+  document.body.classList.remove('theme-graphite');
   document.body.classList.toggle('density-compact', localUiPrefs.density === 'compact');
   peaksExplorerState.threshold = Number(localUiPrefs.defaultStreakMin) || 9.0;
+
+  let meta = document.querySelector('meta[name="theme-color"]');
+  if (!meta) {
+    meta = document.createElement('meta');
+    meta.name = 'theme-color';
+    document.head.appendChild(meta);
+  }
+  meta.content = (THEMES.find(t => t.id === id) || THEMES[6]).bg;
+}
+
+/* ============================================================================
+   CLOUD SETTINGS (everything is stored in Supabase table app_settings)
+   ============================================================================ */
+const CLOUD_ROW_WEB = 'web';
+const CLOUD_ROW_INTEGRATIONS = 'integrations';
+const CLOUD_ROW_CHAT = 'chat_history';
+const BOOT_CACHE_KEY = 'ml_boot_cache_v1';
+
+const THEMES = [
+  { id: 'paper', label: 'Paper', bg: '#ffffff', surface: '#f1f1f3', text: '#0b0b0d' },
+  { id: 'cloud', label: 'Cloud', bg: '#f0f0f2', surface: '#e2e2e6', text: '#0b0b0d' },
+  { id: 'fog', label: 'Fog', bg: '#d6d6db', surface: '#c2c2c9', text: '#0e0e10' },
+  { id: 'slate', label: 'Slate', bg: '#2b2b31', surface: '#3d3d45', text: '#f4f4f5' },
+  { id: 'charcoal', label: 'Charcoal', bg: '#1b1b20', surface: '#2b2b32', text: '#f4f4f5' },
+  { id: 'graphite', label: 'Graphite', bg: '#0c0c0f', surface: '#1c1c22', text: '#f4f4f5' },
+  { id: 'obsidian', label: 'Obsidian', bg: '#070708', surface: '#16161a', text: '#f4f4f5' },
+  { id: 'void', label: 'Void', bg: '#000000', surface: '#0d0d10', text: '#f4f4f5' }
+];
+
+let webCfg = {
+  site_name: '',
+  icon_url: '',
+  ai: { budget: 100000, length: 'normal', usage: null, active: '' },
+  meta: { enabled: {}, source: 'auto' }
+};
+let integrations = { ai_providers: [], meta_keys: {} };
+let cloudLoaded = false;
+let cloudLoading = false;
+const cloudTimers = {};
+
+function queueCloudSave(row) {
+  if (!currentUser || !cloudLoaded) return;
+  clearTimeout(cloudTimers[row]);
+  cloudTimers[row] = setTimeout(() => flushCloudSave(row), 500);
+}
+
+async function flushCloudSave(row) {
+  if (!currentUser) return;
+  let data;
+  if (row === CLOUD_ROW_WEB) data = { ...webCfg, ui: localUiPrefs, saved_views: savedLibraryViews };
+  else if (row === CLOUD_ROW_INTEGRATIONS) data = integrations;
+  else data = { items: buildChatItemsForSave() };
+
+  const { error } = await db.from('app_settings').upsert({ id: row, data, updated_at: new Date().toISOString() });
+  if (error) showToast(`Failed to sync settings: ${error.message}`);
+}
+
+function buildChatItemsForSave() {
+  const items = aiMessages.slice(-40).map(m => ({
+    role: m.role,
+    text: String(m.text || '').slice(0, 6000),
+    isError: m.isError || undefined,
+    modelLabel: m.modelLabel || undefined,
+    usage: m.usage || undefined,
+    ms: m.ms ? Math.round(m.ms) : undefined,
+    proposal: m.proposal || undefined,
+    proposalState: m.proposalState || undefined
+  }));
+  while (items.length > 4 && JSON.stringify(items).length > 240000) items.shift();
+  return items;
+}
+
+function queueChatSave() {
+  queueCloudSave(CLOUD_ROW_CHAT);
+}
+
+function mergeCfg(base, extra) {
+  const out = { ...base };
+  Object.keys(extra || {}).forEach(k => {
+    const v = extra[k];
+    if (v && typeof v === 'object' && !Array.isArray(v) && base[k] && typeof base[k] === 'object') out[k] = mergeCfg(base[k], v);
+    else if (v !== undefined) out[k] = v;
+  });
+  return out;
+}
+
+async function loadCloudConfig() {
+  if (!currentUser || cloudLoading) return;
+  cloudLoading = true;
+  try {
+    const { data, error } = await db.from('app_settings').select('id,data').in('id', [CLOUD_ROW_WEB, CLOUD_ROW_INTEGRATIONS, CLOUD_ROW_CHAT]);
+    if (error) {
+      console.warn('loadCloudConfig:', error.message);
+      return;
+    }
+    const rows = {};
+    (data || []).forEach(r => { rows[r.id] = r.data || {}; });
+
+    let dirtyWeb = !rows[CLOUD_ROW_WEB];
+    let dirtyInt = !rows[CLOUD_ROW_INTEGRATIONS];
+
+    const w = rows[CLOUD_ROW_WEB];
+    if (w) {
+      if (w.ui && typeof w.ui === 'object') {
+        localUiPrefs = { ...DEFAULT_LOCAL_UI, ...w.ui, widgets: { ...DEFAULT_LOCAL_UI.widgets, ...(w.ui.widgets || {}) } };
+      }
+      if (Array.isArray(w.saved_views)) savedLibraryViews = w.saved_views;
+      const { ui, saved_views, ...rest } = w;
+      webCfg = mergeCfg(webCfg, rest);
+    }
+
+    const ig = rows[CLOUD_ROW_INTEGRATIONS];
+    if (ig) integrations = { ai_providers: [], meta_keys: {}, ...ig };
+
+    // one-time migration from the old browser-only Groq settings
+    const legacyKey = (localStorage.getItem(GROQ_KEY_STORAGE) || '').trim();
+    if (!integrations.ai_providers.length && legacyKey) {
+      integrations.ai_providers.push({
+        id: 'groq', name: 'Groq', type: 'openai', base_url: 'https://api.groq.com/openai/v1',
+        api_key: legacyKey, model: localStorage.getItem(GROQ_MODEL_STORAGE) || 'auto'
+      });
+      webCfg.ai.active = 'groq';
+      dirtyInt = true;
+      dirtyWeb = true;
+    }
+    if (!webCfg.ai.active && integrations.ai_providers.length) webCfg.ai.active = integrations.ai_providers[0].id;
+
+    const chat = rows[CLOUD_ROW_CHAT];
+    if (chat && Array.isArray(chat.items) && !aiMessages.length) aiMessages = chat.items;
+
+    cloudLoaded = true;
+    if (dirtyWeb) await flushCloudSave(CLOUD_ROW_WEB);
+    if (dirtyInt) await flushCloudSave(CLOUD_ROW_INTEGRATIONS);
+
+    applyLocalUiPrefs();
+    applySiteIdentity();
+    syncLocalUiControls();
+    setView(localUiPrefs.defaultView);
+    renderQuickFilterPills();
+    onCloudConfigApplied();
+  } finally {
+    cloudLoading = false;
+  }
+}
+
+function onCloudConfigApplied() {
+  if (typeof initAiSettingsUi === 'function') initAiSettingsUi();
+  if (typeof renderMetaSettings === 'function') renderMetaSettings();
+  if (typeof renderMetaSourceOptions === 'function') renderMetaSourceOptions();
+  renderThemePicker();
+  populateIdentityInputs();
+  renderAiChat();
+  if (activePage === 'home') renderHome();
+}
+
+function renderThemePicker() {
+  const grid = document.getElementById('theme-grid');
+  if (!grid) return;
+  const current = localUiPrefs.contrast;
+  grid.innerHTML = THEMES.map(t => `
+    <button type="button" class="theme-swatch ${t.id === current ? 'active' : ''}" onclick="setTheme('${t.id}')" aria-label="${t.label} theme" aria-pressed="${t.id === current}">
+      <span class="theme-swatch-preview" style="background:${t.bg};">
+        <i style="left:6px;top:6px;width:40%;height:8px;background:${t.text};opacity:.85;"></i>
+        <i style="left:6px;top:20px;right:6px;bottom:6px;background:${t.surface};"></i>
+        <i style="left:12px;top:26px;width:55%;height:5px;background:${t.text};opacity:.5;"></i>
+      </span>
+      <span class="theme-swatch-label">${t.label}</span>
+    </button>
+  `).join('');
+}
+
+function setTheme(id) {
+  if (!THEMES.some(t => t.id === id)) return;
+  localUiPrefs.contrast = id;
+  saveLocalUiPrefsToStorage();
+  applyLocalUiPrefs();
+  renderThemePicker();
+}
+
+function populateIdentityInputs() {
+  const nameEl = document.getElementById('set-site-name');
+  const iconEl = document.getElementById('set-site-icon-url');
+  const prev = document.getElementById('site-icon-preview');
+  if (nameEl) nameEl.value = webCfg.site_name || '';
+  if (iconEl) iconEl.value = webCfg.icon_url || '';
+  if (prev) prev.src = webCfg.icon_url || 'https://placehold.co/144x144/121215/52525b?text=+';
+}
+
+function removeSiteIcon() {
+  document.getElementById('set-site-icon-url').value = '';
+  document.getElementById('site-icon-preview').src = 'https://placehold.co/144x144/121215/52525b?text=+';
+}
+
+function saveSiteIdentity() {
+  if (!currentUser) return showToast('Sign in required.');
+  webCfg.site_name = (document.getElementById('set-site-name')?.value || '').trim();
+  webCfg.icon_url = (document.getElementById('set-site-icon-url')?.value || '').trim();
+  applySiteIdentity();
+  queueCloudSave(CLOUD_ROW_WEB);
+  showToast('Website identity saved.');
+}
+
+function applySiteIdentity() {
+  const name = (webCfg.site_name || '').trim();
+  const icon = webCfg.icon_url || '';
+  const display = name || siteProfile.name || 'Archive';
+  const avatar = icon || siteProfile.avatar_url || 'https://placehold.co/120x120/121215/52525b?text=+';
+
+  document.title = name || 'MediaList';
+  ['sidebar-name', 'mobile-topbar-name', 'drawer-name'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = display;
+  });
+  ['sidebar-avatar', 'mobile-topbar-avatar', 'drawer-avatar'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.src = avatar;
+  });
+
+  const fallbackSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#070708"/><path d="M148 344V168h44l64 102 64-102h44v176h-40V236l-68 106-68-106v108z" fill="#ffffff"/></svg>`;
+  const iconHref = icon || ('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(fallbackSvg));
+
+  ['icon', 'apple-touch-icon'].forEach(rel => {
+    let link = document.querySelector(`link[rel="${rel}"]`);
+    if (!link) {
+      link = document.createElement('link');
+      link.rel = rel;
+      document.head.appendChild(link);
+    }
+    link.href = iconHref;
+  });
+
+  if (window._manifestLink) {
+    const bg = (THEMES.find(t => t.id === localUiPrefs.contrast) || THEMES[6]).bg;
+    const manifest = {
+      name: name || 'MediaList',
+      short_name: (name || 'MediaList').slice(0, 12),
+      description: 'Personal media tracking, rating archive, and analytics.',
+      start_url: location.href.split('#')[0],
+      display: 'standalone',
+      background_color: bg,
+      theme_color: bg,
+      icons: [
+        { src: iconHref, sizes: '192x192', type: icon ? 'image/png' : 'image/svg+xml', purpose: 'any' },
+        { src: iconHref, sizes: '512x512', type: icon ? 'image/png' : 'image/svg+xml', purpose: 'any' }
+      ]
+    };
+    const blob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+    const old = window._manifestLink.href;
+    window._manifestLink.href = URL.createObjectURL(blob);
+    if (old && old.startsWith('blob:')) URL.revokeObjectURL(old);
+  }
+
+  try { localStorage.setItem(BOOT_CACHE_KEY, JSON.stringify({ site_name: name, icon_url: icon })); } catch {}
 }
 
 function loadSavedViews() {
@@ -263,6 +520,7 @@ function persistSavedViews() {
   try {
     localStorage.setItem(SAVED_VIEWS_STORAGE, JSON.stringify(savedLibraryViews));
   } catch {}
+  queueCloudSave(CLOUD_ROW_WEB);
 }
 
 function initPwaSupport() {
@@ -289,6 +547,7 @@ function initPwaSupport() {
     linkEl.rel = 'manifest';
     linkEl.href = URL.createObjectURL(manifestBlob);
     document.head.appendChild(linkEl);
+    window._manifestLink = linkEl;
 
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
       const swCode = `
@@ -359,8 +618,13 @@ async function triggerPwaInstall() {
    5. INITIALIZATION & GLOBAL LISTENERS
    ============================================================================ */
 document.addEventListener('DOMContentLoaded', async () => {
+  try {
+    const boot = JSON.parse(localStorage.getItem(BOOT_CACHE_KEY) || 'null');
+    if (boot) { webCfg.site_name = boot.site_name || ''; webCfg.icon_url = boot.icon_url || ''; }
+  } catch {}
   applyLocalUiPrefs();
   initPwaSupport();
+  applySiteIdentity();
   renderOverallRatingPickerButtons(null);
   refreshIcons();
   initScrollToTopListener();
@@ -393,7 +657,6 @@ document.addEventListener('click', (e) => {
   if (!e.target.closest('#cascading-filter-wrap')) closeFilterPopover();
   if (!e.target.closest('#sort-popover-wrap')) closeSortPopover();
   if (!e.target.closest('#entry-context-wrap')) closeEntryContextMenu();
-  if (!e.target.closest('#batch-floating-bar')) closeBatchPopover();
   if (!e.target.closest('#dashboard-config-popover') && !e.target.closest('[onclick*="toggleDashboardConfigPopover"]')) {
     closeDashboardConfigPopover();
   }
@@ -405,6 +668,7 @@ document.addEventListener('click', (e) => {
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
+    toggleNavDrawer(false);
     closeFilterPopover();
     closeSortPopover();
     closeEntryContextMenu();
@@ -474,11 +738,48 @@ function scrollToTop() {
 /* ============================================================================
    6. NAVIGATION & PAGE ROUTING
    ============================================================================ */
+function toggleNavDrawer(open) {
+  const drawer = document.getElementById('nav-drawer');
+  if (!drawer) return;
+  drawer.classList.toggle('open', open);
+  drawer.setAttribute('aria-hidden', String(!open));
+  document.body.classList.toggle('drawer-open', open);
+  const btn = document.getElementById('btn-nav-menu');
+  if (btn) btn.setAttribute('aria-expanded', String(open));
+  if (open) refreshIcons();
+}
+
+function drawerGo(page) {
+  toggleNavDrawer(false);
+  switchPage(page);
+  window.scrollTo({ top: 0 });
+}
+
+function drawerAuthAction() {
+  toggleNavDrawer(false);
+  if (currentUser) {
+    handleLogout();
+  } else {
+    switchPage('settings');
+    switchSettingsTab('account');
+  }
+}
+
+function syncDrawerAuth() {
+  const btn = document.getElementById('drawer-auth-btn');
+  const role = document.getElementById('drawer-role');
+  if (role) role.textContent = currentUser ? 'Admin Authenticated' : 'Guest Mode';
+  if (btn) btn.innerHTML = currentUser
+    ? '<i data-lucide="log-out"></i><span>Sign out</span>'
+    : '<i data-lucide="log-in"></i><span>Sign in</span>';
+  refreshIcons();
+}
+
 function switchPage(page) {
   activePage = page;
   document.querySelectorAll('.page').forEach(el => el.classList.remove('active'));
   document.querySelectorAll('.nav-item').forEach(el => el.classList.toggle('active', el.dataset.page === page));
-  document.querySelectorAll('.mobile-nav-item').forEach(el => el.classList.toggle('active', el.dataset.page === page));
+  document.querySelectorAll('.drawer-item').forEach(el => el.classList.toggle('active', el.dataset.page === page));
 
   const targetPage = document.getElementById(`page-${page}`);
   if (targetPage) targetPage.classList.add('active');
@@ -628,6 +929,8 @@ function autoCalcRatingFromGraph() {
 function updateAuthState(user) {
   currentUser = user;
   const isLogged = Boolean(user);
+  if (isLogged && !cloudLoaded) loadCloudConfig();
+  if (!isLogged) cloudLoaded = false;
 
   const loginForm = document.getElementById('login-form');
   const loggedPanel = document.getElementById('logged-panel');
@@ -640,6 +943,7 @@ function updateAuthState(user) {
   if (authText) authText.textContent = isLogged ? 'Authenticated' : 'Guest';
   if (emailDisplay) emailDisplay.textContent = isLogged ? user.email : '';
   if (sidebarRole) sidebarRole.textContent = isLogged ? 'Admin Authenticated' : 'Guest Mode';
+  syncDrawerAuth();
 
   const adminEls = [
     'btn-add-entry',
@@ -822,6 +1126,8 @@ function renderProfileHeader() {
     bannerWrap.style.display = 'none';
   }
 
+  applySiteIdentity();
+
   const socialsEl = document.getElementById('prof-socials');
   if (siteProfile.socials.length > 0) {
     socialsEl.innerHTML = siteProfile.socials
@@ -835,20 +1141,18 @@ function renderProfileHeader() {
 }
 
 function syncLocalUiControls() {
-  const contrastMap = { obsidian: 'Obsidian (Pure Dark)', graphite: 'Graphite (Elevated Contrast)' };
   const densityMap = { comfortable: 'Comfortable', compact: 'Compact' };
   const viewMap = { grid: 'Grid View', list: 'List View' };
   const sortMap = { rating: 'Overall Rating', updated: 'Last Updated', units: 'Total Units', title: 'Title' };
 
-  pickCSelect('uiThemeContrast', localUiPrefs.contrast, null, contrastMap[localUiPrefs.contrast] || 'Obsidian (Pure Dark)');
   pickCSelect('uiDensity', localUiPrefs.density, null, densityMap[localUiPrefs.density] || 'Comfortable');
   pickCSelect('defLibView', localUiPrefs.defaultView, null, viewMap[localUiPrefs.defaultView] || 'Grid View');
   pickCSelect('defLibSort', localUiPrefs.defaultSort, null, sortMap[localUiPrefs.defaultSort] || 'Overall Rating');
   pickCSelect('defStreakMin', String(localUiPrefs.defaultStreakMin), null, `${Number(localUiPrefs.defaultStreakMin).toFixed(1)}+ Units`);
+  renderThemePicker();
 }
 
 function saveLocalUiSettings() {
-  localUiPrefs.contrast = document.getElementById('set-ui-contrast')?.value || 'obsidian';
   localUiPrefs.density = document.getElementById('set-ui-density')?.value || 'comfortable';
   localUiPrefs.defaultView = document.getElementById('set-def-lib-view')?.value || 'grid';
   localUiPrefs.defaultSort = document.getElementById('set-def-lib-sort')?.value || 'rating';
@@ -1086,7 +1390,8 @@ const CROP_PRESETS = {
   covers:  { def: '2:3',  max: 1200, label: 'Cover',  options: [['2:3', '2:3'], ['3:4', '3:4'], ['1:1', '1:1'], ['orig', 'Original']] },
   avatars: { def: '1:1',  max: 640,  label: 'Avatar', options: [['1:1', '1:1'], ['4:5', '4:5'], ['orig', 'Original']] },
   banners: { def: '8:3',  max: 1800, label: 'Banner', options: [['8:3', '8:3'], ['16:9', '16:9'], ['3:1', '3:1'], ['orig', 'Original']] },
-  notes:   { def: 'orig', max: 1600, label: 'Image',  options: [['orig', 'Original'], ['16:9', '16:9'], ['4:3', '4:3'], ['1:1', '1:1']] }
+  notes:   { def: 'orig', max: 1600, label: 'Image',  options: [['orig', 'Original'], ['16:9', '16:9'], ['4:3', '4:3'], ['1:1', '1:1']] },
+  icons:   { def: '1:1',  max: 512,  label: 'Icon',   format: 'png', options: [['1:1', '1:1']] }
 };
 
 let cropState = null;
@@ -1329,6 +1634,11 @@ function confirmCrop() {
     closeCropModal();
     resolve(blob ? { blob, ext } : null);
   };
+
+  if (st.preset.format === 'png') {
+    out.toBlob(png => finish(png, 'png'), 'image/png');
+    return;
+  }
 
   out.toBlob(blob => {
     if (blob && blob.type === 'image/webp') return finish(blob, 'webp');
@@ -1623,6 +1933,15 @@ function formatDateShort(dateStr) {
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
+function formatDateTimeLabel(isoStr) {
+  if (!isoStr) return '';
+  const d = new Date(isoStr);
+  if (isNaN(d.getTime())) return '';
+  const date = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  const time = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
+  return `${date} · ${time}`;
+}
+
 function formatRelativeTime(isoStr) {
   if (!isoStr) return '';
   const d = new Date(isoStr);
@@ -1659,6 +1978,8 @@ async function loadMedia() {
 function updateSidebarSummary() {
   const totalBadge = document.getElementById('total-badge');
   if (totalBadge) totalBadge.textContent = allEntries.length;
+  const drawerTotal = document.getElementById('drawer-total-badge');
+  if (drawerTotal) drawerTotal.textContent = allEntries.length;
 
   const completed = allEntries.filter(e => getEntryStatusSet(e).has('completed')).length;
   const rated = allEntries.filter(e => sanitizeOverallRating(e.rating) !== null);
@@ -1810,7 +2131,7 @@ function renderHome() {
 
   if (w.kpis !== false) {
     sections.push(`
-      <div class="home-kpi-strip">
+      <div class="home-kpi-strip kpi-fill">
         <div class="stat-mini-card">
           <div class="stat-mini-val">${totalCount}</div>
           <div class="stat-mini-label">Total Entries</div>
@@ -2062,7 +2383,7 @@ function renderHome() {
                 <article class="home-note-card" onclick="switchPage('notes')">
                   <div class="home-note-meta-top">
                     <span class="note-cat-pill">${escapeHtml(parsed.category)}</span>
-                    <span class="home-note-date">${formatRelativeTime(n.created_at)}</span>
+                    <span class="home-note-date">${formatDateTimeLabel(n.created_at)}</span>
                   </div>
                   <div class="home-note-text">${escapeHtml(plain || 'Media note entry')}</div>
                 </article>
@@ -2766,51 +3087,60 @@ function updateBatchBarUi() {
   const countEl = document.getElementById('batch-selected-count');
   const openBtn = document.getElementById('btn-open-batch-modal');
   const popTitle = document.getElementById('batch-pop-title');
+  const preview = document.getElementById('batch-sel-preview');
 
   if (countEl) countEl.textContent = `${count} selected`;
   if (openBtn) openBtn.disabled = count === 0;
-  if (popTitle) popTitle.textContent = `Edit ${count} Selected`;
+  if (popTitle) popTitle.textContent = `Edit ${count} ${count === 1 ? 'entry' : 'entries'}`;
+  if (preview) {
+    const titles = allEntries.filter(e => batchSelectedIds.has(e.id)).map(e => e.title);
+    preview.textContent = titles.slice(0, 3).join(', ') + (titles.length > 3 ? ` +${titles.length - 3} more` : '');
+  }
   if (count === 0) closeBatchPopover();
   refreshIcons();
 }
 
+let batchStep = 'form';
+
 function toggleBatchPopover(event) {
   if (event) event.stopPropagation();
   if (batchSelectedIds.size === 0) return;
-  const pop = document.getElementById('batch-nonmodal-popover');
-  if (!pop) return;
-  if (pop.style.display === 'block') {
+  const sheet = document.getElementById('batch-sheet');
+  if (!sheet) return;
+  if (sheet.classList.contains('active')) {
     closeBatchPopover();
-  } else {
-    backToBatchForm();
-    pop.style.display = 'block';
-    onBatchFieldChange();
-    refreshIcons();
+    return;
   }
+  const cat = document.getElementById('bx-cat');
+  if (cat && !cat.options.length) {
+    cat.innerHTML = '<option value="keep">No change</option>' + FORMAT_CATEGORIES.map(c => `<option value="${c}">${c}</option>`).join('');
+  }
+  backToBatchForm();
+  updateBatchBarUi();
+  sheet.classList.add('active');
+  syncModalScrollLock();
+  onBatchFieldChange();
+  refreshIcons();
 }
 
 function closeBatchPopover() {
-  const pop = document.getElementById('batch-nonmodal-popover');
-  if (pop) pop.style.display = 'none';
+  const sheet = document.getElementById('batch-sheet');
+  if (sheet && sheet.classList.contains('active')) {
+    sheet.classList.remove('active');
+    syncModalScrollLock();
+  }
 }
 
 function resetBatchPopoverFields() {
   batchDeleteConfirmed = false;
-  pickCSelect('batchStatus', 'keep', null, 'No Change');
-  pickCSelect('batchRating', 'keep', null, 'No Change');
-  pickCSelect('batchRewatch', 'keep', null, 'No Change');
-  pickCSelect('batchGraph', 'keep', null, 'No Change');
-
-  const rInput = document.getElementById('batch-rating-value');
-  const rwInput = document.getElementById('batch-rewatch-value');
-  if (rInput) rInput.value = '';
-  if (rwInput) rwInput.value = '';
-
-  const rWrap = document.getElementById('batch-rating-val-wrap');
-  const rwWrap = document.getElementById('batch-rewatch-val-wrap');
-  if (rWrap) rWrap.style.display = 'none';
-  if (rwWrap) rwWrap.style.display = 'none';
-
+  ['bx-status', 'bx-rating-act', 'bx-prog-act', 'bx-start-act', 'bx-finish-act', 'bx-cat', 'bx-rewatch-act', 'bx-graph-act'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = 'keep';
+  });
+  ['bx-rating-val', 'bx-prog-val', 'bx-start-val', 'bx-finish-val', 'bx-genres-add', 'bx-genres-remove', 'bx-tags-add', 'bx-tags-remove', 'bx-rewatch-val'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  });
   syncBatchDeleteToggleUi();
   onBatchFieldChange();
 }
@@ -2828,50 +3158,90 @@ function toggleBatchDeleteMode() {
   onBatchFieldChange();
 }
 
-function onBatchRatingActionChange(val) {
-  const wrap = document.getElementById('batch-rating-val-wrap');
-  if (wrap) wrap.style.display = val === 'set' ? 'flex' : 'none';
-  onBatchFieldChange();
-}
-
-function onBatchRewatchActionChange(val) {
-  const wrap = document.getElementById('batch-rewatch-val-wrap');
-  if (wrap) wrap.style.display = val === 'set' ? 'flex' : 'none';
-  onBatchFieldChange();
-}
-
 function getBatchPlan() {
-  const statusAct = document.getElementById('batch-status-action')?.value || 'keep';
-  const ratingAct = document.getElementById('batch-rating-action')?.value || 'keep';
-  const ratingVal = sanitizeOverallRating(document.getElementById('batch-rating-value')?.value);
-  const rewatchAct = document.getElementById('batch-rewatch-action')?.value || 'keep';
-  const rewatchVal = parseInt(document.getElementById('batch-rewatch-value')?.value, 10);
-  const graphAct = document.getElementById('batch-graph-action')?.value || 'keep';
+  const v = id => document.getElementById(id)?.value ?? '';
+  const plan = {
+    statusAct: v('bx-status') || 'keep',
+    ratingAct: v('bx-rating-act') || 'keep',
+    ratingVal: sanitizeOverallRating(v('bx-rating-val')),
+    progAct: v('bx-prog-act') || 'keep',
+    progVal: parseInt(v('bx-prog-val'), 10),
+    startAct: v('bx-start-act') || 'keep',
+    startVal: v('bx-start-val'),
+    finishAct: v('bx-finish-act') || 'keep',
+    finishVal: v('bx-finish-val'),
+    catVal: v('bx-cat') || 'keep',
+    genresAdd: parseCsvList(v('bx-genres-add')),
+    genresRemove: parseCsvList(v('bx-genres-remove')),
+    tagsAdd: parseCsvList(v('bx-tags-add')),
+    tagsRemove: parseCsvList(v('bx-tags-remove')),
+    rewatchAct: v('bx-rewatch-act') || 'keep',
+    rewatchVal: parseInt(v('bx-rewatch-val'), 10),
+    graphAct: v('bx-graph-act') || 'keep',
+    deleteAll: batchDeleteConfirmed,
+    actions: []
+  };
 
-  const actions = [];
-  if (batchDeleteConfirmed) {
-    actions.push('Permanently delete selected entries');
-  } else {
-    if (statusAct !== 'keep') actions.push(`Set status to ${STATUS_LABELS[statusAct] || statusAct}`);
-    if (ratingAct === 'set' && ratingVal !== null) actions.push(`Set overall rating to ${ratingVal}/10 (${OVERALL_RATING_DEFINITIONS[ratingVal].label})`);
-    else if (ratingAct === 'auto_graph') actions.push('Round overall rating (1–10) from unit graph');
-    else if (ratingAct === 'reset') actions.push('Clear overall rating');
-
-    if (rewatchAct === 'inc') actions.push('Increment rewatch/reread count (+1)');
-    else if (rewatchAct === 'set' && !isNaN(rewatchVal) && rewatchVal >= 0) actions.push(`Set rewatch/reread count to ${rewatchVal}`);
-    else if (rewatchAct === 'reset') actions.push('Reset rewatch/reread count to 0');
-
-    if (graphAct === 'clear_scores') actions.push('Clear all individual unit ratings');
-    else if (graphAct === 'reset_all') actions.push('Delete entire unit graph structure');
+  const A = plan.actions;
+  if (plan.deleteAll) {
+    A.push('Permanently delete selected entries');
+    return plan;
   }
-
-  return { statusAct, ratingAct, ratingVal, rewatchAct, rewatchVal, graphAct, deleteAll: batchDeleteConfirmed, actions };
+  if (plan.statusAct !== 'keep') A.push(`Set status to ${STATUS_LABELS[plan.statusAct] || plan.statusAct}${['ongoing', 'completed'].includes(plan.statusAct) ? ' (fills empty dates)' : ''}`);
+  if (plan.ratingAct === 'set' && plan.ratingVal !== null) A.push(`Set overall rating to ${plan.ratingVal}/10`);
+  else if (plan.ratingAct === 'auto_graph') A.push('Round overall rating from unit graph');
+  else if (plan.ratingAct === 'reset') A.push('Clear overall rating');
+  if (plan.progAct === 'max') A.push('Set progress to max units (where known)');
+  else if (plan.progAct === 'add' && plan.progVal > 0) A.push(`Add ${plan.progVal} unit${plan.progVal === 1 ? '' : 's'} of progress`);
+  else if (plan.progAct === 'reset') A.push('Reset progress to 0');
+  if (plan.startAct === 'today') A.push('Set start date to today');
+  else if (plan.startAct === 'set' && plan.startVal) A.push(`Set start date to ${formatDateDisplay(plan.startVal)}`);
+  else if (plan.startAct === 'clear') A.push('Clear start date');
+  if (plan.finishAct === 'today') A.push('Set finish date to today');
+  else if (plan.finishAct === 'set' && plan.finishVal) A.push(`Set finish date to ${formatDateDisplay(plan.finishVal)}`);
+  else if (plan.finishAct === 'clear') A.push('Clear finish date');
+  if (plan.catVal !== 'keep') A.push(`Change category to ${plan.catVal}`);
+  if (plan.genresAdd.length) A.push(`Add genres: ${plan.genresAdd.join(', ')}`);
+  if (plan.genresRemove.length) A.push(`Remove genres: ${plan.genresRemove.join(', ')}`);
+  if (plan.tagsAdd.length) A.push(`Add tags: ${plan.tagsAdd.join(', ')}`);
+  if (plan.tagsRemove.length) A.push(`Remove tags: ${plan.tagsRemove.join(', ')}`);
+  if (plan.rewatchAct === 'inc') A.push('Add 1 to rewatch / reread count');
+  else if (plan.rewatchAct === 'set' && !isNaN(plan.rewatchVal) && plan.rewatchVal >= 0) A.push(`Set rewatch / reread count to ${plan.rewatchVal}`);
+  else if (plan.rewatchAct === 'reset') A.push('Reset rewatch / reread count to 0');
+  if (plan.graphAct === 'clear_scores') A.push('Clear all unit scores');
+  else if (plan.graphAct === 'reset_all') A.push('Delete the unit graph');
+  return plan;
 }
 
 function onBatchFieldChange() {
   const plan = getBatchPlan();
+  const show = (id, on) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.style.display = on ? '' : 'none';
+    el.parentElement?.classList.toggle('has-val', on);
+  };
+  show('bx-rating-val', plan.ratingAct === 'set');
+  show('bx-prog-val', plan.progAct === 'add');
+  show('bx-start-val', plan.startAct === 'set');
+  show('bx-finish-val', plan.finishAct === 'set');
+  show('bx-rewatch-val', plan.rewatchAct === 'set');
+
   const reviewBtn = document.getElementById('btn-batch-review');
-  if (reviewBtn) reviewBtn.disabled = plan.actions.length === 0;
+  if (reviewBtn && batchStep === 'form') reviewBtn.disabled = plan.actions.length === 0;
+}
+
+function batchPrimaryAction() {
+  if (batchStep === 'form') goToBatchConfirm();
+  else executeBatchEdit();
+}
+
+function batchSecondaryAction() {
+  if (batchStep === 'form') {
+    resetBatchPopoverFields();
+  } else {
+    backToBatchForm();
+  }
 }
 
 function goToBatchConfirm() {
@@ -2879,22 +3249,44 @@ function goToBatchConfirm() {
   if (plan.actions.length === 0) return;
 
   const selectedEntries = allEntries.filter(e => batchSelectedIds.has(e.id));
-  document.getElementById('batch-confirm-subtitle').textContent = `Apply to ${selectedEntries.length} entries:`;
+  document.getElementById('batch-confirm-subtitle').textContent = `Apply to ${selectedEntries.length} ${selectedEntries.length === 1 ? 'entry' : 'entries'}:`;
   document.getElementById('batch-confirm-summary-list').innerHTML = plan.actions.map(line => `<li>${escapeHtml(line)}</li>`).join('');
   document.getElementById('batch-confirm-titles').textContent = selectedEntries.map(e => e.title).join(', ');
 
-  const execBtn = document.getElementById('btn-batch-execute');
-  execBtn.textContent = plan.deleteAll ? `Delete (${selectedEntries.length})` : `Apply (${selectedEntries.length})`;
-  execBtn.className = plan.deleteAll ? 'btn btn-danger btn-xs' : 'btn btn-primary btn-xs';
-
+  batchStep = 'confirm';
   document.getElementById('batch-step-form').style.display = 'none';
   document.getElementById('batch-step-confirm').style.display = 'flex';
+  const primary = document.getElementById('btn-batch-review');
+  primary.disabled = false;
+  primary.textContent = plan.deleteAll ? `Delete ${selectedEntries.length}` : `Apply to ${selectedEntries.length}`;
+  primary.className = plan.deleteAll ? 'btn btn-danger' : 'btn btn-primary';
+  document.getElementById('btn-batch-secondary').textContent = 'Back';
 }
 
 function backToBatchForm() {
+  batchStep = 'form';
   document.getElementById('batch-step-confirm').style.display = 'none';
   document.getElementById('batch-step-form').style.display = 'flex';
+  const primary = document.getElementById('btn-batch-review');
+  if (primary) {
+    primary.textContent = 'Review changes';
+    primary.className = 'btn btn-primary';
+  }
+  const secondary = document.getElementById('btn-batch-secondary');
+  if (secondary) secondary.textContent = 'Reset';
+  onBatchFieldChange();
 }
+
+
+
+
+
+
+
+
+
+
+
 
 async function executeBatchEdit() {
   if (!currentUser) return;
@@ -2902,9 +3294,16 @@ async function executeBatchEdit() {
   const targetIds = Array.from(batchSelectedIds);
   if (targetIds.length === 0 || plan.actions.length === 0) return;
 
-  const execBtn = document.getElementById('btn-batch-execute');
+  const execBtn = document.getElementById('btn-batch-review');
   execBtn.disabled = true;
   execBtn.textContent = 'Processing...';
+  const today = todayLocalISO();
+  const applyList = (list, add, remove) => {
+    const rm = new Set(remove.map(x => x.toLowerCase()));
+    const out = list.filter(x => !rm.has(String(x).toLowerCase()));
+    add.forEach(x => { if (!out.some(y => String(y).toLowerCase() === x.toLowerCase())) out.push(x); });
+    return out;
+  };
 
   try {
     if (plan.deleteAll) {
@@ -2913,26 +3312,47 @@ async function executeBatchEdit() {
       showToast(`Deleted ${targetIds.length} entries.`);
     } else {
       const selectedEntries = allEntries.filter(e => batchSelectedIds.has(e.id));
+      let done = 0;
       for (const entry of selectedEntries) {
         let updatedTracks = JSON.parse(JSON.stringify(entry.tracks || []));
         let updatedGroups = JSON.parse(JSON.stringify(entry.rating_groups || []));
         let updatedRating = entry.rating;
         let updatedRewatch = entry.rewatch || 0;
 
-        if (plan.statusAct !== 'keep') {
-          updatedTracks = updatedTracks.map(t => {
-            const nextTrack = { ...t, status: plan.statusAct };
-            const tot = sanitizeTotalUnits(nextTrack.total_units);
-            if (plan.statusAct === 'completed' && tot) nextTrack.progress = tot;
-            return nextTrack;
-          });
-        }
+        updatedTracks = updatedTracks.map(t => {
+          const nt = { ...t };
+          const tot = sanitizeTotalUnits(nt.total_units);
 
-        if (plan.graphAct === 'clear_scores') {
-          updatedGroups = updatedGroups.map(g => ({ ...g, units: [] }));
-        } else if (plan.graphAct === 'reset_all') {
-          updatedGroups = [];
-        }
+          if (plan.catVal !== 'keep') {
+            nt.category = plan.catVal;
+            nt.unit_label = getDefaultUnitLabel(plan.catVal);
+          }
+          if (plan.statusAct !== 'keep') {
+            nt.status = plan.statusAct;
+            if (['ongoing', 'completed'].includes(plan.statusAct) && !nt.start_date) nt.start_date = today;
+            if (plan.statusAct === 'completed') {
+              if (tot) nt.progress = tot;
+              if (!nt.finish_date) nt.finish_date = today;
+            }
+          }
+          if (plan.progAct === 'max' && tot) nt.progress = tot;
+          else if (plan.progAct === 'add' && plan.progVal > 0) {
+            nt.progress = (Number(nt.progress) || 0) + plan.progVal;
+            if (tot) nt.progress = Math.min(nt.progress, tot);
+          } else if (plan.progAct === 'reset') nt.progress = 0;
+
+          if (plan.startAct === 'today') nt.start_date = today;
+          else if (plan.startAct === 'set' && plan.startVal) nt.start_date = plan.startVal;
+          else if (plan.startAct === 'clear') nt.start_date = '';
+
+          if (plan.finishAct === 'today') nt.finish_date = today;
+          else if (plan.finishAct === 'set' && plan.finishVal) nt.finish_date = plan.finishVal;
+          else if (plan.finishAct === 'clear') nt.finish_date = '';
+          return nt;
+        });
+
+        if (plan.graphAct === 'clear_scores') updatedGroups = updatedGroups.map(g => ({ ...g, units: [] }));
+        else if (plan.graphAct === 'reset_all') updatedGroups = [];
 
         if (plan.ratingAct === 'set' && plan.ratingVal !== null) {
           updatedRating = plan.ratingVal;
@@ -2953,6 +3373,9 @@ async function executeBatchEdit() {
         else if (plan.rewatchAct === 'set' && !isNaN(plan.rewatchVal)) updatedRewatch = Math.max(0, plan.rewatchVal);
         else if (plan.rewatchAct === 'reset') updatedRewatch = 0;
 
+        const genres = applyList(entry.genres || [], plan.genresAdd, plan.genresRemove);
+        const tags = applyList(entry.tags || [], plan.tagsAdd, plan.tagsRemove);
+
         const primaryTrack = updatedTracks[0] || { category: entry.category || 'Anime', status: 'ongoing', progress: 0, total_units: null, unit_label: 'Episode' };
         const totalUnitsSum = updatedTracks.reduce((sum, t) => sum + (Number(t.progress) || 0), 0);
 
@@ -2967,13 +3390,17 @@ async function executeBatchEdit() {
             ...(entry.metadata_json || {}),
             tracks: updatedTracks,
             rating_groups: updatedGroups,
-            rewatch: updatedRewatch
+            rewatch: updatedRewatch,
+            genres,
+            tags
           },
           updated_at: new Date().toISOString()
         };
 
         const { error } = await db.from('media_logs').update(payload).eq('id', entry.id);
         if (error) throw error;
+        done++;
+        execBtn.textContent = `Updating ${done}/${selectedEntries.length}...`;
       }
       showToast(`Updated ${selectedEntries.length} entries.`);
     }
@@ -2985,6 +3412,7 @@ async function executeBatchEdit() {
     showToast(`Batch edit failed: ${err.message}`);
   } finally {
     execBtn.disabled = false;
+    if (batchStep === 'confirm') execBtn.textContent = 'Apply';
   }
 }
 
@@ -3649,11 +4077,11 @@ function addTrackRow(track = {}) {
     <div class="track-row-3-dates">
       <div class="mini-field">
         <span>Start Date</span>
-        <input type="date" class="input t-start" value="${escapeHtml(startDate)}">
+        ${dateFieldHtml('t-start', startDate)}
       </div>
       <div class="mini-field">
         <span>Finish Date</span>
-        <input type="date" class="input t-finish" value="${escapeHtml(finishDate)}">
+        ${dateFieldHtml('t-finish', finishDate)}
       </div>
     </div>
   `;
@@ -3670,6 +4098,52 @@ function onTrackCategoryChange(newCat) {
   pickCSelect(`${uid}_lbl`, defaultUnit, null, defaultUnit);
 }
 
+function formatDateDisplay(value) {
+  if (!value) return 'Not set';
+  const d = new Date(`${value}T00:00:00`);
+  if (isNaN(d.getTime())) return 'Not set';
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function dateFieldHtml(cls, value = '', extra = '') {
+  const v = escapeHtml(value || '');
+  return `
+    <div class="date-field ${value ? '' : 'is-empty'}">
+      <label class="date-field-main">
+        <i data-lucide="calendar"></i>
+        <span class="date-field-text">${formatDateDisplay(value)}</span>
+        <input type="date" class="${cls}" value="${v}" ${extra} onchange="syncDateField(this)" oninput="syncDateField(this)" onclick="try{this.showPicker()}catch(e){}">
+      </label>
+      <button type="button" class="date-field-btn" onclick="setDateFieldToday(this)" title="Set to today" aria-label="Set to today"><i data-lucide="calendar-check"></i></button>
+      <button type="button" class="date-field-btn clear" onclick="clearDateField(this)" title="Clear date" aria-label="Clear date"><i data-lucide="x"></i></button>
+    </div>
+  `;
+}
+
+function syncDateField(input) {
+  const wrap = input.closest('.date-field');
+  if (!wrap) return;
+  wrap.classList.toggle('is-empty', !input.value);
+  const txt = wrap.querySelector('.date-field-text');
+  if (txt) txt.textContent = formatDateDisplay(input.value);
+}
+
+function setDateFieldValue(input, value) {
+  input.value = value || '';
+  syncDateField(input);
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+function setDateFieldToday(btn) {
+  const input = btn.closest('.date-field')?.querySelector('input[type="date"]');
+  if (input) setDateFieldValue(input, todayLocalISO());
+}
+
+function clearDateField(btn) {
+  const input = btn.closest('.date-field')?.querySelector('input[type="date"]');
+  if (input) setDateFieldValue(input, '');
+}
+
 function todayLocalISO() {
   const d = new Date();
   const p = n => String(n).padStart(2, '0');
@@ -3684,6 +4158,7 @@ function fillTrackDateIfEmpty(card, selector) {
   const el = card.querySelector(selector);
   if (el && !el.value) {
     el.value = todayLocalISO();
+    syncDateField(el);
     return true;
   }
   return false;
@@ -3734,7 +4209,11 @@ function onTrackNumbersChanged(uid) {
   if (card.dataset.autoCompleted === '1' && status === 'completed') {
     const back = card.dataset.prevStatus || 'ongoing';
     pickCSelect(`${uid}_st`, back, null, STATUS_LABELS[back] || back);
-    if (card.dataset.autoFinish === '1') card.querySelector('.t-finish').value = '';
+    if (card.dataset.autoFinish === '1') {
+      const fin = card.querySelector('.t-finish');
+      fin.value = '';
+      syncDateField(fin);
+    }
     delete card.dataset.autoCompleted;
     delete card.dataset.autoFinish;
     return;
@@ -4040,8 +4519,378 @@ async function handleDelete() {
 /* ============================================================================
    21. EXTERNAL METADATA LOOKUP
    ============================================================================ */
+/* ============================================================================
+   METADATA SEARCH PROVIDERS (configurable in Settings, saved to Supabase)
+   ============================================================================ */
+const META_PROVIDERS = [
+  { id: 'anilist', label: 'AniList', kinds: 'Anime, manga, light novel', keyField: null },
+  { id: 'jikan', label: 'MyAnimeList (Jikan)', kinds: 'Anime, manga', keyField: null },
+  { id: 'tvmaze', label: 'TVMaze', kinds: 'TV shows', keyField: null },
+  { id: 'tmdb', label: 'TMDB', kinds: 'Movies and TV', keyField: 'API key or read token', required: true },
+  { id: 'omdb', label: 'OMDb', kinds: 'Movies and TV', keyField: 'API key', required: true },
+  { id: 'openlibrary', label: 'Open Library', kinds: 'Books and novels', keyField: null },
+  { id: 'googlebooks', label: 'Google Books', kinds: 'Books and novels', keyField: 'API key (optional)', required: false },
+  { id: 'vndb', label: 'VNDB', kinds: 'Visual novels', keyField: null }
+];
+
+function metaKey(id) {
+  return String((integrations.meta_keys || {})[id] || '').trim();
+}
+
+function metaEnabled(id) {
+  const p = META_PROVIDERS.find(x => x.id === id);
+  if (!p) return false;
+  const flag = (webCfg.meta?.enabled || {})[id];
+  if (typeof flag === 'boolean') return flag;
+  return p.required ? Boolean(metaKey(id)) : true;
+}
+
+async function metaFetch(url, opts = {}) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 12000);
+  try {
+    const res = await fetch(url, { ...opts, signal: ctrl.signal });
+    if (!res.ok) {
+      let msg = '';
+      try { const j = await res.json(); msg = j.status_message || j.message || j.error || j.Error || ''; } catch {}
+      throw new Error(`HTTP ${res.status}${msg ? ` · ${String(msg).slice(0, 80)}` : ''}`);
+    }
+    return await res.json();
+  } catch (e) {
+    if (e.name === 'AbortError') throw new Error('Timed out');
+    if (e instanceof TypeError) throw new Error('Network or CORS error');
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function uniqJoin(list, exclude = '') {
+  const seen = new Set([String(exclude).toLowerCase()]);
+  const out = [];
+  list.filter(Boolean).forEach(v => {
+    const s = String(v).trim();
+    if (s && !seen.has(s.toLowerCase())) { seen.add(s.toLowerCase()); out.push(s); }
+  });
+  return out.join(', ');
+}
+
+const META_SEARCH = {
+  async anilist(q) {
+    const gql = `query ($s: String) {
+      anime: Page(perPage: 5) { media(search: $s, type: ANIME, sort: SEARCH_MATCH) { ...f } }
+      manga: Page(perPage: 5) { media(search: $s, type: MANGA, sort: SEARCH_MATCH) { ...f } }
+    }
+    fragment f on Media {
+      type title { romaji english native } synonyms episodes chapters format
+      countryOfOrigin genres startDate { year } coverImage { extraLarge large }
+    }`;
+    const json = await metaFetch('https://graphql.anilist.co', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ query: gql, variables: { s: q } })
+    });
+    if (json.errors?.length) throw new Error(json.errors[0].message || 'GraphQL error');
+    const all = [...(json.data?.anime?.media || []), ...(json.data?.manga?.media || [])];
+    return all.map(m => {
+      const isAnime = m.type === 'ANIME';
+      let cat = isAnime ? (m.format === 'MOVIE' ? 'Movie' : 'Anime') : 'Manga';
+      if (!isAnime) {
+        if (m.format === 'NOVEL') cat = 'Light Novel';
+        else if (m.countryOfOrigin === 'KR') cat = 'Manhwa';
+        else if (['CN', 'TW', 'HK'].includes(m.countryOfOrigin)) cat = 'Manhua';
+      }
+      const title = m.title.english || m.title.romaji || m.title.native || '';
+      return {
+        title,
+        alt_titles: uniqJoin([m.title.romaji, m.title.native, ...(m.synonyms || []).slice(0, 3)], title),
+        genres: (m.genres || []).join(', '),
+        category: cat,
+        total: sanitizeTotalUnits(isAnime ? (m.episodes || (m.format === 'MOVIE' ? 1 : null)) : m.chapters),
+        cover: m.coverImage?.extraLarge || m.coverImage?.large || '',
+        year: m.startDate?.year || ''
+      };
+    });
+  },
+
+  async jikan(q) {
+    const enc = encodeURIComponent(q);
+    const [a, m] = await Promise.allSettled([
+      metaFetch(`https://api.jikan.moe/v4/anime?q=${enc}&limit=5`),
+      metaFetch(`https://api.jikan.moe/v4/manga?q=${enc}&limit=5`)
+    ]);
+    if (a.status === 'rejected' && m.status === 'rejected') throw a.reason;
+    const out = [];
+    (a.value?.data || []).forEach(x => {
+      const title = x.title_english || x.title;
+      out.push({
+        title,
+        alt_titles: uniqJoin([x.title, x.title_japanese, ...(x.title_synonyms || []).slice(0, 2)], title),
+        genres: uniqJoin([...(x.genres || []), ...(x.themes || [])].map(g => g.name)),
+        category: x.type === 'Movie' ? 'Movie' : 'Anime',
+        total: sanitizeTotalUnits(x.episodes || (x.type === 'Movie' ? 1 : null)),
+        cover: x.images?.jpg?.large_image_url || x.images?.jpg?.image_url || '',
+        year: x.year || x.aired?.prop?.from?.year || ''
+      });
+    });
+    (m.value?.data || []).forEach(x => {
+      const title = x.title_english || x.title;
+      let cat = 'Manga';
+      if (x.type === 'Light Novel') cat = 'Light Novel';
+      else if (x.type === 'Novel') cat = 'Novel';
+      else if (x.type === 'Manhwa') cat = 'Manhwa';
+      else if (x.type === 'Manhua') cat = 'Manhua';
+      out.push({
+        title,
+        alt_titles: uniqJoin([x.title, x.title_japanese, ...(x.title_synonyms || []).slice(0, 2)], title),
+        genres: uniqJoin([...(x.genres || []), ...(x.themes || [])].map(g => g.name)),
+        category: cat,
+        total: sanitizeTotalUnits(x.chapters),
+        cover: x.images?.jpg?.large_image_url || x.images?.jpg?.image_url || '',
+        year: x.published?.prop?.from?.year || ''
+      });
+    });
+    return out;
+  },
+
+  async tvmaze(q) {
+    const json = await metaFetch(`https://api.tvmaze.com/search/shows?q=${encodeURIComponent(q)}`);
+    return json.slice(0, 6).map(x => ({
+      title: x.show.name,
+      alt_titles: '',
+      genres: (x.show.genres || []).join(', '),
+      category: 'TV Show',
+      total: null,
+      cover: (x.show.image?.original || x.show.image?.medium || '').replace('http://', 'https://'),
+      year: (x.show.premiered || '').slice(0, 4)
+    }));
+  },
+
+  async tmdb(q) {
+    const key = metaKey('tmdb');
+    if (!key) throw new Error('API key missing');
+    const isToken = key.length > 40;
+    const opts = isToken ? { headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' } } : {};
+    const auth = isToken ? '' : `&api_key=${encodeURIComponent(key)}`;
+
+    if (!window._tmdbGenres) {
+      const [mg, tg] = await Promise.all([
+        metaFetch(`https://api.themoviedb.org/3/genre/movie/list?language=en-US${auth}`, opts),
+        metaFetch(`https://api.themoviedb.org/3/genre/tv/list?language=en-US${auth}`, opts)
+      ]);
+      window._tmdbGenres = {};
+      [...(mg.genres || []), ...(tg.genres || [])].forEach(g => { window._tmdbGenres[g.id] = g.name; });
+    }
+
+    const json = await metaFetch(`https://api.themoviedb.org/3/search/multi?query=${encodeURIComponent(q)}&include_adult=false&language=en-US${auth}`, opts);
+    const results = (json.results || []).filter(r => r.media_type === 'movie' || r.media_type === 'tv').slice(0, 6);
+
+    const details = await Promise.allSettled(results.map(r =>
+      r.media_type === 'tv'
+        ? metaFetch(`https://api.themoviedb.org/3/tv/${r.id}?language=en-US${auth}`, opts)
+        : Promise.resolve(null)
+    ));
+
+    return results.map((r, i) => {
+      const isTv = r.media_type === 'tv';
+      const title = r.title || r.name || '';
+      const original = r.original_title || r.original_name || '';
+      const animated = (r.genre_ids || []).includes(16) && r.original_language === 'ja';
+      return {
+        title,
+        alt_titles: uniqJoin([original], title),
+        genres: uniqJoin((r.genre_ids || []).map(id => window._tmdbGenres[id])),
+        category: isTv ? (animated ? 'Anime' : 'TV Show') : 'Movie',
+        total: isTv ? sanitizeTotalUnits(details[i].value?.number_of_episodes) : 1,
+        cover: r.poster_path ? `https://image.tmdb.org/t/p/w500${r.poster_path}` : '',
+        year: (r.release_date || r.first_air_date || '').slice(0, 4)
+      };
+    });
+  },
+
+  async omdb(q) {
+    const key = metaKey('omdb');
+    if (!key) throw new Error('API key missing');
+    const json = await metaFetch(`https://www.omdbapi.com/?apikey=${encodeURIComponent(key)}&s=${encodeURIComponent(q)}`);
+    if (json.Response === 'False') {
+      if (/not found/i.test(json.Error || '')) return [];
+      throw new Error(json.Error || 'OMDb error');
+    }
+    return (json.Search || []).slice(0, 6).map(x => ({
+      title: x.Title,
+      alt_titles: '',
+      genres: '',
+      category: x.Type === 'series' ? 'TV Show' : 'Movie',
+      total: x.Type === 'series' ? null : 1,
+      cover: x.Poster && x.Poster !== 'N/A' ? x.Poster.replace('http://', 'https://') : '',
+      year: String(x.Year || '').slice(0, 4)
+    }));
+  },
+
+  async openlibrary(q) {
+    const json = await metaFetch(`https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=6&fields=title,author_name,cover_i,first_publish_year,subject`);
+    return (json.docs || []).map(b => ({
+      title: b.title,
+      alt_titles: '',
+      genres: (b.subject || []).slice(0, 4).join(', '),
+      category: 'Novel',
+      total: null,
+      cover: b.cover_i ? `https://covers.openlibrary.org/b/id/${b.cover_i}-L.jpg` : '',
+      year: b.first_publish_year || '',
+      note: (b.author_name || [])[0] || ''
+    }));
+  },
+
+  async googlebooks(q) {
+    const key = metaKey('googlebooks');
+    const json = await metaFetch(`https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}&maxResults=6&printType=books${key ? `&key=${encodeURIComponent(key)}` : ''}`);
+    return (json.items || []).map(it => {
+      const v = it.volumeInfo || {};
+      const thumb = (v.imageLinks?.thumbnail || v.imageLinks?.smallThumbnail || '').replace('http://', 'https://').replace('&edge=curl', '');
+      return {
+        title: v.title || '',
+        alt_titles: v.subtitle || '',
+        genres: (v.categories || []).join(', '),
+        category: 'Novel',
+        total: null,
+        cover: thumb,
+        year: String(v.publishedDate || '').slice(0, 4),
+        note: (v.authors || [])[0] || ''
+      };
+    });
+  },
+
+  async vndb(q) {
+    const json = await metaFetch('https://api.vndb.org/kana/vn', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filters: ['search', '=', q], fields: 'title, alttitle, image.url, released', results: 6 })
+    });
+    return (json.results || []).map(v => ({
+      title: v.title,
+      alt_titles: v.alttitle || '',
+      genres: '',
+      category: 'Visual Novel',
+      total: null,
+      cover: v.image?.url || '',
+      year: String(v.released || '').slice(0, 4)
+    }));
+  }
+};
+
+function renderMetaSourceOptions() {
+  const menu = document.getElementById('api-source-menu');
+  if (!menu) return;
+  const current = document.getElementById('api-source')?.value || 'auto';
+  const enabled = META_PROVIDERS.filter(p => metaEnabled(p.id));
+  const opts = [{ id: 'auto', label: 'Auto (all sources)' }, ...enabled.map(p => ({ id: p.id, label: p.label }))];
+  const valid = opts.some(o => o.id === current) ? current : 'auto';
+  menu.innerHTML = opts.map(o =>
+    `<div class="c-opt ${o.id === valid ? 'active' : ''}" data-val="${o.id}" onclick="pickCSelect('apiSource','${o.id}',null,'${escapeHtml(o.label)}')">${escapeHtml(o.label)}</div>`
+  ).join('');
+  const label = opts.find(o => o.id === valid)?.label || 'Auto (all sources)';
+  pickCSelect('apiSource', valid, null, label);
+}
+
+async function runMetaSearch(query, sourceId) {
+  const ids = sourceId === 'auto'
+    ? META_PROVIDERS.filter(p => metaEnabled(p.id)).map(p => p.id)
+    : [sourceId];
+  const settled = await Promise.allSettled(ids.map(id => META_SEARCH[id](query)));
+  const lists = [];
+  const errors = [];
+  settled.forEach((r, i) => {
+    const label = META_PROVIDERS.find(p => p.id === ids[i])?.label || ids[i];
+    if (r.status === 'fulfilled') lists.push((r.value || []).filter(x => x.title).map(x => ({ ...x, source: label })));
+    else errors.push({ label, message: r.reason?.message || 'Failed' });
+  });
+
+  const merged = [];
+  const seen = new Set();
+  const max = Math.max(0, ...lists.map(l => l.length));
+  for (let i = 0; i < max; i++) {
+    lists.forEach(l => {
+      const it = l[i];
+      if (!it) return;
+      const key = `${it.title.toLowerCase()}|${it.category}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      merged.push(it);
+    });
+  }
+  return { items: merged.slice(0, 14), errors, searched: ids.length };
+}
+
+
+function renderMetaSettings() {
+  const wrap = document.getElementById('meta-provider-list');
+  if (!wrap) return;
+  wrap.innerHTML = META_PROVIDERS.map(p => {
+    const on = metaEnabled(p.id);
+    const needsKey = p.keyField !== null;
+    const missing = p.required && !metaKey(p.id);
+    return `
+      <div class="meta-row">
+        <div class="meta-row-head">
+          <div class="meta-row-title">
+            <strong>${escapeHtml(p.label)}</strong>
+            <span class="muted">${escapeHtml(p.kinds)}</span>
+          </div>
+          <label class="switch" title="Enable ${escapeHtml(p.label)}">
+            <input type="checkbox" ${on ? 'checked' : ''} onchange="toggleMetaProvider('${p.id}', this.checked)">
+            <span class="switch-track"></span>
+          </label>
+        </div>
+        ${needsKey ? `
+          <input type="password" class="input" id="meta-key-${p.id}" autocomplete="off" placeholder="${escapeHtml(p.keyField)}" value="${escapeHtml(metaKey(p.id))}" onchange="saveMetaKey('${p.id}', this.value)">
+          ${missing && on ? '<span class="meta-warn">Key needed for this source to work</span>' : ''}
+        ` : ''}
+        <span class="meta-status" id="meta-status-${p.id}"></span>
+      </div>
+    `;
+  }).join('');
+}
+
+function toggleMetaProvider(id, on) {
+  if (!currentUser) return showToast('Sign in required.');
+  webCfg.meta = webCfg.meta || { enabled: {}, source: 'auto' };
+  webCfg.meta.enabled = { ...(webCfg.meta.enabled || {}), [id]: on };
+  queueCloudSave(CLOUD_ROW_WEB);
+  renderMetaSourceOptions();
+  renderMetaSettings();
+}
+
+function saveMetaKey(id, value) {
+  if (!currentUser) return showToast('Sign in required.');
+  integrations.meta_keys = { ...(integrations.meta_keys || {}), [id]: String(value || '').trim() };
+  if (!integrations.meta_keys[id]) delete integrations.meta_keys[id];
+  queueCloudSave(CLOUD_ROW_INTEGRATIONS);
+  renderMetaSourceOptions();
+  showToast('Key saved to Supabase.');
+}
+
+async function testMetaProviders() {
+  const btn = document.getElementById('btn-meta-test');
+  if (btn) btn.disabled = true;
+  const enabled = META_PROVIDERS.filter(p => metaEnabled(p.id));
+  enabled.forEach(p => {
+    const el = document.getElementById(`meta-status-${p.id}`);
+    if (el) { el.textContent = 'Testing...'; el.className = 'meta-status'; }
+  });
+  await Promise.all(enabled.map(async p => {
+    const el = document.getElementById(`meta-status-${p.id}`);
+    try {
+      const items = await META_SEARCH[p.id]('Naruto');
+      if (el) { el.textContent = `Working · ${items.length} results`; el.className = 'meta-status ok'; }
+    } catch (e) {
+      if (el) { el.textContent = `Failed · ${e.message}`; el.className = 'meta-status bad'; }
+    }
+  }));
+  if (btn) btn.disabled = false;
+}
+
 async function quickSearch() {
-  const source = document.getElementById('api-source').value;
+  const source = document.getElementById('api-source').value || 'auto';
   const query = document.getElementById('api-query').value.trim();
   const dropdown = document.getElementById('api-results');
   const searchBtn = document.getElementById('btn-api-search');
@@ -4052,82 +4901,17 @@ async function quickSearch() {
   dropdown.innerHTML = `<div class="search-item"><span class="muted">Searching metadata...</span></div>`;
 
   try {
-    let items = [];
-    if (source === 'anilist_anime' || source === 'anilist_manga') {
-      const type = source === 'anilist_anime' ? 'ANIME' : 'MANGA';
-      const gql = `query ($s: String, $t: MediaType) {
-        Page(perPage: 6) {
-          media(search: $s, type: $t) {
-            title { romaji english native }
-            episodes chapters format countryOfOrigin genres
-            coverImage { large }
-          }
-        }
-      }`;
-      const res = await fetch('https://graphql.anilist.co', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query: gql, variables: { s: query, t: type } })
-      });
-      const json = await res.json();
-      items = (json.data?.Page?.media || []).map(m => {
-        let cat = type === 'ANIME' ? (m.format === 'MOVIE' ? 'Movie' : 'Anime') : 'Manga';
-        if (type === 'MANGA') {
-          if (m.format === 'NOVEL') cat = 'Light Novel';
-          else if (m.countryOfOrigin === 'KR') cat = 'Manhwa';
-          else if (m.countryOfOrigin === 'CN') cat = 'Manhua';
-        }
-        const altList = [m.title.romaji, m.title.native].filter(Boolean);
-        return {
-          title: m.title.english || m.title.romaji,
-          alt_titles: altList.join(', '),
-          genres: (m.genres || []).join(', '),
-          category: cat,
-          total: sanitizeTotalUnits(m.episodes || m.chapters),
-          cover: m.coverImage?.large || ''
-        };
-      });
-    } else if (source === 'tvmaze') {
-      const res = await fetch(`https://api.tvmaze.com/search/shows?q=${encodeURIComponent(query)}`);
-      const json = await res.json();
-      items = json.slice(0, 6).map(x => ({
-        title: x.show.name,
-        alt_titles: '',
-        genres: (x.show.genres || []).join(', '),
-        category: 'TV Show',
-        total: null,
-        cover: x.show.image?.medium || ''
-      }));
-    } else if (source === 'openlibrary') {
-      const res = await fetch(`https://openlibrary.org/search.json?q=${encodeURIComponent(query)}&limit=6`);
-      const json = await res.json();
-      items = (json.docs || []).map(b => ({
-        title: b.title,
-        alt_titles: '',
-        genres: '',
-        category: 'Novel',
-        total: null,
-        cover: b.cover_i ? `https://covers.openlibrary.org/b/id/${b.cover_i}-M.jpg` : ''
-      }));
-    } else if (source === 'vndb') {
-      const res = await fetch('https://api.vndb.org/kana/vn', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ filters: ['search', '=', query], fields: 'title, alttitle, image.url', results: 6 })
-      });
-      const json = await res.json();
-      items = (json.results || []).map(v => ({
-        title: v.title,
-        alt_titles: v.alttitle || '',
-        genres: '',
-        category: 'Visual Novel',
-        total: null,
-        cover: v.image?.url || ''
-      }));
-    }
+    const { items, errors, searched } = await runMetaSearch(query, source);
+    const errHtml = errors.length
+      ? `<div class="search-note">${errors.map(e => `${escapeHtml(e.label)}: ${escapeHtml(e.message)}`).join(' · ')}</div>`
+      : '';
 
+    if (!searched) {
+      dropdown.innerHTML = `<div class="search-item"><span class="muted">No metadata source is enabled. Turn one on in Settings → Account &amp; AI.</span></div>`;
+      return;
+    }
     if (!items.length) {
-      dropdown.innerHTML = `<div class="search-item"><span class="muted">No results found.</span></div>`;
+      dropdown.innerHTML = `<div class="search-item"><span class="muted">No results found.</span></div>${errHtml}`;
       return;
     }
 
@@ -4135,20 +4919,21 @@ async function quickSearch() {
     dropdown.innerHTML = items.map((it, idx) => `
       <div class="search-item">
         <div class="search-item-left">
-          <img src="${escapeHtml(it.cover || 'https://placehold.co/60x85/121215/3f3f46?text=?')}" alt="">
+          <img src="${escapeHtml(it.cover || 'https://placehold.co/60x85/121215/3f3f46?text=?')}" alt="" loading="lazy" onerror="this.src='https://placehold.co/60x85/121215/3f3f46?text=?'">
           <div class="item-info">
             <div class="item-title">${escapeHtml(it.title)}</div>
-            <div class="item-meta">${escapeHtml(it.category)}${it.total ? ` · ${it.total} units` : ''}</div>
+            <div class="item-meta">${escapeHtml(it.category)}${it.year ? ` · ${escapeHtml(String(it.year))}` : ''}${it.total ? ` · ${it.total} units` : ''}</div>
+            <div class="item-meta"><span class="source-pill">${escapeHtml(it.source)}</span>${it.note ? ` ${escapeHtml(it.note)}` : ''}</div>
           </div>
         </div>
         <div class="search-item-actions">
-          <button type="button" class="btn btn-ghost btn-xs" onclick="applySearchItem(${idx}, true)">Cover Only</button>
+          <button type="button" class="btn btn-ghost btn-xs" onclick="applySearchItem(${idx}, true)">Cover</button>
           <button type="button" class="btn btn-primary btn-xs" onclick="applySearchItem(${idx}, false)">Fill</button>
         </div>
       </div>
-    `).join('');
-  } catch {
-    dropdown.innerHTML = `<div class="search-item"><span class="muted">Lookup failed.</span></div>`;
+    `).join('') + errHtml;
+  } catch (e) {
+    dropdown.innerHTML = `<div class="search-item"><span class="muted">Lookup failed: ${escapeHtml(e.message || 'unknown error')}</span></div>`;
   } finally {
     searchBtn.disabled = false;
   }
@@ -4174,10 +4959,14 @@ function applySearchItem(idx, coverOnly = false) {
       pickCSelect(`${uid}_cat`, it.category, null, it.category);
       const uLabel = getDefaultUnitLabel(it.category);
       pickCSelect(`${uid}_lbl`, uLabel, null, uLabel);
-      if (it.total) firstCard.querySelector('.t-total').value = it.total;
+      if (it.total) {
+        firstCard.querySelector('.t-total').value = it.total;
+        onTrackNumbersChanged(uid);
+      }
     }
   }
   document.getElementById('api-results').style.display = 'none';
+  showToast(coverOnly ? 'Cover applied.' : 'Details filled in.');
 }
 
 /* ============================================================================
@@ -5047,6 +5836,8 @@ async function loadNotes() {
   allNotes = data || [];
   const badge = document.getElementById('notes-badge');
   if (badge) badge.textContent = allNotes.length;
+  const drawerNotes = document.getElementById('drawer-notes-badge');
+  if (drawerNotes) drawerNotes.textContent = allNotes.length;
 
   renderNotes();
   if (activePage === 'home') renderHome();
@@ -5108,6 +5899,8 @@ function renderNotes() {
   const search = (document.getElementById('note-search')?.value || '').toLowerCase().trim();
   const catFilter = document.getElementById('note-cat-filter')?.value || 'all';
   const sortOrder = document.getElementById('note-sort-order')?.value || 'newest';
+  document.getElementById('note-filter-wrap')?.classList.toggle('has-value', catFilter !== 'all');
+  document.getElementById('note-sort-wrap')?.classList.toggle('has-value', sortOrder !== 'newest');
 
   const filtered = allNotes
     .map(n => ({ raw: n, parsed: parseNotePayload(n.content) }))
@@ -5144,7 +5937,7 @@ function renderNotes() {
             <img class="post-avatar" src="${escapeHtml(avatarUrl)}" alt="${escapeHtml(authorName)}">
             <div>
               <div class="post-author-name">${escapeHtml(authorName)}</div>
-              <div class="post-date">${formatRelativeTime(note.created_at)}</div>
+              <div class="post-date">${formatDateTimeLabel(note.created_at)}${note.updated_at && new Date(note.updated_at) - new Date(note.created_at) > 120000 ? ' · edited' : ''}</div>
             </div>
           </div>
           <div class="row-gap-sm">
@@ -5540,42 +6333,40 @@ function fmtNum(n) {
 }
 
 function getAiBudget() {
-  const raw = localStorage.getItem(AI_BUDGET_STORAGE);
-  if (raw === null || raw === '') return AI_DEFAULT_BUDGET;
-  const n = parseInt(raw, 10);
-  return Number.isFinite(n) && n >= 0 ? n : AI_DEFAULT_BUDGET;
+  const b = Number(webCfg.ai?.budget);
+  return Number.isFinite(b) && b >= 0 ? b : AI_DEFAULT_BUDGET;
 }
 
 function getAiReplyMode() {
-  const m = localStorage.getItem(AI_LENGTH_STORAGE);
+  const m = webCfg.ai?.length;
   return AI_LENGTH_PRESETS[m] ? m : 'normal';
 }
 
 function setAiReplyMode(mode) {
   if (!AI_LENGTH_PRESETS[mode]) return;
-  localStorage.setItem(AI_LENGTH_STORAGE, mode);
-  pickCSelect('groqLength', mode, null, AI_LENGTH_PRESETS[mode].label);
+  webCfg.ai = { ...webCfg.ai, length: mode };
+  queueCloudSave(CLOUD_ROW_WEB);
+  pickCSelect('aiLength', mode, null, AI_LENGTH_PRESETS[mode].label);
   renderAiUsageCard();
 }
 
 function loadAiUsage() {
   const today = todayLocalISO();
-  try {
-    const u = JSON.parse(localStorage.getItem(AI_USAGE_STORAGE) || 'null');
-    if (u && u.day === today) return u;
-  } catch {}
+  const u = webCfg.ai?.usage;
+  if (u && u.day === today) return u;
   return { day: today, tokens: 0, prompt: 0, completion: 0, requests: 0 };
 }
 
 function addAiUsage(usage) {
-  const u = loadAiUsage();
+  const u = { ...loadAiUsage() };
   u.requests += 1;
   if (usage) {
     u.prompt += usage.prompt;
     u.completion += usage.completion;
     u.tokens += usage.total;
   }
-  try { localStorage.setItem(AI_USAGE_STORAGE, JSON.stringify(u)); } catch {}
+  webCfg.ai = { ...webCfg.ai, usage: u };
+  queueCloudSave(CLOUD_ROW_WEB);
 }
 
 function captureAiRateHeaders(res) {
@@ -5646,59 +6437,381 @@ function copyAiMessage(idx) {
   else showToast('Copy not supported here.');
 }
 
-function getGroqApiKey() {
-  return (localStorage.getItem(GROQ_KEY_STORAGE) || '').trim();
+/* ---------- AI providers (any OpenAI-compatible API, or Anthropic) ---------- */
+const AI_PRESETS = [
+  { id: 'groq', name: 'Groq', type: 'openai', base_url: 'https://api.groq.com/openai/v1', model: 'auto' },
+  { id: 'openai', name: 'OpenAI', type: 'openai', base_url: 'https://api.openai.com/v1', model: '' },
+  { id: 'anthropic', name: 'Anthropic (Claude)', type: 'anthropic', base_url: 'https://api.anthropic.com/v1', model: '' },
+  { id: 'gemini', name: 'Google Gemini', type: 'openai', base_url: 'https://generativelanguage.googleapis.com/v1beta/openai', model: '' },
+  { id: 'openrouter', name: 'OpenRouter', type: 'openai', base_url: 'https://openrouter.ai/api/v1', model: '' },
+  { id: 'deepseek', name: 'DeepSeek', type: 'openai', base_url: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
+  { id: 'mistral', name: 'Mistral', type: 'openai', base_url: 'https://api.mistral.ai/v1', model: '' },
+  { id: 'together', name: 'Together AI', type: 'openai', base_url: 'https://api.together.xyz/v1', model: '' },
+  { id: 'xai', name: 'xAI', type: 'openai', base_url: 'https://api.x.ai/v1', model: '' },
+  { id: 'ollama', name: 'Ollama (local)', type: 'openai', base_url: 'http://localhost:11434/v1', model: '' },
+  { id: 'custom', name: 'Custom (OpenAI compatible)', type: 'openai', base_url: '', model: '' }
+];
+
+let aipEditingId = null;
+
+function getProviders() {
+  return Array.isArray(integrations.ai_providers) ? integrations.ai_providers : [];
 }
 
-function getPreferredGroqModel() {
-  return localStorage.getItem(GROQ_MODEL_STORAGE) || 'auto';
+function getActiveProvider() {
+  const list = getProviders();
+  return list.find(p => p.id === webCfg.ai?.active) || list[0] || null;
+}
+
+function aiBase(p) {
+  return String(p?.base_url || '').trim().replace(/\/+$/, '');
+}
+
+function isLocalBase(p) {
+  return /^(https?:\/\/)(localhost|127\.|192\.168\.|10\.)/i.test(aiBase(p));
+}
+
+function providerReady(p) {
+  if (!p || !aiBase(p)) return false;
+  return Boolean(p.api_key) || isLocalBase(p);
+}
+
+function hasAiProvider() {
+  return providerReady(getActiveProvider());
+}
+
+function aiHeaders(p) {
+  if (p.type === 'anthropic') {
+    return {
+      'content-type': 'application/json',
+      'x-api-key': p.api_key || '',
+      'anthropic-version': '2023-06-01',
+      'anthropic-dangerous-direct-browser-access': 'true'
+    };
+  }
+  const h = { 'Content-Type': 'application/json' };
+  if (p.api_key) h.Authorization = `Bearer ${p.api_key}`;
+  return h;
+}
+
+async function aiErrorFrom(res) {
+  let msg = '';
+  try {
+    const j = await res.json();
+    msg = j.error?.message || j.error || j.message || '';
+    if (typeof msg !== 'string') msg = JSON.stringify(msg);
+  } catch {}
+  const err = new Error(msg ? msg.slice(0, 220) : `HTTP ${res.status}`);
+  err.status = res.status;
+  err.retryAfter = res.headers.get('retry-after');
+  return err;
+}
+
+async function fetchProviderModels(p) {
+  const url = p.type === 'anthropic' ? `${aiBase(p)}/models?limit=100` : `${aiBase(p)}/models`;
+  const res = await fetch(url, { headers: aiHeaders(p) });
+  if (!res.ok) throw await aiErrorFrom(res);
+  const j = await res.json();
+  const arr = Array.isArray(j.data) ? j.data : (Array.isArray(j.models) ? j.models : []);
+  return arr
+    .map(x => String(x.id || x.name || '').replace(/^models\//, ''))
+    .filter(id => id && !/whisper|tts|guard|embed|speech|moderation|orpheus|playai|image|dall-e|transcribe|realtime|audio/i.test(id))
+    .sort((a, b) => a.localeCompare(b));
+}
+
+async function resolveProviderModel(p) {
+  if (p.model && p.model !== 'auto') return p.model;
+  if (p._autoModel) return p._autoModel;
+  let list = [];
+  try { list = await fetchProviderModels(p); } catch {}
+  let pick = null;
+  if (/groq\.com/i.test(aiBase(p))) {
+    const prefer = ['openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'openai/gpt-oss-20b', 'llama-3.1-8b-instant'];
+    pick = prefer.find(m => list.includes(m)) || list[0] || 'llama-3.3-70b-versatile';
+  } else {
+    pick = list[0] || null;
+  }
+  if (!pick) throw new Error('No model selected. Open Settings, edit the provider and choose a model.');
+  p._autoModel = pick;
+  return pick;
+}
+
+async function aiComplete(p, systemText, history, maxTokens) {
+  const model = await resolveProviderModel(p);
+  const base = aiBase(p);
+
+  if (p.type === 'anthropic') {
+    let msgs = history.filter(m => m.content);
+    while (msgs.length && msgs[0].role !== 'user') msgs.shift();
+    const merged = [];
+    msgs.forEach(m => {
+      const last = merged[merged.length - 1];
+      if (last && last.role === m.role) last.content += `\n\n${m.content}`;
+      else merged.push({ role: m.role, content: m.content });
+    });
+    const res = await fetch(`${base}/messages`, {
+      method: 'POST',
+      headers: aiHeaders(p),
+      body: JSON.stringify({ model, max_tokens: maxTokens, system: systemText, messages: merged, temperature: 0.45 })
+    });
+    if (!res.ok) throw await aiErrorFrom(res);
+    const data = await res.json();
+    const text = (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
+    const pr = Number(data.usage?.input_tokens) || 0;
+    const co = Number(data.usage?.output_tokens) || 0;
+    return { text: text || 'No response received.', usage: data.usage ? { prompt: pr, completion: co, total: pr + co } : null, model, res };
+  }
+
+  const payload = {
+    model,
+    messages: [{ role: 'system', content: systemText }, ...history],
+    temperature: 0.45,
+    max_tokens: maxTokens
+  };
+  let res;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    res = await fetch(`${base}/chat/completions`, { method: 'POST', headers: aiHeaders(p), body: JSON.stringify(payload) });
+    if (res.ok) break;
+    const err = await aiErrorFrom(res);
+    if (res.status === 400 && /max_completion_tokens/i.test(err.message) && payload.max_tokens !== undefined) {
+      payload.max_completion_tokens = payload.max_tokens;
+      delete payload.max_tokens;
+      continue;
+    }
+    if (res.status === 400 && /temperature/i.test(err.message) && payload.temperature !== undefined) {
+      delete payload.temperature;
+      continue;
+    }
+    throw err;
+  }
+  captureAiRateHeaders(res);
+  const data = await res.json();
+  const text = data.choices?.[0]?.message?.content || 'No response received.';
+  const pr = Number(data.usage?.prompt_tokens) || 0;
+  const co = Number(data.usage?.completion_tokens) || 0;
+  return { text, usage: data.usage ? { prompt: pr, completion: co, total: Number(data.usage.total_tokens) || (pr + co) } : null, model, res };
+}
+
+function renderAiProviderList() {
+  const wrap = document.getElementById('ai-provider-list');
+  if (!wrap) return;
+  const list = getProviders();
+  const active = getActiveProvider();
+  const pill = document.getElementById('ai-active-pill');
+  if (pill) pill.textContent = active ? active.name : 'None';
+
+  if (!list.length) {
+    wrap.innerHTML = `<div class="stats-empty-box"><span>No AI provider yet. Add one to use the assistant.</span></div>`;
+    return;
+  }
+  wrap.innerHTML = list.map(p => {
+    const isActive = active && active.id === p.id;
+    let host = aiBase(p);
+    try { host = new URL(aiBase(p)).host; } catch {}
+    return `
+      <div class="provider-row ${isActive ? 'active' : ''}">
+        <div class="provider-info">
+          <strong>${escapeHtml(p.name)}</strong>
+          <span class="muted">${escapeHtml(host)} · ${escapeHtml(p.model && p.model !== 'auto' ? p.model : 'auto model')}</span>
+        </div>
+        <div class="provider-actions">
+          ${isActive ? '<span class="status-pill">Active</span>' : `<button type="button" class="btn btn-ghost btn-xs" onclick="setActiveAiProvider('${p.id}')">Use</button>`}
+          <button type="button" class="icon-action-btn small" onclick="openAiProviderModal('${p.id}')" aria-label="Edit provider"><i data-lucide="pencil"></i></button>
+          <button type="button" class="icon-action-btn small" onclick="deleteAiProvider('${p.id}')" aria-label="Delete provider"><i data-lucide="trash-2"></i></button>
+        </div>
+      </div>
+    `;
+  }).join('');
+  refreshIcons();
+}
+
+function setActiveAiProvider(id) {
+  if (!currentUser) return showToast('Sign in required.');
+  webCfg.ai = { ...webCfg.ai, active: id };
+  queueCloudSave(CLOUD_ROW_WEB);
+  renderAiProviderList();
+  updateAiHeader();
+  renderAiChat();
+}
+
+function deleteAiProvider(id) {
+  if (!currentUser) return showToast('Sign in required.');
+  const p = getProviders().find(x => x.id === id);
+  if (!p || !confirm(`Remove provider "${p.name}"? Its API key will be deleted.`)) return;
+  integrations.ai_providers = getProviders().filter(x => x.id !== id);
+  if (webCfg.ai.active === id) webCfg.ai.active = integrations.ai_providers[0]?.id || '';
+  queueCloudSave(CLOUD_ROW_INTEGRATIONS);
+  queueCloudSave(CLOUD_ROW_WEB);
+  renderAiProviderList();
+  updateAiHeader();
+  renderAiChat();
+}
+
+function openAiProviderModal(id = null) {
+  if (!currentUser) return showToast('Sign in required.');
+  aipEditingId = id;
+  const p = id ? getProviders().find(x => x.id === id) : null;
+  document.getElementById('aip-title').textContent = p ? 'Edit provider' : 'Add provider';
+
+  const presetSel = document.getElementById('aip-preset');
+  presetSel.innerHTML = AI_PRESETS.map(x => `<option value="${x.id}">${escapeHtml(x.name)}</option>`).join('');
+  const guess = p ? (AI_PRESETS.find(x => x.base_url && x.base_url === aiBase(p))?.id || 'custom') : 'groq';
+  presetSel.value = guess;
+
+  const base = p || AI_PRESETS.find(x => x.id === guess);
+  document.getElementById('aip-name').value = p ? p.name : base.name;
+  document.getElementById('aip-type').value = base.type;
+  document.getElementById('aip-url').value = p ? p.base_url : base.base_url;
+  document.getElementById('aip-key').value = p?.api_key || '';
+  document.getElementById('aip-model').value = p ? (p.model || '') : (base.model || '');
+  document.getElementById('aip-models').innerHTML = '';
+  setAipStatus('', '');
+  document.getElementById('ai-provider-modal').classList.add('active');
+  syncModalScrollLock();
+  refreshIcons();
+}
+
+function closeAiProviderModal() {
+  document.getElementById('ai-provider-modal').classList.remove('active');
+  syncModalScrollLock();
+}
+
+function onAipPresetChange() {
+  const preset = AI_PRESETS.find(x => x.id === document.getElementById('aip-preset').value);
+  if (!preset) return;
+  document.getElementById('aip-name').value = preset.name;
+  document.getElementById('aip-type').value = preset.type;
+  document.getElementById('aip-url').value = preset.base_url;
+  document.getElementById('aip-model').value = preset.model || '';
+  document.getElementById('aip-models').innerHTML = '';
+  setAipStatus('', '');
+}
+
+function readAipForm() {
+  return {
+    id: aipEditingId || `p${Date.now().toString(36)}`,
+    name: document.getElementById('aip-name').value.trim() || 'Provider',
+    type: document.getElementById('aip-type').value === 'anthropic' ? 'anthropic' : 'openai',
+    base_url: document.getElementById('aip-url').value.trim().replace(/\/+$/, ''),
+    api_key: document.getElementById('aip-key').value.trim(),
+    model: document.getElementById('aip-model').value.trim()
+  };
+}
+
+function setAipStatus(text, kind) {
+  const el = document.getElementById('aip-status');
+  if (!el) return;
+  el.textContent = text;
+  el.className = `meta-status ${kind || ''}`;
+}
+
+async function loadAipModels() {
+  const p = readAipForm();
+  if (!p.base_url) return setAipStatus('Enter the base URL first.', 'bad');
+  setAipStatus('Loading models...', '');
+  try {
+    const list = await fetchProviderModels(p);
+    document.getElementById('aip-models').innerHTML = list.map(m => `<option value="${escapeHtml(m)}"></option>`).join('');
+    setAipStatus(list.length ? `${list.length} models loaded. Tap the model field to pick one.` : 'Connected, but no models were listed.', list.length ? 'ok' : '');
+    const modelInput = document.getElementById('aip-model');
+    if (list.length && (!modelInput.value || modelInput.value === 'auto')) modelInput.placeholder = list[0];
+  } catch (e) {
+    setAipStatus(`Failed: ${e.message}`, 'bad');
+  }
+}
+
+async function testAipConnection() {
+  const p = readAipForm();
+  if (!p.base_url) return setAipStatus('Enter the base URL first.', 'bad');
+  setAipStatus('Testing...', '');
+  try {
+    const r = await aiComplete({ ...p, model: p.model || 'auto' }, 'Reply with the single word: ok', [{ role: 'user', content: 'ping' }], 16);
+    setAipStatus(`Connected · ${r.model}${r.usage ? ` · ${r.usage.total} tokens` : ''}`, 'ok');
+  } catch (e) {
+    setAipStatus(`Failed: ${e.message}`, 'bad');
+  }
+}
+
+function saveAiProvider() {
+  if (!currentUser) return showToast('Sign in required.');
+  const p = readAipForm();
+  if (!p.base_url) return setAipStatus('Base URL is required.', 'bad');
+  if (!p.api_key && !isLocalBase(p)) return setAipStatus('API key is required.', 'bad');
+
+  const list = [...getProviders()];
+  const idx = list.findIndex(x => x.id === p.id);
+  if (idx >= 0) list[idx] = p; else list.push(p);
+  integrations.ai_providers = list;
+  if (!webCfg.ai.active || idx < 0 && list.length === 1) webCfg.ai.active = p.id;
+  queueCloudSave(CLOUD_ROW_INTEGRATIONS);
+  queueCloudSave(CLOUD_ROW_WEB);
+  closeAiProviderModal();
+  renderAiProviderList();
+  updateAiHeader();
+  renderAiChat();
+  showToast('Provider saved to Supabase.');
+}
+
+function saveAiPrefs() {
+  if (!currentUser) return showToast('Sign in required.');
+  const raw = parseInt(document.getElementById('set-ai-budget')?.value, 10);
+  const len = document.getElementById('set-ai-length')?.value || 'normal';
+  webCfg.ai = {
+    ...webCfg.ai,
+    budget: Number.isFinite(raw) && raw >= 0 ? raw : AI_DEFAULT_BUDGET,
+    length: AI_LENGTH_PRESETS[len] ? len : 'normal'
+  };
+  queueCloudSave(CLOUD_ROW_WEB);
+  renderAiUsageCard();
+  showToast('AI preferences saved.');
+}
+
+function toggleAiContext() {
+  webCfg.ai = { ...webCfg.ai, context: webCfg.ai?.context === false };
+  queueCloudSave(CLOUD_ROW_WEB);
+  updateAiHeader();
+}
+
+function updateAiHeader() {
+  const active = getActiveProvider();
+  const sub = document.getElementById('ai-model-subtitle');
+  if (sub) {
+    sub.textContent = providerReady(active)
+      ? `${active.name} · ${active.model && active.model !== 'auto' ? active.model : 'auto model'}`
+      : 'No provider configured';
+  }
+  const sw = document.getElementById('ai-provider-switch');
+  if (sw) {
+    const list = getProviders();
+    sw.style.display = list.length > 1 ? '' : 'none';
+    sw.innerHTML = list.map(p => `<option value="${p.id}" ${active && active.id === p.id ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('');
+  }
+  const chip = document.getElementById('ai-ctx-toggle');
+  if (chip) {
+    const on = webCfg.ai?.context !== false;
+    chip.classList.toggle('active', on);
+    chip.innerHTML = `<i data-lucide="database"></i><span>Archive context: ${on ? 'On' : 'Off'}</span>`;
+    refreshIcons();
+  }
+}
+
+function initAiSettingsUi() {
+  renderAiProviderList();
+  const budgetInput = document.getElementById('set-ai-budget');
+  if (budgetInput) budgetInput.value = getAiBudget();
+  const mode = getAiReplyMode();
+  pickCSelect('aiLength', mode, null, AI_LENGTH_PRESETS[mode].label);
+  updateAiHeader();
 }
 
 function initGroqUiState() {
-  const key = getGroqApiKey();
-  const model = getPreferredGroqModel();
-  const keyInput = document.getElementById('set-groq-key');
-  const statusPill = document.getElementById('groq-key-status');
-  const subtitle = document.getElementById('ai-model-subtitle');
-  const budgetInput = document.getElementById('set-ai-budget');
-
-  if (keyInput && key) keyInput.value = key;
-  if (budgetInput) budgetInput.value = getAiBudget();
-  if (statusPill) statusPill.textContent = key ? 'Configured' : 'Not Set';
-  if (subtitle) {
-    subtitle.textContent = key
-      ? `${model === 'auto' ? 'Auto Model' : model} · Ready`
-      : 'API Key Not Configured';
-  }
-  pickCSelect('groqModel', model, null, model === 'auto' ? 'Auto (Best Available)' : model);
-  const mode = getAiReplyMode();
-  pickCSelect('groqLength', mode, null, AI_LENGTH_PRESETS[mode].label);
+  initAiSettingsUi();
 }
 
-function saveGroqSettings() {
-  const keyVal = (document.getElementById('set-groq-key')?.value || '').trim();
-  const modelVal = document.getElementById('set-groq-model')?.value || 'auto';
-  const lengthVal = document.getElementById('set-groq-length')?.value || 'normal';
-  const budgetRaw = parseInt(document.getElementById('set-ai-budget')?.value, 10);
-  if (keyVal) localStorage.setItem(GROQ_KEY_STORAGE, keyVal);
-  else localStorage.removeItem(GROQ_KEY_STORAGE);
-  localStorage.setItem(GROQ_MODEL_STORAGE, modelVal);
-  if (AI_LENGTH_PRESETS[lengthVal]) localStorage.setItem(AI_LENGTH_STORAGE, lengthVal);
-  localStorage.setItem(AI_BUDGET_STORAGE, String(Number.isFinite(budgetRaw) && budgetRaw >= 0 ? budgetRaw : AI_DEFAULT_BUDGET));
-  initGroqUiState();
-  renderAiChat();
-  showToast('Groq AI settings saved locally.');
-}
 
-function clearGroqSettings() {
-  localStorage.removeItem(GROQ_KEY_STORAGE);
-  localStorage.setItem(GROQ_MODEL_STORAGE, 'auto');
-  const keyInput = document.getElementById('set-groq-key');
-  if (keyInput) keyInput.value = '';
-  initGroqUiState();
-  renderAiChat();
-  showToast('Groq API key removed.');
-}
+
+
+
 
 function autoResizeAiInput(el) {
   el.style.height = 'auto';
@@ -5723,6 +6836,7 @@ function useQuickPrompt(text) {
 function clearAiChat() {
   aiMessages = [];
   renderAiChat();
+  queueChatSave();
 }
 
 function buildTokenEfficientArchiveContext(userQuery = '') {
@@ -5777,26 +6891,6 @@ CATALOG (id|title|tracks|rating|genres|groups):
 ${packedCatalog}${mentionedDetails.length ? `\nMATCHED_DETAILS:\n${JSON.stringify(mentionedDetails)}` : ''}`;
 }
 
-async function resolveActiveGroqModel(apiKey) {
-  const preferred = getPreferredGroqModel();
-  if (preferred && preferred !== 'auto') return preferred;
-
-  try {
-    const res = await fetch(GROQ_MODELS_URL, {
-      headers: { Authorization: `Bearer ${apiKey}` }
-    });
-    if (res.ok) {
-      const data = await res.json();
-      const ids = (data.data || []).map(m => m.id);
-      for (const candidate of FALLBACK_GROQ_MODELS) {
-        if (ids.includes(candidate)) return candidate;
-      }
-      const chatCandidate = ids.find(id => !id.includes('whisper') && !id.includes('guard') && !id.includes('tts'));
-      if (chatCandidate) return chatCandidate;
-    }
-  } catch {}
-  return FALLBACK_GROQ_MODELS[0];
-}
 
 function extractAiActionProposal(rawText) {
   const match = rawText.match(/```json\s*([\s\S]*?)```/i);
@@ -5812,21 +6906,49 @@ function extractAiActionProposal(rawText) {
   return { cleanText, proposal: null };
 }
 
+function renderAiMarkdown(raw) {
+  const blocks = [];
+  let s = escapeHtml(String(raw || '')).replace(/```(\w*)\n?([\s\S]*?)```/g, (m, lang, code) => {
+    blocks.push(`<pre class="ai-code"><code>${code.replace(/\n$/, '')}</code></pre>`);
+    return `\u0000B${blocks.length - 1}\u0000`;
+  });
+  s = s
+    .replace(/`([^`\n]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>');
+
+  let out = '';
+  let list = null;
+  const closeList = () => { if (list) { out += `</${list}>`; list = null; } };
+  s.split('\n').forEach(line => {
+    let m;
+    if (/^\u0000B\d+\u0000$/.test(line.trim())) { closeList(); out += line.trim(); }
+    else if ((m = line.match(/^\s*[-*]\s+(.*)/))) { if (list !== 'ul') { closeList(); out += '<ul>'; list = 'ul'; } out += `<li>${m[1]}</li>`; }
+    else if ((m = line.match(/^\s*\d+[.)]\s+(.*)/))) { if (list !== 'ol') { closeList(); out += '<ol>'; list = 'ol'; } out += `<li>${m[1]}</li>`; }
+    else if ((m = line.match(/^#{1,4}\s+(.*)/))) { closeList(); out += `<h4>${m[1]}</h4>`; }
+    else if (!line.trim()) { closeList(); }
+    else { closeList(); out += `<p>${line}</p>`; }
+  });
+  closeList();
+  return out.replace(/\u0000B(\d+)\u0000/g, (m, i) => blocks[i]);
+}
+
 function renderAiChat() {
   const feed = document.getElementById('ai-chat-feed');
   renderAiUsageCard();
   if (!feed) return;
 
-  const hasKey = Boolean(getGroqApiKey());
+  const hasKey = hasAiProvider();
+  updateAiHeader();
 
   if (aiMessages.length === 0) {
     feed.innerHTML = `
       <div class="ai-welcome">
         <div class="ai-welcome-icon"><i data-lucide="sparkles"></i></div>
-        <h3>${hasKey ? 'What do you want to explore?' : 'Connect Groq to start'}</h3>
+        <h3>${hasKey ? 'What do you want to explore?' : 'Connect an AI provider'}</h3>
         <p class="muted">${hasKey
           ? `Ask about your ${allEntries.length} entries, get recommendations, or prepare batch updates.`
-          : 'Add your Groq API key in Settings to chat with your archive.'}</p>
+          : 'Add any AI provider (Groq, OpenAI, Claude, Gemini, OpenRouter, local and more) in Settings.'}</p>
         ${hasKey ? `
           <div class="ai-suggest-grid">
             ${AI_SUGGESTIONS.map((s, i) => `
@@ -5900,12 +7022,14 @@ function renderAiChat() {
     const copyBtn = msg.text && !msg.isError
       ? `<button type="button" class="ai-copy-btn" onclick="copyAiMessage(${idx})" title="Copy reply" aria-label="Copy reply"><i data-lucide="copy"></i></button>`
       : '';
-    const metaHtml = (chips.length || copyBtn) ? `<div class="ai-msg-meta">${chips.join('')}${copyBtn}</div>` : '';
+    const isLastAssistant = idx === aiMessages.length - 1;
+    const retryBtn = isLastAssistant ? `<button type="button" class="ai-copy-btn" onclick="retryAiLast()" title="Regenerate" aria-label="Regenerate"><i data-lucide="refresh-cw"></i></button>` : '';
+    const metaHtml = (chips.length || copyBtn || retryBtn) ? `<div class="ai-msg-meta">${chips.join('')}<span class="ai-meta-spacer"></span>${retryBtn}${copyBtn}</div>` : '';
 
     return `
       <div class="ai-msg assistant">
         <span class="ai-sender-tag">${escapeHtml(msg.modelLabel || 'Assistant')}</span>
-        ${msg.text ? `<div class="ai-bubble ${msg.isError ? 'error' : ''}">${escapeHtml(msg.text)}</div>` : ''}
+        ${msg.text ? `<div class="ai-bubble ai-md ${msg.isError ? 'error' : ''}">${msg.isError ? escapeHtml(msg.text) : renderAiMarkdown(msg.text)}</div>` : ''}
         ${actionCardHtml}
         ${metaHtml}
       </div>
@@ -5925,37 +7049,53 @@ function renderAiChat() {
   feed.scrollTop = feed.scrollHeight;
 }
 
-async function handleAiSubmit(e) {
-  e.preventDefault();
+function retryAiLast() {
+  if (aiIsGenerating) return;
+  let lastUser = -1;
+  for (let i = aiMessages.length - 1; i >= 0; i--) if (aiMessages[i].role === 'user') { lastUser = i; break; }
+  if (lastUser < 0) return;
+  const text = aiMessages[lastUser].text;
+  aiMessages = aiMessages.slice(0, lastUser + 1);
+  handleAiSubmit(null, text);
+}
+
+async function handleAiSubmit(e, retryText = null) {
+  if (e && e.preventDefault) e.preventDefault();
   if (aiIsGenerating) return;
 
   const input = document.getElementById('ai-prompt-input');
-  const promptText = (input?.value || '').trim();
+  const promptText = (retryText || input?.value || '').trim();
   if (!promptText) return;
 
-  const apiKey = getGroqApiKey();
-  if (!apiKey) {
-    showToast('Add your Groq API key in Settings → Account & AI first.');
+  const provider = getActiveProvider();
+  if (!providerReady(provider)) {
+    showToast('Add an AI provider in Settings first.');
     return;
   }
+
+  const clearInput = () => {
+    if (input && !retryText) {
+      input.value = '';
+      input.style.height = 'auto';
+    }
+  };
 
   const budget = getAiBudget();
   if (budget > 0 && loadAiUsage().tokens >= budget) {
-    aiMessages.push({ role: 'user', text: promptText });
+    if (!retryText) aiMessages.push({ role: 'user', text: promptText });
     aiMessages.push({
       role: 'assistant',
       isError: true,
-      text: `Daily token budget reached (${fmtNum(budget)} tokens). Raise it in Settings → Account & AI, or try again tomorrow.`
+      text: `Daily token budget reached (${fmtNum(budget)} tokens). Raise it in Settings, or try again tomorrow.`
     });
-    input.value = '';
-    input.style.height = 'auto';
+    clearInput();
     renderAiChat();
+    queueChatSave();
     return;
   }
 
-  aiMessages.push({ role: 'user', text: promptText });
-  input.value = '';
-  input.style.height = 'auto';
+  if (!retryText) aiMessages.push({ role: 'user', text: promptText });
+  clearInput();
   aiIsGenerating = true;
   document.getElementById('btn-ai-send').disabled = true;
   renderAiChat();
@@ -5963,65 +7103,30 @@ async function handleAiSubmit(e) {
   const startedAt = performance.now();
 
   try {
-    const modelId = await resolveActiveGroqModel(apiKey);
-    const subtitle = document.getElementById('ai-model-subtitle');
-    if (subtitle) subtitle.textContent = `${modelId} · Active`;
-
+    const useContext = webCfg.ai?.context !== false;
     const systemInstruction = `You are a concise personal media archive assistant.
 Overall ratings are integers 1-10 (1=Slop, 5=Average, 7=Good, 8=Great, 9=Phenomenal, 10=Masterpiece).
 Only if the user explicitly asks to add, edit, or delete archive entries, append ONE \`\`\`json block at the end:
-{"operations":[{"type":"create_entry|update_entry|delete_entry","id":"...","title":"...","category":"Anime","status":"ongoing|completed|planned|on_hold|dropped","progress":0,"total_units":12,"rating":8,"summary":"...","updates":{"status":"completed","rating":9,"rewatch":1}}]}
+{"operations":[{"type":"create_entry|update_entry|delete_entry","id":"...","title":"...","category":"Anime","status":"ongoing|completed|planned|on_hold|dropped","progress":0,"total_units":12,"rating":8,"summary":"...","updates":{"status":"completed","rating":9,"rewatch":1}}]}${useContext ? `
 
-${buildTokenEfficientArchiveContext(promptText)}`;
+${buildTokenEfficientArchiveContext(promptText)}` : ''}`;
 
-    const historyPayload = [
-      { role: 'system', content: systemInstruction },
-      ...aiMessages
-        .filter(m => !m.isError)
-        .slice(-4)
-        .map(m => ({ role: m.role, content: (m.text || '').slice(0, 800) }))
-    ];
+    const history = aiMessages
+      .filter(m => !m.isError)
+      .slice(-6)
+      .map(m => ({ role: m.role, content: (m.text || '').slice(0, 1200) }));
 
-    const res = await fetch(GROQ_CHAT_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`
-      },
-      body: JSON.stringify({
-        model: modelId,
-        messages: historyPayload,
-        temperature: 0.45,
-        max_tokens: AI_LENGTH_PRESETS[getAiReplyMode()].tokens
-      })
-    });
-
-    captureAiRateHeaders(res);
-
-    let data = {};
-    try { data = await res.json(); } catch {}
-    if (!res.ok) {
-      const err = new Error(data.error?.message || `HTTP ${res.status}`);
-      err.status = res.status;
-      err.retryAfter = res.headers.get('retry-after');
-      throw err;
-    }
-
-    const rawReply = data.choices?.[0]?.message?.content || 'No response received.';
-    const { cleanText, proposal } = extractAiActionProposal(rawReply);
-
-    const p = Number(data.usage?.prompt_tokens) || 0;
-    const c = Number(data.usage?.completion_tokens) || 0;
-    const usage = data.usage ? { prompt: p, completion: c, total: Number(data.usage.total_tokens) || (p + c) } : null;
-    addAiUsage(usage);
+    const r = await aiComplete(provider, systemInstruction, history, AI_LENGTH_PRESETS[getAiReplyMode()].tokens);
+    const { cleanText, proposal } = extractAiActionProposal(r.text);
+    addAiUsage(r.usage);
 
     aiMessages.push({
       role: 'assistant',
       text: cleanText,
       proposal,
       proposalState: 'pending',
-      modelLabel: modelId,
-      usage,
+      modelLabel: r.model,
+      usage: r.usage,
       ms: performance.now() - startedAt
     });
   } catch (err) {
@@ -6030,13 +7135,14 @@ ${buildTokenEfficientArchiveContext(promptText)}`;
       role: 'assistant',
       isError: true,
       text: err.status === 429
-        ? `Groq rate limit reached.${wait} ${err.message}`.trim()
+        ? `Rate limit reached.${wait} ${err.message}`.trim()
         : `Error: ${err.message}`
     });
   } finally {
     aiIsGenerating = false;
     document.getElementById('btn-ai-send').disabled = false;
     renderAiChat();
+    queueChatSave();
   }
 }
 
@@ -6044,6 +7150,7 @@ function dismissAiProposal(msgIdx) {
   if (aiMessages[msgIdx]) {
     aiMessages[msgIdx].proposalState = 'dismissed';
     renderAiChat();
+  queueChatSave();
   }
 }
 
@@ -6116,6 +7223,7 @@ async function applyAiProposal(msgIdx) {
     msg.proposalState = 'applied';
     await loadMedia();
     renderAiChat();
+  queueChatSave();
     showToast('AI proposed changes applied.');
   } catch (err) {
     showToast(`Failed to apply AI changes: ${err.message}`);
