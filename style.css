@@ -5926,10 +5926,7 @@ select.input {
   border-color: var(--muted);
 }
 
-.date-field.is-empty .date-field-btn.clear {
-  opacity: 0.35;
-  pointer-events: none;
-}
+
 
 
 /* ===== Batch edit sheet ===== */
@@ -6161,4 +6158,102 @@ select.input {
 
 body.drawer-open {
   overflow: hidden;
+}
+
+
+/* ===== Edit entry: fixes and symmetric layout ===== */
+/* search results were squeezed to 0 height when the tab content was tall */
+.modal-body > * {
+  flex-shrink: 0;
+}
+
+.search-dropdown {
+  flex-shrink: 0;
+}
+
+.edit-identity-box {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+}
+
+.edit-cover-thumb-wrap {
+  width: 100%;
+  height: auto;
+  min-height: 150px;
+  align-self: stretch;
+}
+
+.edit-identity-fields {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.identity-row-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  align-items: end;
+}
+
+.identity-row-2 .input {
+  height: 34px;
+}
+
+.cover-actions-grid.icons {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.cover-actions-grid.icons .btn {
+  height: 34px;
+  padding: 0;
+  justify-content: center;
+}
+
+.cover-actions-grid.icons svg {
+  width: 15px;
+  height: 15px;
+}
+
+.grid-2.keep-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* start + finish always share one row */
+.track-row-3-dates {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 8px;
+}
+
+.date-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 32px;
+  gap: 5px;
+}
+
+.date-field-main {
+  padding: 0 8px;
+  justify-content: center;
+  text-align: center;
+}
+
+.date-field-btn {
+  width: 32px;
+}
+
+.date-field .ico-today {
+  display: none;
+}
+
+.date-field.is-empty .ico-today {
+  display: inline-block;
+}
+
+.date-field.is-empty .ico-clear {
+  display: none;
 }

@@ -890,9 +890,9 @@ function renderOverallRatingPickerButtons(selectedScore) {
 
   if (cleanScore && OVERALL_RATING_DEFINITIONS[cleanScore]) {
     const def = OVERALL_RATING_DEFINITIONS[cleanScore];
-    defBox.innerHTML = `<strong>${def.score}/10 — ${escapeHtml(def.label)}:</strong> ${escapeHtml(def.description)}`;
+    defBox.innerHTML = `<strong>${def.score}/10</strong> · ${escapeHtml(def.label)}`;
   } else {
-    defBox.innerHTML = `<span class="muted">Select an integer score from 1 to 10, or leave unrated.</span>`;
+    defBox.innerHTML = `<span class="muted">Pick 1–10 or leave empty</span>`;
   }
 }
 
@@ -914,13 +914,13 @@ function getAllUnitScoresFromDom() {
 function autoCalcRatingFromGraph() {
   const scores = getAllUnitScoresFromDom();
   if (!scores.length) {
-    showToast('Add individual unit scores in the Unit Graph tab first.');
+    showToast('Add unit scores in the Graph tab first.');
     return;
   }
   const exactMean = scores.reduce((a, b) => a + b, 0) / scores.length;
   const roundedInt = sanitizeOverallRating(Math.round(exactMean));
   selectOverallRating(roundedInt);
-  showToast(`Mean unit score ${exactMean.toFixed(2)} rounded to ${roundedInt}/10 (${OVERALL_RATING_DEFINITIONS[roundedInt].label}).`);
+  showToast(`Mean ${exactMean.toFixed(2)} → ${roundedInt}/10 (${OVERALL_RATING_DEFINITIONS[roundedInt].label}).`);
 }
 
 /* ============================================================================
@@ -4076,11 +4076,11 @@ function addTrackRow(track = {}) {
 
     <div class="track-row-3-dates">
       <div class="mini-field">
-        <span>Start Date</span>
+        <span>Start</span>
         ${dateFieldHtml('t-start', startDate)}
       </div>
       <div class="mini-field">
-        <span>Finish Date</span>
+        <span>Finish</span>
         ${dateFieldHtml('t-finish', finishDate)}
       </div>
     </div>
@@ -4110,14 +4110,21 @@ function dateFieldHtml(cls, value = '', extra = '') {
   return `
     <div class="date-field ${value ? '' : 'is-empty'}">
       <label class="date-field-main">
-        <i data-lucide="calendar"></i>
         <span class="date-field-text">${formatDateDisplay(value)}</span>
         <input type="date" class="${cls}" value="${v}" ${extra} onchange="syncDateField(this)" oninput="syncDateField(this)" onclick="try{this.showPicker()}catch(e){}">
       </label>
-      <button type="button" class="date-field-btn" onclick="setDateFieldToday(this)" title="Set to today" aria-label="Set to today"><i data-lucide="calendar-check"></i></button>
-      <button type="button" class="date-field-btn clear" onclick="clearDateField(this)" title="Clear date" aria-label="Clear date"><i data-lucide="x"></i></button>
+      <button type="button" class="date-field-btn" onclick="toggleDateFieldValue(this)" title="Today / clear" aria-label="Set today or clear">
+        <i data-lucide="calendar-check" class="ico-today"></i>
+        <i data-lucide="x" class="ico-clear"></i>
+      </button>
     </div>
   `;
+}
+
+function toggleDateFieldValue(btn) {
+  const input = btn.closest('.date-field')?.querySelector('input[type="date"]');
+  if (!input) return;
+  setDateFieldValue(input, input.value ? '' : todayLocalISO());
 }
 
 function syncDateField(input) {
@@ -4256,7 +4263,7 @@ function addRatingGroup(group = {}) {
   card.dataset.gid = gid;
   card.innerHTML = `
     <div class="sg-edit-header-full">
-      <input type="text" class="input sg-g-name" placeholder="Group Name (e.g. Season 2, Part 1, Arc)" value="${escapeHtml(gName)}">
+      <input type="text" class="input sg-g-name" placeholder="Group name" value="${escapeHtml(gName)}">
 
       <div class="c-select" data-cselect="${gid}_unit" title="Unit Type for Columns">
         <input type="hidden" class="sg-g-unit-type" value="${escapeHtml(gUnitType)}">
@@ -4783,12 +4790,12 @@ function renderMetaSourceOptions() {
   if (!menu) return;
   const current = document.getElementById('api-source')?.value || 'auto';
   const enabled = META_PROVIDERS.filter(p => metaEnabled(p.id));
-  const opts = [{ id: 'auto', label: 'Auto (all sources)' }, ...enabled.map(p => ({ id: p.id, label: p.label }))];
+  const opts = [{ id: 'auto', label: 'Auto' }, ...enabled.map(p => ({ id: p.id, label: p.label }))];
   const valid = opts.some(o => o.id === current) ? current : 'auto';
   menu.innerHTML = opts.map(o =>
     `<div class="c-opt ${o.id === valid ? 'active' : ''}" data-val="${o.id}" onclick="pickCSelect('apiSource','${o.id}',null,'${escapeHtml(o.label)}')">${escapeHtml(o.label)}</div>`
   ).join('');
-  const label = opts.find(o => o.id === valid)?.label || 'Auto (all sources)';
+  const label = opts.find(o => o.id === valid)?.label || 'Auto';
   pickCSelect('apiSource', valid, null, label);
 }
 
@@ -4898,7 +4905,7 @@ async function quickSearch() {
 
   searchBtn.disabled = true;
   dropdown.style.display = 'block';
-  dropdown.innerHTML = `<div class="search-item"><span class="muted">Searching metadata...</span></div>`;
+  dropdown.innerHTML = `<div class="search-item"><span class="muted">Searching...</span></div>`;
 
   try {
     const { items, errors, searched } = await runMetaSearch(query, source);
@@ -4907,11 +4914,11 @@ async function quickSearch() {
       : '';
 
     if (!searched) {
-      dropdown.innerHTML = `<div class="search-item"><span class="muted">No metadata source is enabled. Turn one on in Settings → Account &amp; AI.</span></div>`;
+      dropdown.innerHTML = `<div class="search-item"><span class="muted">No source enabled. Turn one on in Settings.</span></div>`;
       return;
     }
     if (!items.length) {
-      dropdown.innerHTML = `<div class="search-item"><span class="muted">No results found.</span></div>${errHtml}`;
+      dropdown.innerHTML = `<div class="search-item"><span class="muted">No results.</span></div>${errHtml}`;
       return;
     }
 
@@ -4933,9 +4940,10 @@ async function quickSearch() {
       </div>
     `).join('') + errHtml;
   } catch (e) {
-    dropdown.innerHTML = `<div class="search-item"><span class="muted">Lookup failed: ${escapeHtml(e.message || 'unknown error')}</span></div>`;
+    dropdown.innerHTML = `<div class="search-item"><span class="muted">Failed: ${escapeHtml(e.message || 'unknown error')}</span></div>`;
   } finally {
     searchBtn.disabled = false;
+    dropdown.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
 }
 
@@ -4966,7 +4974,7 @@ function applySearchItem(idx, coverOnly = false) {
     }
   }
   document.getElementById('api-results').style.display = 'none';
-  showToast(coverOnly ? 'Cover applied.' : 'Details filled in.');
+  showToast(coverOnly ? 'Cover set.' : 'Filled.');
 }
 
 /* ============================================================================

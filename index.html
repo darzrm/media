@@ -1056,157 +1056,149 @@
           <input type="hidden" id="f-cover">
           <input type="hidden" id="f-rating" value="">
 
-          <!-- External Metadata Lookup -->
+          <!-- Metadata lookup -->
           <div class="compact-search-bar">
             <div class="c-select compact-source" data-cselect="apiSource">
               <input type="hidden" id="api-source" value="auto">
               <button type="button" class="c-trigger borderless-trigger" onclick="toggleCSelect('apiSource', event)">
-                <span id="label-apiSource">Auto (all sources)</span>
+                <span id="label-apiSource">Auto</span>
                 <i data-lucide="chevron-down"></i>
               </button>
               <div class="c-menu" id="api-source-menu" onclick="event.stopPropagation()">
-                <div class="c-opt active" data-val="auto" onclick="pickCSelect('apiSource','auto',null,'Auto (all sources)')">Auto (all sources)</div>
+                <div class="c-opt active" data-val="auto" onclick="pickCSelect('apiSource','auto',null,'Auto')">Auto</div>
               </div>
             </div>
 
             <span class="bar-divider"></span>
 
-            <input type="text" id="api-query" class="compact-search-input" placeholder="Search a title to auto-fill details..." onkeydown="if(event.key==='Enter'){event.preventDefault();quickSearch();}">
+            <input type="text" id="api-query" class="compact-search-input" placeholder="Search title to auto-fill..." onkeydown="if(event.key==='Enter'){event.preventDefault();quickSearch();}">
 
-            <button type="button" id="btn-api-search" class="compact-search-btn" onclick="quickSearch()" title="Search Metadata">
+            <button type="button" id="btn-api-search" class="compact-search-btn" onclick="quickSearch()" title="Search" aria-label="Search">
               <i data-lucide="search"></i>
             </button>
           </div>
           <div id="api-results" class="search-dropdown" style="display:none;"></div>
 
-          <!-- Primary Identity & Cover -->
+          <!-- Cover + identity -->
           <div class="edit-identity-box">
             <div class="edit-cover-thumb-wrap">
               <img id="f-cover-preview" src="https://placehold.co/180x250/121215/52525b?text=Cover" alt="Cover">
             </div>
 
             <div class="edit-identity-fields">
-              <div class="title-rewatch-row">
-                <div class="field">
-                  <label>Primary Title *</label>
-                  <input type="text" id="f-title" class="input" placeholder="Enter primary title" required>
-                </div>
-                <div class="field">
-                  <label>Rewatch / Reread</label>
-                  <input type="number" id="f-rewatch" class="input" step="1" min="0" placeholder="0">
-                </div>
+              <div class="field">
+                <label>Title *</label>
+                <input type="text" id="f-title" class="input" placeholder="Title" required>
               </div>
 
               <div class="field">
-                <label>Alternative Titles (comma-separated)</label>
-                <input type="text" id="f-alt-titles" class="input" placeholder="Romaji, Japanese, or alternate titles...">
+                <label>Alt titles</label>
+                <input type="text" id="f-alt-titles" class="input" placeholder="Romaji, Japanese...">
               </div>
 
-              <div class="cover-actions-grid">
-                <label class="btn btn-ghost btn-xs upload-btn">
-                  <i data-lucide="upload"></i>
-                  <span>Upload Cover</span>
-                  <input type="file" accept="image/*" hidden onchange="uploadImageFile(this, 'f-cover', 'covers', 'f-cover-preview')">
-                </label>
-                <button type="button" class="btn btn-ghost btn-xs" onclick="openUrlModal('f-cover', 'f-cover-preview', 'Cover Image URL')">
-                  <i data-lucide="link"></i>
-                  <span>Image URL</span>
-                </button>
-                <button type="button" class="btn btn-ghost btn-xs" onclick="clearCoverPreview()">
-                  <i data-lucide="trash-2"></i>
-                  <span>Clear</span>
-                </button>
+              <div class="identity-row-2">
+                <div class="field">
+                  <label>Rewatch</label>
+                  <input type="number" id="f-rewatch" class="input" step="1" min="0" placeholder="0">
+                </div>
+                <div class="cover-actions-grid icons">
+                  <label class="btn btn-ghost btn-xs upload-btn" title="Upload cover">
+                    <i data-lucide="upload"></i>
+                    <input type="file" accept="image/*" hidden onchange="uploadImageFile(this, 'f-cover', 'covers', 'f-cover-preview')">
+                  </label>
+                  <button type="button" class="btn btn-ghost btn-xs" onclick="openUrlModal('f-cover', 'f-cover-preview', 'Cover URL')" title="Cover URL" aria-label="Cover URL">
+                    <i data-lucide="link"></i>
+                  </button>
+                  <button type="button" class="btn btn-ghost btn-xs" onclick="clearCoverPreview()" title="Clear cover" aria-label="Clear cover">
+                    <i data-lucide="trash-2"></i>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
 
-          <!-- INTEGER-ONLY 1–10 OVERALL RATING SELECTOR -->
-          <div class="rating-picker-card">
-            <div class="row-between">
-              <label class="field-label">Overall Rating (Integer 1–10 Scale)</label>
-              <div class="btn-row">
-                <button type="button" class="mini-text-btn" onclick="autoCalcRatingFromGraph()" title="Compute rounded integer from individual unit ratings">
-                  Round from Unit Graph
-                </button>
-                <button type="button" class="mini-text-btn" onclick="selectOverallRating(null)">Clear</button>
-              </div>
-            </div>
-
-            <div id="overall-rating-buttons" class="rating-int-grid" role="radiogroup" aria-label="Overall Rating"></div>
-
-            <div id="overall-rating-definition-box" class="rating-def-banner">
-              <span class="muted">Select an integer score from 1 to 10, or leave unrated.</span>
-            </div>
-          </div>
-
-          <!-- Sub-Menu Switcher -->
+          <!-- Tabs -->
           <div class="sub-tabs-bar">
             <button type="button" class="sub-tab-btn active" data-edittab="tracks" onclick="switchEditSubTab('tracks')">
               <i data-lucide="layers"></i>
-              <span>Progress &amp; Formats</span>
+              <span>Parts</span>
             </button>
             <button type="button" class="sub-tab-btn" data-edittab="ratings" onclick="switchEditSubTab('ratings')">
               <i data-lucide="grid"></i>
-              <span>Unit Graph</span>
+              <span>Graph</span>
             </button>
             <button type="button" class="sub-tab-btn" data-edittab="meta" onclick="switchEditSubTab('meta')">
               <i data-lucide="file-text"></i>
-              <span>Review, Tags &amp; Notes</span>
+              <span>Review</span>
             </button>
           </div>
 
-          <!-- Sub-Tab 1: Tracks & Progress -->
+          <!-- Parts -->
           <div id="edit-panel-tracks" class="field">
             <div class="row-between">
-              <label>Formats, Progress &amp; Dates</label>
+              <label>Parts</label>
               <button type="button" class="btn btn-ghost btn-xs" onclick="addTrackRow()">
                 <i data-lucide="plus"></i>
-                <span>Add Format Track</span>
+                <span>Add</span>
               </button>
             </div>
             <div id="tracks-container" class="tracks-stack"></div>
           </div>
 
-          <!-- Sub-Tab 2: Individual Unit Ratings Graph -->
+          <!-- Graph -->
           <div id="edit-panel-ratings" class="field" style="display:none;">
             <div class="row-between">
-              <label>Season / Volume / Arc Unit Ratings (Separate from Overall Rating)</label>
+              <label>Unit scores</label>
               <button type="button" class="btn btn-ghost btn-xs" onclick="addRatingGroup()">
                 <i data-lucide="plus"></i>
-                <span>Add Group</span>
+                <span>Add</span>
               </button>
             </div>
             <div id="rating-groups-container" class="tracks-stack"></div>
           </div>
 
-          <!-- Sub-Tab 3: Genres, Tags, Personal Review & Notes -->
+          <!-- Review (rating, genres, tags, review, notes) -->
           <div id="edit-panel-meta" class="stack-sm" style="display:none;">
-            <div class="grid-2">
+            <div class="rating-picker-card">
+              <div class="row-between">
+                <label class="field-label">Rating</label>
+                <div class="btn-row">
+                  <button type="button" class="mini-text-btn" onclick="autoCalcRatingFromGraph()" title="Average of unit scores">From graph</button>
+                  <button type="button" class="mini-text-btn" onclick="selectOverallRating(null)">Clear</button>
+                </div>
+              </div>
+              <div id="overall-rating-buttons" class="rating-int-grid" role="radiogroup" aria-label="Rating"></div>
+              <div id="overall-rating-definition-box" class="rating-def-banner">
+                <span class="muted">Pick 1–10 or leave empty</span>
+              </div>
+            </div>
+
+            <div class="grid-2 keep-2">
               <div class="field">
-                <label>Genres (comma-separated)</label>
-                <input type="text" id="f-genres" class="input" placeholder="Drama, Sci-Fi, Thriller...">
+                <label>Genres</label>
+                <input type="text" id="f-genres" class="input" placeholder="Drama, Sci-Fi...">
               </div>
               <div class="field">
-                <label>Custom Tags (comma-separated)</label>
-                <input type="text" id="f-tags" class="input" placeholder="Favorite, Masterpiece, Slow Burn...">
+                <label>Tags</label>
+                <input type="text" id="f-tags" class="input" placeholder="Favorite, Slow burn...">
               </div>
             </div>
 
             <div class="field">
-              <label>Personal Review</label>
-              <textarea id="f-review" class="textarea" rows="3" placeholder="Write your overall review or verdict..."></textarea>
+              <label>Review</label>
+              <textarea id="f-review" class="textarea" rows="3" placeholder="Your verdict..."></textarea>
             </div>
 
             <div class="field">
-              <label>Personal Tracking Notes</label>
-              <textarea id="f-personal-notes" class="textarea" rows="3" placeholder="Private viewing/reading notes, favorite arcs, timestamps..."></textarea>
+              <label>Notes</label>
+              <textarea id="f-personal-notes" class="textarea" rows="3" placeholder="Private notes..."></textarea>
             </div>
           </div>
         </div>
 
         <div class="modal-sticky-foot">
           <button type="button" class="btn btn-ghost" onclick="closeModal()">Cancel</button>
-          <button type="submit" id="btn-save" class="btn btn-primary">Save Entry</button>
+          <button type="submit" id="btn-save" class="btn btn-primary">Save</button>
         </div>
       </form>
     </div>
