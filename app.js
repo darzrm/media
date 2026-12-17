@@ -185,7 +185,7 @@ let currentDetailEntryId = null;
 let detailGraphState = {
   mode: 'grouped',
   groupFilter: 'all',
-  zoom: 'normal',
+  zoom: 'compact',
   selectedUnitLabel: '',
   selectedUnitScoreText: '',
   isFullscreen: false
@@ -199,7 +199,9 @@ let filterState = {
   ratingMax: '',
   unitsMin: '',
   unitsMax: '',
-  graph: 'all'
+  graph: 'all',
+  year: 'all',
+  yearBy: 'any'
 };
 let activeQuickFilterId = 'all';
 let activeFilterSubmenu = null;
@@ -888,16 +890,20 @@ function renderOverallRatingPickerButtons(selectedScore) {
     `;
   }).join('');
 
+  const ddLabel = document.getElementById('label-ratingPick');
+  if (ddLabel) ddLabel.textContent = cleanScore ? `${cleanScore}/10` : 'Unrated';
+
   if (cleanScore && OVERALL_RATING_DEFINITIONS[cleanScore]) {
     const def = OVERALL_RATING_DEFINITIONS[cleanScore];
     defBox.innerHTML = `<strong>${def.score}/10</strong> · ${escapeHtml(def.label)}`;
   } else {
-    defBox.innerHTML = `<span class="muted">Pick 1–10 or leave empty</span>`;
+    defBox.innerHTML = `<span class="muted">Pick 1–10</span>`;
   }
 }
 
 function selectOverallRating(score) {
   renderOverallRatingPickerButtons(score);
+  document.querySelectorAll('.c-select.open').forEach(el => el.classList.remove('open', 'open-up'));
 }
 
 function getAllUnitScoresFromDom() {
@@ -2451,7 +2457,9 @@ function applyQuickFilter(id) {
     ratingMax: '',
     unitsMin: '',
     unitsMax: '',
-    graph: 'all'
+    graph: 'all',
+    year: 'all',
+    yearBy: 'any'
   };
 
   if (id === 'ongoing') filterState.status = 'ongoing';
@@ -2477,6 +2485,7 @@ function openSaveViewModal() {
   if (filterState.status !== 'all') parts.push(`Status: ${STATUS_LABELS[filterState.status]}`);
   if (filterState.category !== 'all') parts.push(`Format: ${filterState.category}`);
   if (filterState.genre !== 'all') parts.push(`Genre/Tag: ${filterState.genre}`);
+  if (filterState.year && filterState.year !== 'all') parts.push(`Year: ${yearFilterLabel()}`);
   if (filterState.ratingMin || filterState.ratingMax) parts.push(`Score: ${filterState.ratingMin || 1}–${filterState.ratingMax || 10}`);
   if (filterState.graph !== 'all') parts.push(`Graph: ${filterState.graph}`);
   parts.push(`Sort: ${sortState.field} (${sortState.dir})`);
@@ -2515,7 +2524,7 @@ function applySavedCustomView(viewId) {
   const view = savedLibraryViews.find(v => v.id === viewId);
   if (!view) return;
   activeQuickFilterId = view.id;
-  filterState = { ...filterState, ...(view.filters || {}) };
+  filterState = { ...filterState, year: 'all', yearBy: 'any', ...(view.filters || {}) };
   if (view.sort) sortState = { ...sortState, ...view.sort };
   renderQuickFilterPills();
   renderFilterCascadeL1();
@@ -2572,6 +2581,46 @@ function closeFilterPopover() {
   activeFilterSubmenu = null;
 }
 
+function getAllEntryYears() {
+  const years = new Set();
+  allEntries.forEach(e => (e.tracks || []).forEach(t => {
+    [t.start_date, t.finish_date].forEach(d => {
+      const y = String(d || '').slice(0, 4);
+      if (/^\d{4}$/.test(y)) years.add(y);
+    });
+  }));
+  return [...years].sort((a, b) => b.localeCompare(a));
+}
+
+function entryMatchesYear(item) {
+  const year = filterState.year;
+  if (!year || year === 'all') return true;
+  const by = filterState.yearBy || 'any';
+  return (item.tracks || []).some(t => {
+    const s = String(t.start_date || '').slice(0, 4);
+    const f = String(t.finish_date || '').slice(0, 4);
+    if (by === 'start') return s === year;
+    if (by === 'finish') return f === year;
+    return s === year || f === year;
+  });
+}
+
+function yearFilterLabel() {
+  if (!filterState.year || filterState.year === 'all') return 'All';
+  const by = { start: 'start', finish: 'finish', any: 'start/finish' }[filterState.yearBy || 'any'];
+  return `${filterState.year} (${by})`;
+}
+
+function setYearBy(mode, event) {
+  if (event) event.stopPropagation();
+  filterState.yearBy = mode;
+  activeQuickFilterId = '';
+  renderQuickFilterPills();
+  renderFilterCascadeL1();
+  if (activeFilterSubmenu) openFilterSubmenu(activeFilterSubmenu);
+  renderList();
+}
+
 function renderFilterCascadeL1() {
   const list = document.getElementById('filter-l1-list');
   if (!list) return;
@@ -2591,6 +2640,7 @@ function renderFilterCascadeL1() {
     { key: 'status', label: 'Status', val: statusTag, active: filterState.status !== 'all' },
     { key: 'category', label: 'Format / Type', val: catTag, active: filterState.category !== 'all' },
     { key: 'genre', label: 'Genre / Tag', val: genreTag, active: filterState.genre !== 'all' },
+    { key: 'year', label: 'Year', val: yearFilterLabel(), active: Boolean(filterState.year) && filterState.year !== 'all' },
     { key: 'rating', label: 'Rating (1–10)', val: ratingTag, active: ratingTag !== 'Any' },
     { key: 'units', label: 'Units Progress', val: unitsTag, active: unitsTag !== 'Any' },
     { key: 'graph', label: 'Graph & Score', val: graphLabels[filterState.graph], active: filterState.graph !== 'all' }
@@ -2661,6 +2711,23 @@ function openFilterSubmenu(key, event) {
         </button>
       `).join('');
     }
+  } else if (key === 'year') {
+    l2Title.textContent = 'Year';
+    const by = filterState.yearBy || 'any';
+    const years = getAllEntryYears();
+    const seg = [['any', 'Either'], ['start', 'Start'], ['finish', 'Finish']].map(([v, l]) =>
+      `<button type="button" class="year-seg-btn ${by === v ? 'active' : ''}" onclick="setYearBy('${v}', event)">${l}</button>`
+    ).join('');
+    const yearItems = ['all', ...years].map(y => `
+      <button type="button" class="cascade-item ${(filterState.year || 'all') === y ? 'active' : ''}"
+              onclick="setFilterField('year', '${y}', event)">
+        <span>${y === 'all' ? 'All years' : y}</span>
+      </button>
+    `).join('');
+    l2Body.innerHTML = `
+      <div class="year-seg">${seg}</div>
+      ${years.length ? yearItems : '<div class="cascade-confirm-text" style="padding:10px;">No start or finish dates yet.</div>'}
+    `;
   } else if (key === 'rating') {
     l2Title.textContent = 'Rating Range (1–10)';
     l2Body.innerHTML = `
@@ -2762,6 +2829,7 @@ function countActiveFilters() {
   if (filterState.status !== 'all') count++;
   if (filterState.category !== 'all') count++;
   if (filterState.genre !== 'all') count++;
+  if (filterState.year && filterState.year !== 'all') count++;
   if (filterState.ratingMin !== '' || filterState.ratingMax !== '') count++;
   if (filterState.unitsMin !== '' || filterState.unitsMax !== '') count++;
   if (filterState.graph !== 'all') count++;
@@ -2787,6 +2855,7 @@ function renderActiveFilterChips() {
   if (filterState.status !== 'all') chips.push({ label: `Status: ${STATUS_LABELS[filterState.status]}`, clear: () => setFilterField('status', 'all') });
   if (filterState.category !== 'all') chips.push({ label: `Format: ${filterState.category}`, clear: () => setFilterField('category', 'all') });
   if (filterState.genre !== 'all') chips.push({ label: `Tag: ${filterState.genre}`, clear: () => setFilterField('genre', 'all') });
+  if (filterState.year && filterState.year !== 'all') chips.push({ label: `Year: ${yearFilterLabel()}`, clear: () => setFilterField('year', 'all') });
   if (filterState.ratingMin !== '' || filterState.ratingMax !== '') {
     chips.push({
       label: `Rating: ${filterState.ratingMin || 1}–${filterState.ratingMax || 10}`,
@@ -2934,7 +3003,7 @@ function getFilteredEntries() {
     if (filterState.graph === 'no_graph') matchesGraph = !entryHasGraph;
     if (filterState.graph === 'unrated') matchesGraph = ratingNum === null;
 
-    return matchesStatus && matchesCat && matchesGenre && matchesSearch && matchesRMin && matchesRMax && matchesUMin && matchesUMax && matchesGraph;
+    return matchesStatus && matchesCat && matchesGenre && entryMatchesYear(item) && matchesSearch && matchesRMin && matchesRMax && matchesUMin && matchesUMax && matchesGraph;
   });
 
   const dirMult = sortState.dir === 'asc' ? 1 : -1;
@@ -3000,10 +3069,6 @@ function renderList() {
           </div>
           <div class="grid-body">
             <div class="grid-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</div>
-            <div class="grid-sub-row">
-              <span>${getEntryTotalUnits(item)} units</span>
-              ${item.rewatch > 0 ? `<span>↻ ${item.rewatch}</span>` : ''}
-            </div>
           </div>
         </article>
       `;
@@ -3012,12 +3077,10 @@ function renderList() {
     container.className = 'media-list';
     container.innerHTML = filtered.map(item => {
       const cover = item.cover_url || fallbackCover;
-      const summary = item.tracks
-        .map(t => {
-          const tot = sanitizeTotalUnits(t.total_units);
-          return `${t.category}: ${STATUS_LABELS[t.status] || t.status} (${t.progress}${tot ? '/' + tot : ' ' + (t.unit_label || 'u')})`;
-        })
-        .join(' · ');
+      const listCats = [...new Set(item.tracks.map(t => t.category))].join('/');
+      const listStatus = STATUS_LABELS[getEntryPrimaryStatus(item)] || '';
+      const listUnits = formatCombinedProgressCompact(getCombinedProgress(item.tracks));
+      const summary = `${listCats} · ${listStatus} · ${listUnits}`;
       const isChecked = batchSelectedIds.has(item.id);
       const clickHandler = batchMode ? `toggleBatchSelectEntry('${item.id}')` : `openDetailModal('${item.id}')`;
 
@@ -3025,13 +3088,13 @@ function renderList() {
         <article class="list-item ${batchMode ? 'batch-mode-row' : ''} ${isChecked ? 'batch-selected' : ''}" onclick="${clickHandler}">
           <div class="item-left">
             ${batchMode ? `<span class="list-batch-check ${isChecked ? 'checked' : ''}"><i data-lucide="check"></i></span>` : ''}
+            <span class="list-rating ${item.rating ? '' : 'empty'}">${item.rating ? item.rating : '–'}</span>
             <img class="item-thumb" src="${escapeHtml(cover)}" alt="${escapeHtml(item.title)}" loading="lazy" onerror="this.src='${fallbackCover}'">
             <div class="item-info">
               <div class="item-title">${escapeHtml(item.title)}</div>
-              <div class="item-meta">${escapeHtml(summary)}${item.rewatch > 0 ? ` · Rewatch ×${item.rewatch}` : ''}</div>
+              <div class="item-meta">${escapeHtml(summary)}</div>
             </div>
           </div>
-          ${item.rating ? `<span class="unit-pill">${item.rating}/10</span>` : `<span class="unit-pill">Unrated</span>`}
         </article>
       `;
     }).join('');
@@ -3111,10 +3174,13 @@ function toggleBatchPopover(event) {
     closeBatchPopover();
     return;
   }
-  const cat = document.getElementById('bx-cat');
-  if (cat && !cat.options.length) {
-    cat.innerHTML = '<option value="keep">No change</option>' + FORMAT_CATEGORIES.map(c => `<option value="${c}">${c}</option>`).join('');
+  const catMenu = document.getElementById('bx-cat-menu');
+  if (catMenu && catMenu.children.length <= 1) {
+    catMenu.innerHTML = ['keep', ...FORMAT_CATEGORIES].map((c, i) =>
+      `<div class="c-opt ${i === 0 ? 'active' : ''}" data-val="${escapeHtml(c)}" onclick="pickCSelect('bxCat','${escapeHtml(c)}',onBatchFieldChange,'${c === 'keep' ? 'Keep' : escapeHtml(c)}')">${c === 'keep' ? 'Keep' : escapeHtml(c)}</div>`
+    ).join('');
   }
+  resetBatchPopoverFields();
   backToBatchForm();
   updateBatchBarUi();
   sheet.classList.add('active');
@@ -3131,16 +3197,38 @@ function closeBatchPopover() {
   }
 }
 
+function bxSet(hid, val) {
+  const hidden = document.getElementById(hid);
+  if (!hidden) return;
+  hidden.value = val;
+  syncBxSegs();
+  onBatchFieldChange();
+}
+
+function syncBxSegs() {
+  document.querySelectorAll('#batch-sheet .bx-seg').forEach(seg => {
+    const hidden = document.getElementById(seg.dataset.for);
+    seg.querySelectorAll('.bx-seg-btn').forEach(b => b.classList.toggle('active', hidden && b.dataset.val === hidden.value));
+  });
+}
+
 function resetBatchPopoverFields() {
   batchDeleteConfirmed = false;
-  ['bx-status', 'bx-rating-act', 'bx-prog-act', 'bx-start-act', 'bx-finish-act', 'bx-cat', 'bx-rewatch-act', 'bx-graph-act'].forEach(id => {
+  ['bx-rating-act', 'bx-prog-act', 'bx-start-act', 'bx-finish-act', 'bx-rewatch-act', 'bx-graph-act'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.value = 'keep';
   });
-  ['bx-rating-val', 'bx-prog-val', 'bx-start-val', 'bx-finish-val', 'bx-genres-add', 'bx-genres-remove', 'bx-tags-add', 'bx-tags-remove', 'bx-rewatch-val'].forEach(id => {
+  pickCSelect('bxStatus', 'keep', null, 'Keep');
+  pickCSelect('bxCat', 'keep', null, 'Keep');
+  ['bx-rating-val', 'bx-prog-val', 'bx-rewatch-val', 'bx-genres-add', 'bx-genres-remove', 'bx-tags-add', 'bx-tags-remove'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.value = '';
   });
+  ['bx-start-val', 'bx-finish-val'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) { el.value = ''; syncDateField(el); }
+  });
+  syncBxSegs();
   syncBatchDeleteToggleUi();
   onBatchFieldChange();
 }
@@ -3218,8 +3306,8 @@ function onBatchFieldChange() {
   const show = (id, on) => {
     const el = document.getElementById(id);
     if (!el) return;
-    el.style.display = on ? '' : 'none';
-    el.parentElement?.classList.toggle('has-val', on);
+    const target = el.closest('.date-field') || el;
+    target.style.display = on ? '' : 'none';
   };
   show('bx-rating-val', plan.ratingAct === 'set');
   show('bx-prog-val', plan.progAct === 'add');
@@ -3434,12 +3522,12 @@ function buildGraphLegendHtml() {
     <div class="sg-legend-bar">
       ${userPreferences.graphColors.map(t => `
         <span class="sg-legend-item">
-          <span class="sg-legend-swatch" style="background:${escapeHtml(t.bg)};"></span>
+          <span class="sg-legend-dot" style="background:${escapeHtml(t.bg)};"></span>
           <span>${escapeHtml(t.label)}</span>
         </span>
       `).join('')}
       <span class="sg-legend-item">
-        <span class="sg-legend-swatch" style="background:#16161a;"></span>
+        <span class="sg-legend-dot" style="background:#3f3f46;"></span>
         <span>Unrated</span>
       </span>
     </div>
@@ -3538,39 +3626,35 @@ function buildEntryRatingGraphHtml(entry) {
     ? '--tile-min:40px; --tile-h:34px;'
     : (detailGraphState.zoom === 'large' ? '--tile-min:68px; --tile-h:54px;' : '--tile-min:54px; --tile-h:44px;');
 
-  const controlsBar = `
-    <div class="graph-toolbar-row">
-      <div class="graph-toolbar-left">
-        <div class="graph-mode-pills">
-          <button type="button" class="graph-mode-btn ${detailGraphState.mode === 'grouped' ? 'active' : ''}" onclick="setDetailGraphMode('grouped')">By Group</button>
-          <button type="button" class="graph-mode-btn ${detailGraphState.mode === 'wrapped' ? 'active' : ''}" onclick="setDetailGraphMode('wrapped')">All Units</button>
-        </div>
-
-        ${groups.length > 1 ? `
-          <div class="c-select" style="width:140px;" data-cselect="detailGraphGroup">
-            <input type="hidden" value="${escapeHtml(detailGraphState.groupFilter)}">
-            <button type="button" class="c-trigger" style="height:30px; font-size:11.5px;" onclick="toggleCSelect('detailGraphGroup', event)">
-              <span>${detailGraphState.groupFilter === 'all' ? 'All Groups' : escapeHtml(filteredGroups[0]?.name || 'Group')}</span>
-              <i data-lucide="chevron-down"></i>
-            </button>
-            <div class="c-menu" onclick="event.stopPropagation()">
-              <div class="c-opt ${detailGraphState.groupFilter === 'all' ? 'active' : ''}" data-val="all" onclick="pickCSelect('detailGraphGroup','all',setDetailGraphGroupFilter,'All Groups')">All Groups</div>
-              ${groups.map(g => `
-                <div class="c-opt ${detailGraphState.groupFilter === g.id ? 'active' : ''}" data-val="${escapeHtml(g.id)}" onclick="pickCSelect('detailGraphGroup','${escapeHtml(g.id)}',setDetailGraphGroupFilter,'${escapeHtml(g.name)}')">${escapeHtml(g.name)}</div>
-              `).join('')}
-            </div>
+  const groupSelectHtml = groups.length > 1 ? `
+        <div class="c-select graph-group-select" data-cselect="detailGraphGroup">
+          <input type="hidden" value="${escapeHtml(detailGraphState.groupFilter)}">
+          <button type="button" class="c-trigger" onclick="toggleCSelect('detailGraphGroup', event)">
+            <span>${detailGraphState.groupFilter === 'all' ? 'All groups' : escapeHtml(filteredGroups[0]?.name || 'Group')}</span>
+            <i data-lucide="chevron-down"></i>
+          </button>
+          <div class="c-menu" onclick="event.stopPropagation()">
+            <div class="c-opt ${detailGraphState.groupFilter === 'all' ? 'active' : ''}" data-val="all" onclick="pickCSelect('detailGraphGroup','all',setDetailGraphGroupFilter,'All groups')">All groups</div>
+            ${groups.map(g => `
+              <div class="c-opt ${detailGraphState.groupFilter === g.id ? 'active' : ''}" data-val="${escapeHtml(g.id)}" onclick="pickCSelect('detailGraphGroup','${escapeHtml(g.id)}',setDetailGraphGroupFilter,'${escapeHtml(g.name)}')">${escapeHtml(g.name)}</div>
+            `).join('')}
           </div>
-        ` : ''}
-      </div>
-
-      <div class="graph-toolbar-right">
-        <div class="graph-mode-pills">
-          <button type="button" class="graph-mode-btn ${detailGraphState.zoom === 'compact' ? 'active' : ''}" onclick="setDetailGraphZoom('compact')" title="Compact Tiles">S</button>
-          <button type="button" class="graph-mode-btn ${detailGraphState.zoom === 'normal' ? 'active' : ''}" onclick="setDetailGraphZoom('normal')" title="Standard Tiles">M</button>
-          <button type="button" class="graph-mode-btn ${detailGraphState.zoom === 'large' ? 'active' : ''}" onclick="setDetailGraphZoom('large')" title="Expanded Tiles">L</button>
         </div>
-        <span class="unit-pill">Unit Avg ${overallUnitAvg} (${ratedScores.length}/${flatUnits.length})</span>
+      ` : '';
+
+  const controlsBar = `
+    <div class="graph-toolbar-grid">
+      <div class="graph-mode-pills equal">
+        <button type="button" class="graph-mode-btn ${detailGraphState.mode === 'grouped' ? 'active' : ''}" onclick="setDetailGraphMode('grouped')">Groups</button>
+        <button type="button" class="graph-mode-btn ${detailGraphState.mode === 'wrapped' ? 'active' : ''}" onclick="setDetailGraphMode('wrapped')">All units</button>
       </div>
+      <div class="graph-mode-pills equal">
+        <button type="button" class="graph-mode-btn ${detailGraphState.zoom === 'compact' ? 'active' : ''}" onclick="setDetailGraphZoom('compact')" title="Small tiles">S</button>
+        <button type="button" class="graph-mode-btn ${detailGraphState.zoom === 'normal' ? 'active' : ''}" onclick="setDetailGraphZoom('normal')" title="Medium tiles">M</button>
+        <button type="button" class="graph-mode-btn ${detailGraphState.zoom === 'large' ? 'active' : ''}" onclick="setDetailGraphZoom('large')" title="Large tiles">L</button>
+      </div>
+      ${groupSelectHtml}
+      <span class="graph-avg-pill ${groups.length > 1 ? '' : 'full'}">Avg ${overallUnitAvg} · ${ratedScores.length}/${flatUnits.length}</span>
     </div>
   `;
 
@@ -3727,7 +3811,7 @@ function openDetailModal(id, initialTab = 'overview', preserveGraphState = false
     detailGraphState = {
       mode: 'grouped',
       groupFilter: 'all',
-      zoom: 'normal',
+      zoom: 'compact',
       selectedUnitLabel: '',
       selectedUnitScoreText: '',
       isFullscreen: false
@@ -3807,18 +3891,18 @@ function openDetailModal(id, initialTab = 'overview', preserveGraphState = false
 
     ${ratingMeta ? `
       <div class="rating-def-banner">
-        <strong>${ratingMeta.score}/10 — ${escapeHtml(ratingMeta.label)}:</strong> ${escapeHtml(ratingMeta.description)}
+        <strong>${ratingMeta.score}/10</strong> · ${escapeHtml(ratingMeta.label)}
       </div>
     ` : ''}
 
     <div class="sub-tabs-bar">
       <button type="button" class="sub-tab-btn ${initialTab === 'overview' ? 'active' : ''}" data-detailtab="overview" onclick="switchDetailSubTab('overview')">
         <i data-lucide="layers"></i>
-        <span>Progress &amp; Review</span>
+        <span>Parts</span>
       </button>
       <button type="button" class="sub-tab-btn ${initialTab === 'graph' ? 'active' : ''}" data-detailtab="graph" onclick="switchDetailSubTab('graph')">
         <i data-lucide="grid"></i>
-        <span>Unit Rating Graph</span>
+        <span>Graph</span>
       </button>
     </div>
 

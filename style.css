@@ -6257,3 +6257,352 @@ body.drawer-open {
 .date-field.is-empty .ico-clear {
   display: none;
 }
+
+
+/* ===== Year filter ===== */
+.year-seg {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  margin: 2px 0 6px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.year-seg-btn {
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.year-seg-btn.active {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+
+/* ===== Grid badges: same height; list rating at the far left ===== */
+.grid-badge,
+.grid-status-badge,
+.grid-rating-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  box-sizing: border-box;
+}
+
+.grid-status-badge {
+  gap: 5px;
+}
+
+.grid-rating-tag {
+  border: 1px solid var(--tag-border);
+  font-weight: 700;
+}
+
+.list-rating {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  box-sizing: border-box;
+}
+
+.list-rating.empty {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+/* rating numbers use the sans-serif font everywhere */
+.grid-rating-tag,
+.list-rating,
+.rating-int-btn,
+.rating-def-banner strong,
+.sg-score-tile,
+.sg-group-avg,
+.sg-edit-cell input,
+.sg-edit-cell-lbl,
+.unit-pill,
+.mini-unit-pill,
+.detail-meta-chip,
+.hbar-val,
+.top-rank-num {
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+
+/* ===== Detail graph toolbar: symmetric 2 x 2 ===== */
+.graph-toolbar-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 6px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.graph-mode-pills.equal {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 2px;
+  padding: 2px;
+  width: 100%;
+}
+
+.graph-mode-pills.equal .graph-mode-btn {
+  width: 100%;
+  padding: 0 4px;
+}
+
+.graph-toolbar-grid .graph-group-select {
+  width: 100%;
+}
+
+.graph-toolbar-grid .c-trigger {
+  height: 30px;
+  font-size: 11.5px;
+}
+
+.graph-avg-pill {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.graph-avg-pill.full {
+  grid-column: 1 / -1;
+}
+
+.sg-legend-bar {
+  gap: 6px 14px;
+}
+
+.sg-legend-item {
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 500;
+  gap: 6px;
+}
+
+.sg-legend-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  box-shadow: inset 0 0 0 1px var(--tag-border);
+}
+
+
+/* ===== Rating dropdown (non-modal) ===== */
+.rating-select .c-trigger {
+  height: 34px;
+}
+
+.rating-select .c-trigger span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.c-menu.rating-menu {
+  width: 264px;
+  max-width: calc(100vw - 48px);
+  padding: 10px;
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.c-select.open > .c-menu.rating-menu {
+  display: flex;
+}
+
+.rating-menu .rating-int-grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.rating-menu-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.rating-menu-actions .mini-text-btn {
+  height: 28px;
+  justify-content: center;
+}
+
+
+/* ===== Batch edit sheet (custom controls, compact layout) ===== */
+.bx-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.bx-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 9px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.bx-item.wide {
+  grid-column: 1 / -1;
+}
+
+.bx-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.bx-seg {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 2px;
+  padding: 2px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+.bx-seg-btn {
+  height: 28px;
+  min-width: 0;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.bx-seg-btn.active {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.bx-item .input,
+.bx-item .c-trigger {
+  height: 32px;
+  font-size: 12.5px;
+  border-radius: 9px;
+}
+
+.bx-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+#btn-batch-delete-toggle {
+  width: 100%;
+  height: 38px;
+  border-radius: 12px;
+}
+
+.batch-form {
+  gap: 8px;
+}
+
+
+/* ===== One uniform tone for every box and control in edit, detail and batch ===== */
+#entry-modal .modal-card,
+#detail-modal .modal-card,
+#batch-sheet .modal-card {
+  --field: var(--bg);
+}
+
+#entry-modal .input:not(:focus),
+#entry-modal .textarea:not(:focus),
+#entry-modal .c-trigger,
+#entry-modal .mini-text-btn,
+#entry-modal .btn-ghost,
+#entry-modal .rating-int-btn:not(.active),
+#entry-modal .rating-def-banner,
+#entry-modal .edit-cover-thumb-wrap,
+#entry-modal .compact-search-btn,
+#entry-modal .sg-group-card,
+#entry-modal .sg-edit-cell,
+#entry-modal .sg-edit-cell input,
+#entry-modal .date-field-main,
+#entry-modal .date-field-btn,
+#entry-modal .search-dropdown,
+#detail-modal .graph-toolbar-grid,
+#detail-modal .graph-mode-pills,
+#detail-modal .graph-avg-pill,
+#detail-modal .graph-selected-unit-banner,
+#detail-modal .detail-genre-chip,
+#detail-modal .detail-tag-chip,
+#detail-modal .detail-meta-chip,
+#detail-modal .detail-review-box,
+#detail-modal .detail-track-card,
+#detail-modal .sg-group-card,
+#detail-modal .sg-legend-bar,
+#detail-modal .graph-line-container,
+#detail-modal .c-trigger,
+#detail-modal .btn-ghost,
+#batch-sheet .input:not(:focus),
+#batch-sheet .c-trigger,
+#batch-sheet .btn-ghost,
+#batch-sheet .date-field-main,
+#batch-sheet .date-field-btn {
+  background: var(--field, var(--bg));
+}
+
+#entry-modal .edit-identity-box,
+#entry-modal .track-card,
+#entry-modal .sub-tabs-bar,
+#entry-modal .compact-search-bar,
+#detail-modal .detail-track-card {
+  background: var(--bg);
+}
+
+#entry-modal .mini-field input:not(:focus) {
+  background: var(--bg);
+}

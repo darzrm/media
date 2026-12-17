@@ -203,13 +203,13 @@
 
         <!-- Quick Filter Pills & Custom Saved Views -->
         <div class="library-quick-strip">
-          <div id="quick-filter-pills" class="quick-pills-scroll"></div>
           <div class="saved-views-actions">
             <button type="button" class="btn btn-ghost btn-xs" onclick="openSaveViewModal()" title="Save Current Filter & Sort as Custom View">
               <i data-lucide="bookmark-plus"></i>
               <span>Save View</span>
             </button>
           </div>
+          <div id="quick-filter-pills" class="quick-pills-scroll"></div>
         </div>
 
         <!-- Primary Search, Filter, Sort, View Toolbar -->
@@ -845,128 +845,87 @@
       </div>
 
       <div class="modal-body batch-body">
-        <div id="batch-step-form" class="batch-form">
-          <div class="bx-row">
-            <label for="bx-status">Status</label>
-            <div class="bx-controls">
-              <select id="bx-status" class="input" onchange="onBatchFieldChange()">
-                <option value="keep">No change</option>
-                <option value="ongoing">In progress</option>
-                <option value="completed">Completed</option>
-                <option value="planned">Planned</option>
-                <option value="on_hold">On hold</option>
-                <option value="dropped">Dropped</option>
-              </select>
+<div id="batch-step-form" class="batch-form">
+          <div class="bx-grid">
+            <div class="bx-item">
+              <span class="bx-label">Status</span>
+              <div class="c-select" data-cselect="bxStatus">
+                <input type="hidden" id="bx-status" value="keep">
+                <button type="button" class="c-trigger" onclick="toggleCSelect('bxStatus', event)"><span>Keep</span><i data-lucide="chevron-down"></i></button>
+                <div class="c-menu" id="bx-status-menu" onclick="event.stopPropagation()"><div class="c-opt active" data-val="keep" onclick="pickCSelect('bxStatus','keep',onBatchFieldChange,'Keep')">Keep</div><div class="c-opt" data-val="ongoing" onclick="pickCSelect('bxStatus','ongoing',onBatchFieldChange,'In progress')">In progress</div><div class="c-opt" data-val="completed" onclick="pickCSelect('bxStatus','completed',onBatchFieldChange,'Completed')">Completed</div><div class="c-opt" data-val="planned" onclick="pickCSelect('bxStatus','planned',onBatchFieldChange,'Planned')">Planned</div><div class="c-opt" data-val="on_hold" onclick="pickCSelect('bxStatus','on_hold',onBatchFieldChange,'On hold')">On hold</div><div class="c-opt" data-val="dropped" onclick="pickCSelect('bxStatus','dropped',onBatchFieldChange,'Dropped')">Dropped</div></div>
+              </div>
             </div>
-          </div>
-
-          <div class="bx-row">
-            <label for="bx-rating-act">Overall rating</label>
-            <div class="bx-controls two">
-              <select id="bx-rating-act" class="input" onchange="onBatchFieldChange()">
-                <option value="keep">No change</option>
-                <option value="set">Set rating</option>
-                <option value="auto_graph">Round from graph</option>
-                <option value="reset">Clear rating</option>
-              </select>
-              <input type="number" id="bx-rating-val" class="input" min="1" max="10" step="1" placeholder="1–10" oninput="onBatchFieldChange()">
+            <div class="bx-item">
+              <span class="bx-label">Category</span>
+              <div class="c-select" data-cselect="bxCat">
+                <input type="hidden" id="bx-cat" value="keep">
+                <button type="button" class="c-trigger" onclick="toggleCSelect('bxCat', event)"><span>Keep</span><i data-lucide="chevron-down"></i></button>
+                <div class="c-menu" id="bx-cat-menu" onclick="event.stopPropagation()"><div class="c-opt active" data-val="keep" onclick="pickCSelect('bxCat','keep',onBatchFieldChange,'Keep')">Keep</div></div>
+              </div>
             </div>
-          </div>
-
-          <div class="bx-row">
-            <label for="bx-prog-act">Progress</label>
-            <div class="bx-controls two">
-              <select id="bx-prog-act" class="input" onchange="onBatchFieldChange()">
-                <option value="keep">No change</option>
-                <option value="max">Set to max units</option>
-                <option value="add">Add units</option>
-                <option value="reset">Reset to 0</option>
-              </select>
-              <input type="number" id="bx-prog-val" class="input" min="1" step="1" placeholder="+N" oninput="onBatchFieldChange()">
+            <div class="bx-item">
+              <span class="bx-label">Rating</span>
+              <input type="hidden" id="bx-rating-act" value="keep"><div class="bx-seg" data-for="bx-rating-act"><button type="button" class="bx-seg-btn active" data-val="keep" onclick="bxSet('bx-rating-act','keep')">Keep</button><button type="button" class="bx-seg-btn" data-val="set" onclick="bxSet('bx-rating-act','set')">Set</button><button type="button" class="bx-seg-btn" data-val="auto_graph" onclick="bxSet('bx-rating-act','auto_graph')">Graph</button><button type="button" class="bx-seg-btn" data-val="reset" onclick="bxSet('bx-rating-act','reset')">Clear</button></div>
+              <input type="number" id="bx-rating-val" class="input bx-extra" min="1" max="10" step="1" placeholder="1–10" oninput="onBatchFieldChange()">
             </div>
-          </div>
-
-          <div class="bx-row">
-            <label for="bx-start-act">Start date</label>
-            <div class="bx-controls two">
-              <select id="bx-start-act" class="input" onchange="onBatchFieldChange()">
-                <option value="keep">No change</option>
-                <option value="today">Set to today</option>
-                <option value="set">Pick a date</option>
-                <option value="clear">Clear date</option>
-              </select>
-              <input type="date" id="bx-start-val" class="input" onchange="onBatchFieldChange()">
+            <div class="bx-item">
+              <span class="bx-label">Progress</span>
+              <input type="hidden" id="bx-prog-act" value="keep"><div class="bx-seg" data-for="bx-prog-act"><button type="button" class="bx-seg-btn active" data-val="keep" onclick="bxSet('bx-prog-act','keep')">Keep</button><button type="button" class="bx-seg-btn" data-val="max" onclick="bxSet('bx-prog-act','max')">Max</button><button type="button" class="bx-seg-btn" data-val="add" onclick="bxSet('bx-prog-act','add')">+N</button><button type="button" class="bx-seg-btn" data-val="reset" onclick="bxSet('bx-prog-act','reset')">Zero</button></div>
+              <input type="number" id="bx-prog-val" class="input bx-extra" min="1" step="1" placeholder="Units to add" oninput="onBatchFieldChange()">
             </div>
-          </div>
-
-          <div class="bx-row">
-            <label for="bx-finish-act">Finish date</label>
-            <div class="bx-controls two">
-              <select id="bx-finish-act" class="input" onchange="onBatchFieldChange()">
-                <option value="keep">No change</option>
-                <option value="today">Set to today</option>
-                <option value="set">Pick a date</option>
-                <option value="clear">Clear date</option>
-              </select>
-              <input type="date" id="bx-finish-val" class="input" onchange="onBatchFieldChange()">
+            <div class="bx-item">
+              <span class="bx-label">Start date</span>
+              <input type="hidden" id="bx-start-act" value="keep"><div class="bx-seg" data-for="bx-start-act"><button type="button" class="bx-seg-btn active" data-val="keep" onclick="bxSet('bx-start-act','keep')">Keep</button><button type="button" class="bx-seg-btn" data-val="today" onclick="bxSet('bx-start-act','today')">Today</button><button type="button" class="bx-seg-btn" data-val="set" onclick="bxSet('bx-start-act','set')">Pick</button><button type="button" class="bx-seg-btn" data-val="clear" onclick="bxSet('bx-start-act','clear')">Clear</button></div>
+              <div class="date-field is-empty bx-extra">
+                <label class="date-field-main"><span class="date-field-text">Not set</span>
+                  <input type="date" id="bx-start-val" onchange="syncDateField(this);onBatchFieldChange()" onclick="try{this.showPicker()}catch(e){}">
+                </label>
+                <button type="button" class="date-field-btn" onclick="toggleDateFieldValue(this)" aria-label="Today or clear"><i data-lucide="calendar-check" class="ico-today"></i><i data-lucide="x" class="ico-clear"></i></button>
+              </div>
             </div>
-          </div>
-
-          <div class="bx-row">
-            <label for="bx-cat">Category</label>
-            <div class="bx-controls">
-              <select id="bx-cat" class="input" onchange="onBatchFieldChange()"></select>
+            <div class="bx-item">
+              <span class="bx-label">Finish date</span>
+              <input type="hidden" id="bx-finish-act" value="keep"><div class="bx-seg" data-for="bx-finish-act"><button type="button" class="bx-seg-btn active" data-val="keep" onclick="bxSet('bx-finish-act','keep')">Keep</button><button type="button" class="bx-seg-btn" data-val="today" onclick="bxSet('bx-finish-act','today')">Today</button><button type="button" class="bx-seg-btn" data-val="set" onclick="bxSet('bx-finish-act','set')">Pick</button><button type="button" class="bx-seg-btn" data-val="clear" onclick="bxSet('bx-finish-act','clear')">Clear</button></div>
+              <div class="date-field is-empty bx-extra">
+                <label class="date-field-main"><span class="date-field-text">Not set</span>
+                  <input type="date" id="bx-finish-val" onchange="syncDateField(this);onBatchFieldChange()" onclick="try{this.showPicker()}catch(e){}">
+                </label>
+                <button type="button" class="date-field-btn" onclick="toggleDateFieldValue(this)" aria-label="Today or clear"><i data-lucide="calendar-check" class="ico-today"></i><i data-lucide="x" class="ico-clear"></i></button>
+              </div>
             </div>
-          </div>
-
-          <div class="bx-row">
-            <label>Genres</label>
-            <div class="bx-controls two has-val">
-              <input type="text" id="bx-genres-add" class="input" placeholder="Add: action, drama" oninput="onBatchFieldChange()">
-              <input type="text" id="bx-genres-remove" class="input" placeholder="Remove: comedy" oninput="onBatchFieldChange()">
+            <div class="bx-item">
+              <span class="bx-label">Rewatch</span>
+              <input type="hidden" id="bx-rewatch-act" value="keep"><div class="bx-seg" data-for="bx-rewatch-act"><button type="button" class="bx-seg-btn active" data-val="keep" onclick="bxSet('bx-rewatch-act','keep')">Keep</button><button type="button" class="bx-seg-btn" data-val="inc" onclick="bxSet('bx-rewatch-act','inc')">+1</button><button type="button" class="bx-seg-btn" data-val="set" onclick="bxSet('bx-rewatch-act','set')">Set</button><button type="button" class="bx-seg-btn" data-val="reset" onclick="bxSet('bx-rewatch-act','reset')">Zero</button></div>
+              <input type="number" id="bx-rewatch-val" class="input bx-extra" min="0" step="1" placeholder="Count" oninput="onBatchFieldChange()">
             </div>
-          </div>
-
-          <div class="bx-row">
-            <label>Tags</label>
-            <div class="bx-controls two has-val">
-              <input type="text" id="bx-tags-add" class="input" placeholder="Add: favorite" oninput="onBatchFieldChange()">
-              <input type="text" id="bx-tags-remove" class="input" placeholder="Remove: old" oninput="onBatchFieldChange()">
+            <div class="bx-item">
+              <span class="bx-label">Unit graph</span>
+              <input type="hidden" id="bx-graph-act" value="keep"><div class="bx-seg" data-for="bx-graph-act"><button type="button" class="bx-seg-btn active" data-val="keep" onclick="bxSet('bx-graph-act','keep')">Keep</button><button type="button" class="bx-seg-btn" data-val="clear_scores" onclick="bxSet('bx-graph-act','clear_scores')">Scores</button><button type="button" class="bx-seg-btn" data-val="reset_all" onclick="bxSet('bx-graph-act','reset_all')">All</button></div>
             </div>
-          </div>
-
-          <div class="bx-row">
-            <label for="bx-rewatch-act">Rewatch / reread</label>
-            <div class="bx-controls two">
-              <select id="bx-rewatch-act" class="input" onchange="onBatchFieldChange()">
-                <option value="keep">No change</option>
-                <option value="inc">Add 1</option>
-                <option value="set">Set count</option>
-                <option value="reset">Reset to 0</option>
-              </select>
-              <input type="number" id="bx-rewatch-val" class="input" min="0" step="1" placeholder="Count" oninput="onBatchFieldChange()">
+            <div class="bx-item wide">
+              <span class="bx-label">Genres</span>
+              <div class="bx-pair">
+                <input type="text" id="bx-genres-add" class="input" placeholder="+ add" oninput="onBatchFieldChange()">
+                <input type="text" id="bx-genres-remove" class="input" placeholder="− remove" oninput="onBatchFieldChange()">
+              </div>
             </div>
-          </div>
-
-          <div class="bx-row">
-            <label for="bx-graph-act">Unit graph</label>
-            <div class="bx-controls">
-              <select id="bx-graph-act" class="input" onchange="onBatchFieldChange()">
-                <option value="keep">No change</option>
-                <option value="clear_scores">Clear unit scores</option>
-                <option value="reset_all">Delete graph</option>
-              </select>
+            <div class="bx-item wide">
+              <span class="bx-label">Tags</span>
+              <div class="bx-pair">
+                <input type="text" id="bx-tags-add" class="input" placeholder="+ add" oninput="onBatchFieldChange()">
+                <input type="text" id="bx-tags-remove" class="input" placeholder="− remove" oninput="onBatchFieldChange()">
+              </div>
             </div>
           </div>
 
           <button type="button" id="btn-batch-delete-toggle" class="batch-danger-toggle-btn" onclick="toggleBatchDeleteMode()">
             <i data-lucide="trash-2"></i>
-            <span>Delete selected entries</span>
+            <span>Delete selected</span>
             <span id="batch-delete-pill" class="status-pill">Off</span>
           </button>
         </div>
 
-        <div id="batch-step-confirm" class="batch-confirm" style="display:none;">
+                <div id="batch-step-confirm" class="batch-confirm" style="display:none;">
           <p class="muted" id="batch-confirm-subtitle">Changes:</p>
           <ul id="batch-confirm-summary-list" class="batch-summary-list"></ul>
           <div id="batch-confirm-titles" class="batch-titles-preview"></div>
@@ -1091,9 +1050,28 @@
                 <input type="text" id="f-title" class="input" placeholder="Title" required>
               </div>
 
-              <div class="field">
-                <label>Alt titles</label>
-                <input type="text" id="f-alt-titles" class="input" placeholder="Romaji, Japanese...">
+              <div class="identity-row-2">
+                <div class="field">
+                  <label>Alt titles</label>
+                  <input type="text" id="f-alt-titles" class="input" placeholder="Romaji, Japanese...">
+                </div>
+                <div class="field">
+                  <label>Rating</label>
+                  <div class="c-select rating-select" data-cselect="ratingPick">
+                    <button type="button" class="c-trigger" onclick="toggleCSelect('ratingPick', event)">
+                      <span id="label-ratingPick">Unrated</span>
+                      <i data-lucide="chevron-down"></i>
+                    </button>
+                    <div class="c-menu right-align rating-menu" onclick="event.stopPropagation()">
+                      <div id="overall-rating-buttons" class="rating-int-grid" role="radiogroup" aria-label="Rating"></div>
+                      <div id="overall-rating-definition-box" class="rating-def-banner"><span class="muted">Pick 1–10</span></div>
+                      <div class="rating-menu-actions">
+                        <button type="button" class="mini-text-btn" onclick="autoCalcRatingFromGraph()" title="Average of unit scores">From graph</button>
+                        <button type="button" class="mini-text-btn" onclick="selectOverallRating(null)">Clear</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
 
               <div class="identity-row-2">
@@ -1159,20 +1137,6 @@
 
           <!-- Review (rating, genres, tags, review, notes) -->
           <div id="edit-panel-meta" class="stack-sm" style="display:none;">
-            <div class="rating-picker-card">
-              <div class="row-between">
-                <label class="field-label">Rating</label>
-                <div class="btn-row">
-                  <button type="button" class="mini-text-btn" onclick="autoCalcRatingFromGraph()" title="Average of unit scores">From graph</button>
-                  <button type="button" class="mini-text-btn" onclick="selectOverallRating(null)">Clear</button>
-                </div>
-              </div>
-              <div id="overall-rating-buttons" class="rating-int-grid" role="radiogroup" aria-label="Rating"></div>
-              <div id="overall-rating-definition-box" class="rating-def-banner">
-                <span class="muted">Pick 1–10 or leave empty</span>
-              </div>
-            </div>
-
             <div class="grid-2 keep-2">
               <div class="field">
                 <label>Genres</label>
