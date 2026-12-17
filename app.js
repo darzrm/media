@@ -3088,13 +3088,13 @@ function renderList() {
         <article class="list-item ${batchMode ? 'batch-mode-row' : ''} ${isChecked ? 'batch-selected' : ''}" onclick="${clickHandler}">
           <div class="item-left">
             ${batchMode ? `<span class="list-batch-check ${isChecked ? 'checked' : ''}"><i data-lucide="check"></i></span>` : ''}
-            <span class="list-rating ${item.rating ? '' : 'empty'}">${item.rating ? item.rating : '–'}</span>
             <img class="item-thumb" src="${escapeHtml(cover)}" alt="${escapeHtml(item.title)}" loading="lazy" onerror="this.src='${fallbackCover}'">
             <div class="item-info">
               <div class="item-title">${escapeHtml(item.title)}</div>
               <div class="item-meta">${escapeHtml(summary)}</div>
             </div>
           </div>
+          <span class="list-rating ${item.rating ? '' : 'empty'}" title="Rating">${item.rating ? item.rating : '–'}</span>
         </article>
       `;
     }).join('');
@@ -3560,7 +3560,7 @@ function buildInteractiveLineGraphSvg(units) {
     const gy = padY + ((10 - val) / 9) * plotH;
     return `
       <line x1="${padX}" y1="${gy.toFixed(1)}" x2="${(w - padX).toFixed(1)}" y2="${gy.toFixed(1)}" stroke="#222228" stroke-dasharray="3 3" />
-      <text x="4" y="${(gy + 3).toFixed(1)}" fill="#71717a" font-size="9" font-family="JetBrains Mono, monospace">${val}</text>
+      <text x="4" y="${(gy + 3).toFixed(1)}" fill="#71717a" font-size="9" font-family="Inter, sans-serif">${val}</text>
     `;
   }).join('');
 
@@ -3826,14 +3826,7 @@ function openDetailModal(id, initialTab = 'overview', preserveGraphState = false
   const headBadge = document.getElementById('detail-head-badge');
 
   const ratingMeta = getRatingMeta(item.rating);
-  if (headBadge) {
-    if (ratingMeta) {
-      headBadge.textContent = `${ratingMeta.score}/10 · ${ratingMeta.label}`;
-      headBadge.style.display = 'inline-block';
-    } else {
-      headBadge.style.display = 'none';
-    }
-  }
+  if (headBadge) headBadge.style.display = 'none';
 
   const tracksHtml = item.tracks.map(t => {
     const statusText = STATUS_LABELS[t.status] || t.status;
@@ -3888,12 +3881,6 @@ function openDetailModal(id, initialTab = 'overview', preserveGraphState = false
         ` : ''}
       </div>
     </div>
-
-    ${ratingMeta ? `
-      <div class="rating-def-banner">
-        <strong>${ratingMeta.score}/10</strong> · ${escapeHtml(ratingMeta.label)}
-      </div>
-    ` : ''}
 
     <div class="sub-tabs-bar">
       <button type="button" class="sub-tab-btn ${initialTab === 'overview' ? 'active' : ''}" data-detailtab="overview" onclick="switchDetailSubTab('overview')">

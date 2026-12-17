@@ -22,7 +22,7 @@
   --radius-xl: 16px;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  --font-mono: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   --sidebar-w: 236px;
   --glass: rgba(7, 7, 8, 0.92);
   --glass-2: rgba(15, 15, 18, 0.96);
@@ -6568,8 +6568,6 @@ body.drawer-open {
 #entry-modal .edit-cover-thumb-wrap,
 #entry-modal .compact-search-btn,
 #entry-modal .sg-group-card,
-#entry-modal .sg-edit-cell,
-#entry-modal .sg-edit-cell input,
 #entry-modal .date-field-main,
 #entry-modal .date-field-btn,
 #entry-modal .search-dropdown,
@@ -6605,4 +6603,25 @@ body.drawer-open {
 
 #entry-modal .mini-field input:not(:focus) {
   background: var(--bg);
+}
+
+
+/* unit score tiles keep their own colour; the number field must stay see-through */
+#entry-modal .sg-edit-cell input,
+#entry-modal .sg-edit-cell input:focus {
+  background: transparent;
+}
+
+
+/* single font family everywhere; digits stay evenly spaced */
+body {
+  font-variant-numeric: tabular-nums;
+}
+
+/* native controls follow the site font (date inputs default to monospace) */
+input,
+textarea,
+select,
+button {
+  font-family: inherit;
 }
