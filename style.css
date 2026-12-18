@@ -7027,3 +7027,180 @@ body.reader-open {
   color: var(--rd-muted);
   font-size: 13px;
 }
+
+
+/* ===== Reader tab: text cards ===== */
+.rd-texts {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rd-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.rd-card-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.rd-card-head .rd-name {
+  height: 36px;
+  font-weight: 600;
+}
+
+.rd-card-head .rd-count {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.rd-card-tools {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.rd-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  min-width: 0;
+  padding: 0 4px;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.rd-tool svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+.rd-tool:hover {
+  color: var(--text);
+  border-color: var(--muted);
+}
+
+.rd-tool.danger {
+  color: var(--danger-text);
+}
+
+.rd-add-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: 42px;
+  background: transparent;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rd-add-btn:hover {
+  color: var(--text);
+  border-color: var(--muted);
+}
+
+.rd-add-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+.rd-empty-hint {
+  text-align: center;
+  font-size: 12.5px;
+}
+
+/* ===== Reader: single last read, text switcher ===== */
+.rd-switch {
+  position: absolute;
+  right: 8px;
+  bottom: calc(66px + env(safe-area-inset-bottom, 0px));
+  z-index: 6;
+  min-width: 200px;
+  max-width: calc(100vw - 16px);
+  max-height: 46vh;
+  overflow-y: auto;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  background: var(--rd-bar);
+  border: 1px solid var(--rd-line);
+  border-radius: 16px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(14px);
+}
+
+.rd-switch-item {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) 18px;
+  align-items: center;
+  gap: 8px;
+  height: 42px;
+  padding: 0 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  color: var(--rd-fg);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.rd-switch-item.active {
+  background: var(--rd-sel);
+  font-weight: 700;
+}
+
+.rd-switch-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  border: 1px solid var(--rd-line);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.rd-switch-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rd-switch-item svg {
+  width: 16px;
+  height: 16px;
+}
+
+.rd-s.rd-read {
+  opacity: 0.6;
+}

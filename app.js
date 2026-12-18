@@ -3917,7 +3917,8 @@ function openDetailModal(id, initialTab = 'overview', preserveGraphState = false
 
   if (currentUser) {
     footer.style.display = 'flex';
-    const hasText = Boolean(item.metadata_json?.text?.o || item.metadata_json?.text?.t);
+    const tf = item.metadata_json?.text || {};
+    const hasText = Boolean(tf.n > 0 || tf.o || tf.t);
     footer.innerHTML = `
       ${hasText ? `<button type="button" class="btn btn-ghost" onclick="openReader('${item.id}')"><i data-lucide="book-open"></i><span>Read</span></button>` : ''}
       <button type="button" class="btn btn-primary" onclick="openEditFromDetail('${item.id}')">
@@ -3957,7 +3958,7 @@ function openEditFromDetail(id) {
 }
 
 /* ============================================================================
-   READER (original + translated text, last read, search, appearance)
+   READER (named texts, one Last Read per text, search, appearance)
    Text lives in app_settings rows: text_<entryId> and reader_<entryId>
    ============================================================================ */
 const READER_DEFAULTS = { font: 'lora', size: 19, lh: 'normal', align: 'left', margin: 'normal', theme: 'night' };
@@ -3977,6 +3978,25 @@ const READER_THEMES = {
   black: { bg: '#000000', fg: '#d4d4d8', bar: 'rgba(0,0,0,0.96)', line: 'rgba(255,255,255,0.1)', sel: 'rgba(255,255,255,0.14)', accent: '#d4d4d8', muted: '#71717a' }
 };
 
+const RD_SVG = {
+  lh: {
+    tight: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 9h14M5 12h14M5 15h14"/></svg>',
+    normal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 7.5h14M5 12h14M5 16.5h14"/></svg>',
+    loose: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 5h14M5 12h14M5 19h14"/></svg>'
+  },
+  align: {
+    left: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 10h10M4 14h16M4 18h10"/></svg>',
+    justify: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 10h16M4 14h16M4 18h16"/></svg>',
+    center: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M7 10h10M4 14h16M7 18h10"/></svg>'
+  },
+  margin: {
+    narrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 5v14M21 5v14M6.5 9h11M6.5 12h11M6.5 15h11"/></svg>',
+    normal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 5v14M21 5v14M8 9h8M8 12h8M8 15h8"/></svg>',
+    wide: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 5v14M21 5v14M10 9h4M10 12h4M10 15h4"/></svg>'
+  }
+};
+
+
 let rd = null;
 let rdSaveTimer = null;
 let rdScrollTimer = null;
@@ -3984,28 +4004,80 @@ let rdLastScrollTop = 0;
 let rdObserver = null;
 let readerTextLoaded = false;
 let readerTextDirty = false;
-let readerTextOriginal = { o: '', t: '' };
+let readerTextOriginalJson = '[]';
 
-/* ---------- editor side (Reader tab in the entry form) ---------- */
+/* ---------- editor side: a list of named texts ---------- */
+function rdNewId() {
+  return `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+}
+
 function countLabel(n) {
   return n ? `${n.toLocaleString()} chars` : 'Empty';
 }
 
-function onReaderTextInput() {
-  readerTextDirty = true;
-  const o = document.getElementById('f-text-o').value;
-  const t = document.getElementById('f-text-t').value;
-  document.getElementById('rd-count-o').textContent = countLabel(o.length);
-  document.getElementById('rd-count-t').textContent = countLabel(t.length);
+function readerCardHtml(item) {
+  return `
+    <div class="rd-card" data-id="${escapeHtml(item.id)}">
+      <div class="rd-card-head">
+        <input type="text" class="input rd-name" value="${escapeHtml(item.name)}" placeholder="Text name" maxlength="40" oninput="onReaderTextInput()">
+        <span class="rd-count">${countLabel(item.text.length)}</span>
+      </div>
+      <div class="rd-card-tools">
+        <label class="rd-tool" title="Import .txt file">
+          <i data-lucide="upload"></i><span>Import</span>
+          <input type="file" accept=".txt,text/plain" hidden onchange="importReaderText(this)">
+        </label>
+        <button type="button" class="rd-tool" onclick="pasteReaderText(this)" title="Paste from clipboard"><i data-lucide="clipboard-paste"></i><span>Paste</span></button>
+        <button type="button" class="rd-tool" onclick="clearReaderText(this)" title="Clear text"><i data-lucide="eraser"></i><span>Clear</span></button>
+        <button type="button" class="rd-tool danger" onclick="removeReaderCard(this)" title="Delete this text"><i data-lucide="trash-2"></i><span>Delete</span></button>
+      </div>
+      <textarea class="textarea rd-textarea" rows="8" placeholder="Paste or type the text here..." oninput="onReaderTextInput()">${escapeHtml(item.text)}</textarea>
+    </div>
+  `;
 }
 
-async function importReaderText(input, which) {
+function renderReaderCards(items) {
+  const box = document.getElementById('rd-texts');
+  box.innerHTML = items.map(readerCardHtml).join('');
+  updateReaderEmptyHint();
+  refreshIcons();
+}
+
+function updateReaderEmptyHint() {
+  const has = document.querySelectorAll('#rd-texts .rd-card').length > 0;
+  const hint = document.getElementById('rd-empty-hint');
+  if (hint) hint.style.display = has ? 'none' : '';
+}
+
+function addReaderText() {
+  const n = document.querySelectorAll('#rd-texts .rd-card').length + 1;
+  const item = { id: rdNewId(), name: n === 1 ? 'Original' : (n === 2 ? 'Translated' : `Text ${n}`), text: '' };
+  document.getElementById('rd-texts').insertAdjacentHTML('beforeend', readerCardHtml(item));
+  updateReaderEmptyHint();
+  refreshIcons();
+  readerTextDirty = true;
+  const card = document.querySelector(`#rd-texts .rd-card[data-id="${item.id}"]`);
+  card?.querySelector('.rd-textarea')?.focus();
+  card?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+function onReaderTextInput() {
+  readerTextDirty = true;
+  document.querySelectorAll('#rd-texts .rd-card').forEach(card => {
+    card.querySelector('.rd-count').textContent = countLabel(card.querySelector('.rd-textarea').value.length);
+  });
+}
+
+async function importReaderText(input) {
   const file = input.files?.[0];
+  const card = input.closest('.rd-card');
   input.value = '';
-  if (!file) return;
+  if (!file || !card) return;
   try {
     const text = await file.text();
-    document.getElementById(`f-text-${which}`).value = text;
+    card.querySelector('.rd-textarea').value = text;
+    const nameEl = card.querySelector('.rd-name');
+    if (!nameEl.value.trim()) nameEl.value = file.name.replace(/\.[^.]+$/, '').slice(0, 40);
     onReaderTextInput();
     showToast(`Imported ${file.name}`);
   } catch {
@@ -4013,68 +4085,108 @@ async function importReaderText(input, which) {
   }
 }
 
-function clearReaderText(which) {
-  document.getElementById(`f-text-${which}`).value = '';
+async function pasteReaderText(btn) {
+  const card = btn.closest('.rd-card');
+  try {
+    const text = await navigator.clipboard.readText();
+    if (!text) return showToast('Clipboard is empty.');
+    card.querySelector('.rd-textarea').value = text;
+    onReaderTextInput();
+    showToast('Pasted.');
+  } catch {
+    showToast('Clipboard access was blocked. Paste into the box instead.');
+  }
+}
+
+function clearReaderText(btn) {
+  const card = btn.closest('.rd-card');
+  card.querySelector('.rd-textarea').value = '';
   onReaderTextInput();
+}
+
+function removeReaderCard(btn) {
+  const card = btn.closest('.rd-card');
+  const has = card.querySelector('.rd-textarea').value.trim().length > 0;
+  if (has && !confirm('Delete this text?')) return;
+  card.remove();
+  readerTextDirty = true;
+  updateReaderEmptyHint();
+}
+
+function collectEditorTexts() {
+  const out = [];
+  document.querySelectorAll('#rd-texts .rd-card').forEach((card, i) => {
+    const text = card.querySelector('.rd-textarea').value;
+    if (!text.trim()) return;
+    out.push({
+      id: card.dataset.id,
+      name: card.querySelector('.rd-name').value.trim() || `Text ${i + 1}`,
+      text
+    });
+  });
+  return out;
+}
+
+function rdItemsFromRow(data) {
+  if (Array.isArray(data?.items)) {
+    return data.items.filter(x => x && String(x.text || '').trim()).map(x => ({ id: String(x.id), name: String(x.name || 'Text'), text: String(x.text) }));
+  }
+  const legacy = [];
+  if (String(data?.original || '').trim()) legacy.push({ id: 'o', name: 'Original', text: data.original });
+  if (String(data?.translated || '').trim()) legacy.push({ id: 't', name: 'Translated', text: data.translated });
+  return legacy;
 }
 
 async function loadEntryTextsIntoEditor(id) {
   readerTextLoaded = false;
   readerTextDirty = false;
-  readerTextOriginal = { o: '', t: '' };
+  readerTextOriginalJson = '[]';
   const status = document.getElementById('rd-text-status');
-  ['o', 't'].forEach(k => { document.getElementById(`f-text-${k}`).value = ''; });
-  onReaderTextInput();
-  readerTextDirty = false;
+  renderReaderCards([]);
 
   if (!id) {
     readerTextLoaded = true;
     if (status) status.textContent = '';
     return;
   }
-  if (status) status.textContent = 'Loading text...';
+  if (status) status.textContent = 'Loading...';
   const { data, error } = await db.from('app_settings').select('data').eq('id', `text_${id}`).maybeSingle();
   if (document.getElementById('edit-id').value !== id) return;
   if (error) {
-    if (status) status.textContent = `Could not load text: ${error.message}`;
+    if (status) status.textContent = `Could not load: ${error.message}`;
     return;
   }
-  const o = data?.data?.original || '';
-  const t = data?.data?.translated || '';
-  document.getElementById('f-text-o').value = o;
-  document.getElementById('f-text-t').value = t;
-  readerTextOriginal = { o, t };
+  const items = rdItemsFromRow(data?.data);
+  readerTextOriginalJson = JSON.stringify(items);
+  renderReaderCards(items);
   readerTextLoaded = true;
-  onReaderTextInput();
   readerTextDirty = false;
   if (status) status.textContent = '';
 }
 
 function getEditorTextState(baseMeta) {
   if (!readerTextLoaded) {
-    return { loaded: false, flags: baseMeta?.text || { o: false, t: false } };
+    return { loaded: false, flags: baseMeta?.text || { n: 0 } };
   }
-  const o = document.getElementById('f-text-o').value;
-  const t = document.getElementById('f-text-t').value;
+  const items = collectEditorTexts();
   return {
     loaded: true,
-    o,
-    t,
-    changed: readerTextDirty && (o !== readerTextOriginal.o || t !== readerTextOriginal.t),
-    flags: { o: Boolean(o.trim()), t: Boolean(t.trim()) }
+    items,
+    changed: readerTextDirty && JSON.stringify(items) !== readerTextOriginalJson,
+    flags: { n: items.length }
   };
 }
 
 async function persistEntryTexts(entryId, st) {
   if (!st.loaded || !st.changed) return;
   const rowId = `text_${entryId}`;
-  if (!st.flags.o && !st.flags.t) {
+  if (!st.items.length) {
     await db.from('app_settings').delete().eq('id', rowId);
     return;
   }
   const { error } = await db.from('app_settings').upsert({
     id: rowId,
-    data: { original: st.o, translated: st.t },
+    data: { items: st.items },
     updated_at: new Date().toISOString()
   });
   if (error) showToast(`Text not saved: ${error.message}`);
@@ -4085,7 +4197,24 @@ async function cleanupEntryTexts(ids) {
   try { await db.from('app_settings').delete().in('id', rows); } catch {}
 }
 
-/* ---------- preferences ---------- */
+/* ---------- reader model ---------- */
+function rdCur() {
+  return rd.items[rd.cur];
+}
+
+function rdState() {
+  return rd.state[rdCur().id];
+}
+
+function rdSentenceHtml(idx) {
+  const st = rdState();
+  const cls = ['rd-s'];
+  if (st.last !== null && idx <= st.last) cls.push('rd-read');
+  if (st.last === idx) cls.push('rd-spot');
+  if (rd.selected === idx) cls.push('rd-sel');
+  return `<span class="${cls.join(' ')}" data-i="${idx}">${escapeHtml(rd.sents[idx].t)}</span>`;
+}
+
 function readerPrefs() {
   return { ...READER_DEFAULTS, ...(webCfg.reader || {}) };
 }
@@ -4112,37 +4241,10 @@ function applyReaderPrefs() {
   if (meta && view.classList.contains('open')) meta.dataset.prev = meta.dataset.prev || meta.content, meta.content = th.bg;
 }
 
-function readerSet(key, value) {
-  webCfg.reader = { ...readerPrefs(), [key]: value };
-  queueCloudSave(CLOUD_ROW_WEB);
-  const keep = rd ? rd.top : 0;
-  applyReaderPrefs();
-  renderReaderSettings();
-  if (rd) requestAnimationFrame(() => readerGoTo(keep, true));
-}
-
 function readerStepSize(delta) {
   const p = readerPrefs();
   readerSet('size', Math.min(34, Math.max(13, (Number(p.size) || 19) + delta)));
 }
-
-const RD_SVG = {
-  lh: {
-    tight: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 9h14M5 12h14M5 15h14"/></svg>',
-    normal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 7.5h14M5 12h14M5 16.5h14"/></svg>',
-    loose: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 5h14M5 12h14M5 19h14"/></svg>'
-  },
-  align: {
-    left: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 10h10M4 14h16M4 18h10"/></svg>',
-    justify: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 10h16M4 14h16M4 18h16"/></svg>',
-    center: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M7 10h10M4 14h16M7 18h10"/></svg>'
-  },
-  margin: {
-    narrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 5v14M21 5v14M6.5 9h11M6.5 12h11M6.5 15h11"/></svg>',
-    normal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 5v14M21 5v14M8 9h8M8 12h8M8 15h8"/></svg>',
-    wide: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 5v14M21 5v14M10 9h4M10 12h4M10 15h4"/></svg>'
-  }
-};
 
 function renderReaderSettings() {
   const el = document.getElementById('rd-settings');
@@ -4194,7 +4296,6 @@ function readerToggleSettings(force = null) {
   }
 }
 
-/* ---------- text model ---------- */
 function rdSplitSentences(paragraph) {
   const parts = paragraph.match(/[^.!?…。！？]+(?:[.!?…。！？]+["'”’)\]»]*|$)\s*/g);
   return (parts || [paragraph]).filter(s => s.trim().length);
@@ -4213,15 +4314,6 @@ function rdBuildModel(text) {
     paras.push({ a, b: sents.length });
   });
   return { sents, paras };
-}
-
-function rdSentenceHtml(idx) {
-  const st = rd.state[rd.ver];
-  const cls = ['rd-s'];
-  if (st.until !== null && idx <= st.until) cls.push('rd-read');
-  if (st.spot === idx) cls.push('rd-spot');
-  if (rd.selected === idx) cls.push('rd-sel');
-  return `<span class="${cls.join(' ')}" data-i="${idx}">${escapeHtml(rd.sents[idx].t)}</span>`;
 }
 
 function readerRenderChunk(count = 60) {
@@ -4269,6 +4361,34 @@ function readerGoTo(idx, instant = false) {
   readerUpdateProgress();
 }
 
+function readerSeek(event) {
+  if (!rd) return;
+  const bar = document.getElementById('rd-progress');
+  const rect = bar.getBoundingClientRect();
+  const f = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+  readerGoTo(Math.floor(f * rd.sents.length), true);
+}
+
+function readerClearHits() {
+  if (!rd) return;
+  document.querySelectorAll('#rd-text .rd-s.rd-has-hit').forEach(el => {
+    el.classList.remove('rd-has-hit');
+    el.textContent = rd.sents[Number(el.dataset.i)].t;
+  });
+  rd.hits = [];
+  rd.hitIdx = -1;
+}
+
+function readerSet(key, value) {
+  webCfg.reader = { ...readerPrefs(), [key]: value };
+  queueCloudSave(CLOUD_ROW_WEB);
+  const keep = rd ? rd.top : 0;
+  applyReaderPrefs();
+  renderReaderSettings();
+  if (rd) requestAnimationFrame(() => readerGoTo(keep, true));
+}
+
+
 /* ---------- open / close ---------- */
 async function openReader(id) {
   if (!currentUser) return showToast('Sign in required.');
@@ -4279,7 +4399,7 @@ async function openReader(id) {
   document.getElementById('rd-title').textContent = item.title;
   document.getElementById('rd-loading').style.display = 'flex';
   document.getElementById('rd-text').innerHTML = '';
-  view.classList.add('open', 'bars-visible');
+  view.classList.add('open');
   view.classList.remove('bars-hidden');
   view.setAttribute('aria-hidden', 'false');
   document.body.classList.add('reader-open');
@@ -4294,39 +4414,43 @@ async function openReader(id) {
   }
   const rows = {};
   (data || []).forEach(r => { rows[r.id] = r.data || {}; });
-  const texts = { o: rows[`text_${id}`]?.original || '', t: rows[`text_${id}`]?.translated || '' };
-  if (!texts.o.trim() && !texts.t.trim()) {
+  const items = rdItemsFromRow(rows[`text_${id}`]);
+  if (!items.length) {
     closeReader();
     return showToast('No text yet. Add it in Edit → Reader.');
   }
 
   const saved = rows[`reader_${id}`] || {};
-  const norm = s => ({ pos: s?.pos ?? 0, spot: s?.spot ?? null, until: s?.until ?? null });
+  const state = {};
+  items.forEach(it => {
+    const s = (saved.items && saved.items[it.id]) || saved[it.id] || {};
+    state[it.id] = { last: s.last ?? s.spot ?? s.until ?? null, pos: s.pos ?? 0 };
+  });
+  const curId = saved.cur || saved.last;
   rd = {
     entryId: id,
     title: item.title,
-    texts,
-    ver: 'o',
+    items,
+    cur: Math.max(0, items.findIndex(x => x.id === curId)),
     models: {},
     sents: [],
     paras: [],
     rendered: 0,
-    state: { o: norm(saved.o), t: norm(saved.t) },
+    state,
     selected: null,
     top: 0,
     hits: [],
     hitIdx: -1
   };
-  const wanted = saved.last === 't' ? 't' : 'o';
-  rd.ver = texts[wanted].trim() ? wanted : (texts.o.trim() ? 'o' : 't');
 
-  readerLoadVersion(rd.ver, null);
+  readerLoadText(rd.cur, null);
   document.getElementById('rd-loading').style.display = 'none';
 }
 
-function readerLoadVersion(ver, jumpTo) {
-  rd.ver = ver;
-  const model = rd.models[ver] || (rd.models[ver] = rdBuildModel(rd.texts[ver]));
+function readerLoadText(index, jumpTo) {
+  rd.cur = index;
+  const item = rdCur();
+  const model = rd.models[item.id] || (rd.models[item.id] = rdBuildModel(item.text));
   rd.sents = model.sents;
   rd.paras = model.paras;
   rd.rendered = 0;
@@ -4336,16 +4460,17 @@ function readerLoadVersion(ver, jumpTo) {
   document.getElementById('rd-text').innerHTML = '';
   document.getElementById('rd-scroll').scrollTop = 0;
   document.getElementById('rd-sentence-bar').style.display = 'none';
+  document.getElementById('rd-switch').style.display = 'none';
 
-  const both = rd.texts.o.trim() && rd.texts.t.trim();
-  document.getElementById('rd-btn-lang').style.display = both ? '' : 'none';
-  document.getElementById('rd-lang-badge').textContent = ver === 'o' ? 'O' : 'T';
+  const multi = rd.items.length > 1;
+  document.getElementById('rd-btn-switch').style.display = multi ? '' : 'none';
+  document.getElementById('rd-switch-badge').textContent = String(index + 1);
 
   readerRenderChunk(60);
   readerSetupObserver();
 
-  const st = rd.state[ver];
-  const start = jumpTo !== null && jumpTo !== undefined ? jumpTo : (st.spot !== null ? st.spot : st.pos);
+  const st = rdState();
+  const start = jumpTo !== null && jumpTo !== undefined ? jumpTo : (st.last !== null ? st.last : st.pos);
   requestAnimationFrame(() => readerGoTo(start || 0, true));
   readerUpdateProgress();
 }
@@ -4372,32 +4497,49 @@ function readerEdit() {
   switchEditSubTab('reader');
 }
 
-function readerToggleVersion() {
-  if (!rd) return;
-  const next = rd.ver === 'o' ? 't' : 'o';
-  if (!rd.texts[next].trim()) return;
+/* ---------- switch between texts ---------- */
+function readerToggleSwitch(force = null) {
+  const el = document.getElementById('rd-switch');
+  const show = force === null ? el.style.display === 'none' : force;
+  if (show) {
+    readerToggleSettings(false);
+    el.innerHTML = rd.items.map((it, i) => `
+      <button type="button" class="rd-switch-item ${i === rd.cur ? 'active' : ''}" onclick="readerSwitchText(${i})">
+        <span class="rd-switch-num">${i + 1}</span>
+        <span class="rd-switch-name">${escapeHtml(it.name)}</span>
+        ${i === rd.cur ? '<i data-lucide="check"></i>' : ''}
+      </button>
+    `).join('');
+    refreshIcons();
+  }
+  el.style.display = show ? 'flex' : 'none';
+}
+
+function readerSwitchText(index) {
+  if (!rd || index === rd.cur) return readerToggleSwitch(false);
   const fraction = rd.sents.length ? rd.top / rd.sents.length : 0;
   readerFlushSave();
-  rd.ver = next;
-  const targetModel = rd.models[next] || (rd.models[next] = rdBuildModel(rd.texts[next]));
-  readerLoadVersion(next, Math.floor(fraction * targetModel.sents.length));
-  showToast(next === 'o' ? 'Original' : 'Translated');
+  readerClearHits();
+  const target = rd.items[index];
+  const model = rd.models[target.id] || (rd.models[target.id] = rdBuildModel(target.text));
+  const targetState = rd.state[target.id];
+  const jump = targetState.last !== null ? targetState.last : Math.floor(fraction * model.sents.length);
+  readerLoadText(index, jump);
+  showToast(target.name);
 }
 
 /* ---------- progress / last read ---------- */
 function readerPercent() {
   if (!rd || !rd.sents.length) return 0;
-  const st = rd.state[rd.ver];
-  const idx = st.until !== null ? st.until + 1 : rd.top + 1;
+  const st = rdState();
+  const idx = st.last !== null ? st.last + 1 : rd.top + 1;
   return Math.min(100, Math.round((idx / rd.sents.length) * 100));
 }
 
 function readerUpdateProgress() {
   if (!rd) return;
   const total = Math.max(1, rd.sents.length);
-  const st = rd.state[rd.ver];
   document.getElementById('rd-progress-fill').style.width = `${Math.min(100, ((rd.top + 1) / total) * 100)}%`;
-  document.getElementById('rd-progress-until').style.width = st.until !== null ? `${Math.min(100, ((st.until + 1) / total) * 100)}%` : '0%';
   document.getElementById('rd-pct').textContent = `${readerPercent()}%`;
 }
 
@@ -4409,10 +4551,10 @@ function readerQueueSave() {
 async function readerFlushSave() {
   clearTimeout(rdSaveTimer);
   if (!rd || !currentUser) return;
-  rd.state[rd.ver].pos = rd.top;
+  rdState().pos = rd.top;
   const { error } = await db.from('app_settings').upsert({
     id: `reader_${rd.entryId}`,
-    data: { last: rd.ver, o: rd.state.o, t: rd.state.t },
+    data: { cur: rdCur().id, items: rd.state },
     updated_at: new Date().toISOString()
   });
   if (error) console.warn('reader save:', error.message);
@@ -4437,29 +4579,22 @@ function readerOnScroll() {
     } else if (Math.abs(delta) > 14) {
       const hide = delta > 0 && sc.scrollTop > 120;
       view.classList.toggle('bars-hidden', hide);
-      if (hide) readerToggleSettings(false);
+      if (hide) { readerToggleSettings(false); readerToggleSwitch(false); }
       rdLastScrollTop = sc.scrollTop;
     }
   });
 }
 
-function readerSeek(event) {
-  if (!rd) return;
-  const bar = document.getElementById('rd-progress');
-  const rect = bar.getBoundingClientRect();
-  const f = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
-  readerGoTo(Math.floor(f * rd.sents.length), true);
-}
-
 function readerResume() {
   if (!rd) return;
-  const st = rd.state[rd.ver];
-  readerGoTo(st.spot !== null ? st.spot : st.pos, false);
+  const st = rdState();
+  if (st.last === null && !st.pos) return showToast('No last read yet');
+  readerGoTo(st.last !== null ? st.last : st.pos, false);
 }
 
 function readerSaveSpotTop() {
   if (!rd) return;
-  rd.state[rd.ver].spot = rd.top;
+  rdState().last = rd.top;
   readerRefreshMarks();
   readerQueueSave();
   showToast('Last read saved');
@@ -4467,11 +4602,11 @@ function readerSaveSpotTop() {
 
 function readerRefreshMarks() {
   if (!rd) return;
-  const st = rd.state[rd.ver];
+  const st = rdState();
   document.querySelectorAll('#rd-text .rd-s').forEach(el => {
     const i = Number(el.dataset.i);
-    el.classList.toggle('rd-read', st.until !== null && i <= st.until);
-    el.classList.toggle('rd-spot', st.spot === i);
+    el.classList.toggle('rd-read', st.last !== null && i <= st.last);
+    el.classList.toggle('rd-spot', st.last === i);
     el.classList.toggle('rd-sel', rd.selected === i);
   });
   readerUpdateProgress();
@@ -4489,6 +4624,7 @@ function readerTextClick(event) {
   if (!rd) return;
   const s = event.target.closest?.('.rd-s');
   readerToggleSettings(false);
+  readerToggleSwitch(false);
   if (!s) {
     readerSelect(null);
     document.getElementById('reader-view').classList.toggle('bars-hidden');
@@ -4501,26 +4637,18 @@ function readerTextClick(event) {
 function readerSentenceAction(kind) {
   if (!rd || rd.selected === null) return;
   const idx = rd.selected;
-  const st = rd.state[rd.ver];
-  if (kind === 'spot') {
-    st.spot = st.spot === idx ? null : idx;
-    showToast(st.spot === null ? 'Last read cleared' : 'Last read here');
-  } else if (kind === 'until') {
-    if (st.until === idx) {
-      st.until = null;
-      showToast('Read mark cleared');
-    } else {
-      st.until = idx;
-      st.spot = idx;
-      showToast('Read until here');
-    }
-  } else if (kind === 'copy') {
-    const txt = rd.sents[idx].t.trim();
-    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(txt).then(() => showToast('Copied'));
+  const st = rdState();
+  if (kind === 'last') {
+    st.last = st.last === idx ? null : idx;
+    showToast(st.last === null ? 'Last read cleared' : 'Last read here');
+    readerSelect(null);
+    readerQueueSave();
     return;
   }
-  readerRefreshMarks();
-  readerQueueSave();
+  if (kind === 'copy') {
+    const txt = rd.sents[idx].t.trim();
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(txt).then(() => showToast('Copied'));
+  }
 }
 
 /* ---------- search ---------- */
@@ -4530,22 +4658,13 @@ function readerToggleSearch(force = null) {
   box.style.display = show ? 'flex' : 'none';
   if (show) {
     readerToggleSettings(false);
+    readerToggleSwitch(false);
     document.getElementById('rd-search-input').focus();
   } else {
     readerClearHits();
     document.getElementById('rd-search-input').value = '';
     document.getElementById('rd-search-count').textContent = '';
   }
-}
-
-function readerClearHits() {
-  if (!rd) return;
-  document.querySelectorAll('#rd-text .rd-s.rd-has-hit').forEach(el => {
-    el.classList.remove('rd-has-hit');
-    el.textContent = rd.sents[Number(el.dataset.i)].t;
-  });
-  rd.hits = [];
-  rd.hitIdx = -1;
 }
 
 function readerSearch() {
@@ -4558,14 +4677,15 @@ function readerSearch() {
     return;
   }
   readerRenderAll();
-  const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+  const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(esc(q), 'i');
+  const reHtml = new RegExp(esc(escapeHtml(q)), 'gi');
   rd.sents.forEach((s, i) => {
-    if (!re.test(s.t)) { re.lastIndex = 0; return; }
-    re.lastIndex = 0;
+    if (!re.test(s.t)) return;
     const el = document.querySelector(`#rd-text .rd-s[data-i="${i}"]`);
     if (!el) return;
     el.classList.add('rd-has-hit');
-    el.innerHTML = escapeHtml(s.t).replace(new RegExp(escapeHtml(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), m => `<mark class="rd-hit">${m}</mark>`);
+    el.innerHTML = escapeHtml(s.t).replace(reHtml, m => `<mark class="rd-hit">${m}</mark>`);
   });
   rd.hits = [...document.querySelectorAll('#rd-text mark.rd-hit')];
   countEl.textContent = rd.hits.length ? `1/${rd.hits.length}` : '0';
@@ -4584,8 +4704,8 @@ function readerSearchStep(dir, first = false) {
 
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && document.getElementById('reader-view')?.classList.contains('open')) {
-    const settings = document.getElementById('rd-settings');
-    if (settings.style.display !== 'none') return readerToggleSettings(false);
+    if (document.getElementById('rd-settings').style.display !== 'none') return readerToggleSettings(false);
+    if (document.getElementById('rd-switch').style.display !== 'none') return readerToggleSwitch(false);
     if (document.getElementById('rd-search').style.display !== 'none') return readerToggleSearch(false);
     if (rd?.selected !== null && rd?.selected !== undefined) return readerSelect(null);
     closeReader();
