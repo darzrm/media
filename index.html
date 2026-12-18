@@ -10,7 +10,7 @@
   <title>MediaList — Personal Media Archive</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Lora:ital,wght@0,400;0,500;0,600;1,400&family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
   <script src="https://unpkg.com/lucide@latest"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -1105,6 +1105,10 @@
               <i data-lucide="grid"></i>
               <span>Graph</span>
             </button>
+            <button type="button" class="sub-tab-btn" data-edittab="reader" onclick="switchEditSubTab('reader')">
+              <i data-lucide="book-open"></i>
+              <span>Reader</span>
+            </button>
             <button type="button" class="sub-tab-btn" data-edittab="meta" onclick="switchEditSubTab('meta')">
               <i data-lucide="file-text"></i>
               <span>Review</span>
@@ -1133,6 +1137,39 @@
               </button>
             </div>
             <div id="rating-groups-container" class="tracks-stack"></div>
+          </div>
+
+          <!-- Reader (original + translated text) -->
+          <div id="edit-panel-reader" class="stack-sm" style="display:none;">
+            <div class="field rd-field">
+              <div class="row-between">
+                <label>Original</label>
+                <div class="rd-field-tools">
+                  <span id="rd-count-o" class="rd-count">0</span>
+                  <label class="icon-action-btn small upload-btn" title="Import .txt file" aria-label="Import .txt file">
+                    <i data-lucide="upload"></i>
+                    <input type="file" accept=".txt,text/plain" hidden onchange="importReaderText(this, 'o')">
+                  </label>
+                  <button type="button" class="icon-action-btn small" onclick="clearReaderText('o')" title="Clear" aria-label="Clear"><i data-lucide="trash-2"></i></button>
+                </div>
+              </div>
+              <textarea id="f-text-o" class="textarea rd-textarea" rows="9" placeholder="Paste the original text..." oninput="onReaderTextInput()"></textarea>
+            </div>
+            <div class="field rd-field">
+              <div class="row-between">
+                <label>Translated</label>
+                <div class="rd-field-tools">
+                  <span id="rd-count-t" class="rd-count">0</span>
+                  <label class="icon-action-btn small upload-btn" title="Import .txt file" aria-label="Import .txt file">
+                    <i data-lucide="upload"></i>
+                    <input type="file" accept=".txt,text/plain" hidden onchange="importReaderText(this, 't')">
+                  </label>
+                  <button type="button" class="icon-action-btn small" onclick="clearReaderText('t')" title="Clear" aria-label="Clear"><i data-lucide="trash-2"></i></button>
+                </div>
+              </div>
+              <textarea id="f-text-t" class="textarea rd-textarea" rows="9" placeholder="Paste the translated text..." oninput="onReaderTextInput()"></textarea>
+            </div>
+            <p id="rd-text-status" class="muted rd-status"></p>
           </div>
 
           <!-- Review (rating, genres, tags, review, notes) -->
@@ -1390,6 +1427,63 @@
         <button type="button" class="btn btn-primary" onclick="saveAiProvider()">Save provider</button>
       </div>
     </div>
+  </div>
+
+  <!-- READER -->
+  <div id="reader-view" class="reader-view" aria-hidden="true">
+    <div class="rd-top" id="rd-top">
+      <div class="rd-bar">
+        <div class="rd-cluster">
+          <button type="button" class="rd-btn" onclick="closeReader()" title="Close" aria-label="Close"><i data-lucide="arrow-left"></i></button>
+          <button type="button" class="rd-btn" onclick="readerEdit()" title="Edit text" aria-label="Edit text"><i data-lucide="pencil"></i></button>
+        </div>
+        <div class="rd-title" id="rd-title">Reader</div>
+        <div class="rd-cluster">
+          <button type="button" class="rd-btn" id="rd-btn-lang" onclick="readerToggleVersion()" title="Original / Translated" aria-label="Original or translated">
+            <i data-lucide="languages"></i><span class="rd-badge" id="rd-lang-badge">O</span>
+          </button>
+          <button type="button" class="rd-btn" onclick="readerToggleSearch()" title="Search" aria-label="Search"><i data-lucide="search"></i></button>
+          <button type="button" class="rd-btn" onclick="readerToggleSettings()" title="Appearance" aria-label="Appearance"><i data-lucide="type"></i></button>
+        </div>
+      </div>
+      <div class="rd-search" id="rd-search" style="display:none;">
+        <i data-lucide="search"></i>
+        <input type="text" id="rd-search-input" placeholder="Search" autocomplete="off" oninput="readerSearch()" onkeydown="if(event.key==='Enter'){readerSearchStep(event.shiftKey?-1:1)}">
+        <span id="rd-search-count" class="rd-search-count"></span>
+        <button type="button" class="rd-btn small" onclick="readerSearchStep(-1)" aria-label="Previous"><i data-lucide="chevron-up"></i></button>
+        <button type="button" class="rd-btn small" onclick="readerSearchStep(1)" aria-label="Next"><i data-lucide="chevron-down"></i></button>
+        <button type="button" class="rd-btn small" onclick="readerToggleSearch()" aria-label="Close search"><i data-lucide="x"></i></button>
+      </div>
+    </div>
+
+    <div class="rd-scroll" id="rd-scroll" onscroll="readerOnScroll()">
+      <div class="rd-text" id="rd-text" onclick="readerTextClick(event)"></div>
+      <div id="rd-sentinel" class="rd-sentinel"></div>
+    </div>
+
+    <div class="rd-sentence-bar" id="rd-sentence-bar" style="display:none;">
+      <button type="button" class="rd-btn" onclick="readerSentenceAction('spot')" title="Last read here" aria-label="Last read here"><i data-lucide="bookmark"></i></button>
+      <button type="button" class="rd-btn" onclick="readerSentenceAction('until')" title="Read until here" aria-label="Read until here"><i data-lucide="check-check"></i></button>
+      <button type="button" class="rd-btn" onclick="readerSentenceAction('copy')" title="Copy" aria-label="Copy"><i data-lucide="copy"></i></button>
+      <button type="button" class="rd-btn" onclick="readerSelect(null)" title="Close" aria-label="Close"><i data-lucide="x"></i></button>
+    </div>
+
+    <div class="rd-bottom" id="rd-bottom">
+      <div class="rd-progress" id="rd-progress" onclick="readerSeek(event)">
+        <div class="rd-progress-until" id="rd-progress-until"></div>
+        <div class="rd-progress-fill" id="rd-progress-fill"></div>
+      </div>
+      <div class="rd-bar">
+        <div class="rd-cluster">
+          <button type="button" class="rd-btn" onclick="readerResume()" title="Go to last read" aria-label="Go to last read"><i data-lucide="history"></i></button>
+          <span class="rd-pct" id="rd-pct">0%</span>
+        </div>
+        <button type="button" class="rd-btn" onclick="readerSaveSpotTop()" title="Save spot" aria-label="Save spot"><i data-lucide="bookmark"></i></button>
+      </div>
+    </div>
+
+    <div class="rd-settings" id="rd-settings" style="display:none;"></div>
+    <div class="rd-loading" id="rd-loading"><span>Loading...</span></div>
   </div>
 
   <!-- TOAST -->

@@ -3397,6 +3397,7 @@ async function executeBatchEdit() {
     if (plan.deleteAll) {
       const { error } = await db.from('media_logs').delete().in('id', targetIds);
       if (error) throw error;
+      cleanupEntryTexts(targetIds);
       showToast(`Deleted ${targetIds.length} entries.`);
     } else {
       const selectedEntries = allEntries.filter(e => batchSelectedIds.has(e.id));
@@ -3916,7 +3917,9 @@ function openDetailModal(id, initialTab = 'overview', preserveGraphState = false
 
   if (currentUser) {
     footer.style.display = 'flex';
+    const hasText = Boolean(item.metadata_json?.text?.o || item.metadata_json?.text?.t);
     footer.innerHTML = `
+      ${hasText ? `<button type="button" class="btn btn-ghost" onclick="openReader('${item.id}')"><i data-lucide="book-open"></i><span>Read</span></button>` : ''}
       <button type="button" class="btn btn-primary" onclick="openEditFromDetail('${item.id}')">
         <i data-lucide="pencil"></i>
         <span>Edit Entry</span>
@@ -3954,6 +3957,642 @@ function openEditFromDetail(id) {
 }
 
 /* ============================================================================
+   READER (original + translated text, last read, search, appearance)
+   Text lives in app_settings rows: text_<entryId> and reader_<entryId>
+   ============================================================================ */
+const READER_DEFAULTS = { font: 'lora', size: 19, lh: 'normal', align: 'left', margin: 'normal', theme: 'night' };
+const READER_FONTS = {
+  lora: "'Lora', Georgia, 'Times New Roman', serif",
+  georgia: "Georgia, 'Times New Roman', serif",
+  inter: "'Inter', system-ui, sans-serif",
+  atkinson: "'Atkinson Hyperlegible', 'Inter', sans-serif"
+};
+const READER_LH = { tight: 1.5, normal: 1.75, loose: 2.05 };
+const READER_MARGIN = { narrow: '10px', normal: '22px', wide: '40px' };
+const READER_THEMES = {
+  paper: { bg: '#ffffff', fg: '#1b1b1f', bar: 'rgba(250,250,251,0.96)', line: 'rgba(0,0,0,0.12)', sel: 'rgba(0,0,0,0.1)', accent: '#111111', muted: '#6b6b75' },
+  sepia: { bg: '#f4ecd8', fg: '#3b3226', bar: 'rgba(238,228,203,0.97)', line: 'rgba(59,50,38,0.18)', sel: 'rgba(59,50,38,0.14)', accent: '#7a4e1d', muted: '#8a7a62' },
+  slate: { bg: '#2b2b31', fg: '#e6e6ea', bar: 'rgba(36,36,42,0.97)', line: 'rgba(255,255,255,0.14)', sel: 'rgba(255,255,255,0.16)', accent: '#e6e6ea', muted: '#a0a0ab' },
+  night: { bg: '#0b0b0d', fg: '#e4e4e7', bar: 'rgba(14,14,17,0.96)', line: 'rgba(255,255,255,0.1)', sel: 'rgba(255,255,255,0.14)', accent: '#e4e4e7', muted: '#8b8b95' },
+  black: { bg: '#000000', fg: '#d4d4d8', bar: 'rgba(0,0,0,0.96)', line: 'rgba(255,255,255,0.1)', sel: 'rgba(255,255,255,0.14)', accent: '#d4d4d8', muted: '#71717a' }
+};
+
+let rd = null;
+let rdSaveTimer = null;
+let rdScrollTimer = null;
+let rdLastScrollTop = 0;
+let rdObserver = null;
+let readerTextLoaded = false;
+let readerTextDirty = false;
+let readerTextOriginal = { o: '', t: '' };
+
+/* ---------- editor side (Reader tab in the entry form) ---------- */
+function countLabel(n) {
+  return n ? `${n.toLocaleString()} chars` : 'Empty';
+}
+
+function onReaderTextInput() {
+  readerTextDirty = true;
+  const o = document.getElementById('f-text-o').value;
+  const t = document.getElementById('f-text-t').value;
+  document.getElementById('rd-count-o').textContent = countLabel(o.length);
+  document.getElementById('rd-count-t').textContent = countLabel(t.length);
+}
+
+async function importReaderText(input, which) {
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  try {
+    const text = await file.text();
+    document.getElementById(`f-text-${which}`).value = text;
+    onReaderTextInput();
+    showToast(`Imported ${file.name}`);
+  } catch {
+    showToast('Could not read this file.');
+  }
+}
+
+function clearReaderText(which) {
+  document.getElementById(`f-text-${which}`).value = '';
+  onReaderTextInput();
+}
+
+async function loadEntryTextsIntoEditor(id) {
+  readerTextLoaded = false;
+  readerTextDirty = false;
+  readerTextOriginal = { o: '', t: '' };
+  const status = document.getElementById('rd-text-status');
+  ['o', 't'].forEach(k => { document.getElementById(`f-text-${k}`).value = ''; });
+  onReaderTextInput();
+  readerTextDirty = false;
+
+  if (!id) {
+    readerTextLoaded = true;
+    if (status) status.textContent = '';
+    return;
+  }
+  if (status) status.textContent = 'Loading text...';
+  const { data, error } = await db.from('app_settings').select('data').eq('id', `text_${id}`).maybeSingle();
+  if (document.getElementById('edit-id').value !== id) return;
+  if (error) {
+    if (status) status.textContent = `Could not load text: ${error.message}`;
+    return;
+  }
+  const o = data?.data?.original || '';
+  const t = data?.data?.translated || '';
+  document.getElementById('f-text-o').value = o;
+  document.getElementById('f-text-t').value = t;
+  readerTextOriginal = { o, t };
+  readerTextLoaded = true;
+  onReaderTextInput();
+  readerTextDirty = false;
+  if (status) status.textContent = '';
+}
+
+function getEditorTextState(baseMeta) {
+  if (!readerTextLoaded) {
+    return { loaded: false, flags: baseMeta?.text || { o: false, t: false } };
+  }
+  const o = document.getElementById('f-text-o').value;
+  const t = document.getElementById('f-text-t').value;
+  return {
+    loaded: true,
+    o,
+    t,
+    changed: readerTextDirty && (o !== readerTextOriginal.o || t !== readerTextOriginal.t),
+    flags: { o: Boolean(o.trim()), t: Boolean(t.trim()) }
+  };
+}
+
+async function persistEntryTexts(entryId, st) {
+  if (!st.loaded || !st.changed) return;
+  const rowId = `text_${entryId}`;
+  if (!st.flags.o && !st.flags.t) {
+    await db.from('app_settings').delete().eq('id', rowId);
+    return;
+  }
+  const { error } = await db.from('app_settings').upsert({
+    id: rowId,
+    data: { original: st.o, translated: st.t },
+    updated_at: new Date().toISOString()
+  });
+  if (error) showToast(`Text not saved: ${error.message}`);
+}
+
+async function cleanupEntryTexts(ids) {
+  const rows = ids.flatMap(id => [`text_${id}`, `reader_${id}`]);
+  try { await db.from('app_settings').delete().in('id', rows); } catch {}
+}
+
+/* ---------- preferences ---------- */
+function readerPrefs() {
+  return { ...READER_DEFAULTS, ...(webCfg.reader || {}) };
+}
+
+function applyReaderPrefs() {
+  const view = document.getElementById('reader-view');
+  if (!view) return;
+  const p = readerPrefs();
+  const th = READER_THEMES[p.theme] || READER_THEMES.night;
+  const s = view.style;
+  s.setProperty('--rd-bg', th.bg);
+  s.setProperty('--rd-fg', th.fg);
+  s.setProperty('--rd-bar', th.bar);
+  s.setProperty('--rd-line', th.line);
+  s.setProperty('--rd-sel', th.sel);
+  s.setProperty('--rd-accent', th.accent);
+  s.setProperty('--rd-muted', th.muted);
+  s.setProperty('--rd-font', READER_FONTS[p.font] || READER_FONTS.lora);
+  s.setProperty('--rd-size', `${Math.min(34, Math.max(13, Number(p.size) || 19))}px`);
+  s.setProperty('--rd-lh', READER_LH[p.lh] || 1.75);
+  s.setProperty('--rd-align', p.align === 'justify' ? 'justify' : (p.align === 'center' ? 'center' : 'left'));
+  s.setProperty('--rd-pad', READER_MARGIN[p.margin] || '22px');
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta && view.classList.contains('open')) meta.dataset.prev = meta.dataset.prev || meta.content, meta.content = th.bg;
+}
+
+function readerSet(key, value) {
+  webCfg.reader = { ...readerPrefs(), [key]: value };
+  queueCloudSave(CLOUD_ROW_WEB);
+  const keep = rd ? rd.top : 0;
+  applyReaderPrefs();
+  renderReaderSettings();
+  if (rd) requestAnimationFrame(() => readerGoTo(keep, true));
+}
+
+function readerStepSize(delta) {
+  const p = readerPrefs();
+  readerSet('size', Math.min(34, Math.max(13, (Number(p.size) || 19) + delta)));
+}
+
+const RD_SVG = {
+  lh: {
+    tight: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 9h14M5 12h14M5 15h14"/></svg>',
+    normal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 7.5h14M5 12h14M5 16.5h14"/></svg>',
+    loose: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 5h14M5 12h14M5 19h14"/></svg>'
+  },
+  align: {
+    left: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 10h10M4 14h16M4 18h10"/></svg>',
+    justify: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 10h16M4 14h16M4 18h16"/></svg>',
+    center: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M7 10h10M4 14h16M7 18h10"/></svg>'
+  },
+  margin: {
+    narrow: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 5v14M21 5v14M6.5 9h11M6.5 12h11M6.5 15h11"/></svg>',
+    normal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 5v14M21 5v14M8 9h8M8 12h8M8 15h8"/></svg>',
+    wide: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 5v14M21 5v14M10 9h4M10 12h4M10 15h4"/></svg>'
+  }
+};
+
+function renderReaderSettings() {
+  const el = document.getElementById('rd-settings');
+  if (!el) return;
+  const p = readerPrefs();
+  const opt = (key, val, inner, style = '', title = '') =>
+    `<button type="button" class="rd-opt ${String(p[key]) === String(val) ? 'active' : ''}" style="${style}" title="${title}" aria-label="${title || val}" onclick="readerSet('${key}','${val}')">${inner}</button>`;
+
+  el.innerHTML = `
+    <div class="rd-set-row">
+      <div class="rd-opts">
+        ${Object.keys(READER_FONTS).map(f => opt('font', f, 'Aa', `font-family:${READER_FONTS[f]};`, f)).join('')}
+      </div>
+    </div>
+    <div class="rd-set-row">
+      <div class="rd-opts size">
+        <button type="button" class="rd-opt" onclick="readerStepSize(-1)" aria-label="Smaller"><span style="font-size:12px;font-weight:700;">A</span></button>
+        <span class="rd-size-val">${p.size}</span>
+        <button type="button" class="rd-opt" onclick="readerStepSize(1)" aria-label="Larger"><span style="font-size:20px;font-weight:700;">A</span></button>
+      </div>
+    </div>
+    <div class="rd-set-row">
+      <div class="rd-opts">${Object.keys(RD_SVG.lh).map(k => opt('lh', k, RD_SVG.lh[k], '', 'Line spacing')).join('')}</div>
+    </div>
+    <div class="rd-set-row">
+      <div class="rd-opts">${Object.keys(RD_SVG.align).map(k => opt('align', k, RD_SVG.align[k], '', 'Align')).join('')}</div>
+    </div>
+    <div class="rd-set-row">
+      <div class="rd-opts">${Object.keys(RD_SVG.margin).map(k => opt('margin', k, RD_SVG.margin[k], '', 'Margins')).join('')}</div>
+    </div>
+    <div class="rd-set-row">
+      <div class="rd-opts">
+        ${Object.keys(READER_THEMES).map(k => {
+          const th = READER_THEMES[k];
+          return `<button type="button" class="rd-opt rd-swatch ${p.theme === k ? 'active' : ''}" style="background:${th.bg};color:${th.fg};border-color:${p.theme === k ? th.fg : 'rgba(128,128,128,.45)'};" title="${k}" aria-label="${k} theme" onclick="readerSet('theme','${k}')">A</button>`;
+        }).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function readerToggleSettings(force = null) {
+  const el = document.getElementById('rd-settings');
+  const show = force === null ? el.style.display === 'none' : force;
+  el.style.display = show ? 'flex' : 'none';
+  if (show) {
+    renderReaderSettings();
+    readerToggleSearch(false);
+  }
+}
+
+/* ---------- text model ---------- */
+function rdSplitSentences(paragraph) {
+  const parts = paragraph.match(/[^.!?…。！？]+(?:[.!?…。！？]+["'”’)\]»]*|$)\s*/g);
+  return (parts || [paragraph]).filter(s => s.trim().length);
+}
+
+function rdBuildModel(text) {
+  const raw = String(text || '').replace(/\r\n?/g, '\n').trim();
+  const paraTexts = /\n\s*\n/.test(raw)
+    ? raw.split(/\n\s*\n/).map(p => p.replace(/\s*\n\s*/g, ' ').trim())
+    : raw.split('\n').map(p => p.trim());
+  const sents = [];
+  const paras = [];
+  paraTexts.filter(Boolean).forEach((ptxt, pi) => {
+    const a = sents.length;
+    rdSplitSentences(ptxt).forEach(s => sents.push({ t: s, p: pi }));
+    paras.push({ a, b: sents.length });
+  });
+  return { sents, paras };
+}
+
+function rdSentenceHtml(idx) {
+  const st = rd.state[rd.ver];
+  const cls = ['rd-s'];
+  if (st.until !== null && idx <= st.until) cls.push('rd-read');
+  if (st.spot === idx) cls.push('rd-spot');
+  if (rd.selected === idx) cls.push('rd-sel');
+  return `<span class="${cls.join(' ')}" data-i="${idx}">${escapeHtml(rd.sents[idx].t)}</span>`;
+}
+
+function readerRenderChunk(count = 60) {
+  if (!rd) return false;
+  const box = document.getElementById('rd-text');
+  let html = '';
+  const end = Math.min(rd.paras.length, rd.rendered + count);
+  for (let pi = rd.rendered; pi < end; pi++) {
+    const { a, b } = rd.paras[pi];
+    let inner = '';
+    for (let i = a; i < b; i++) inner += rdSentenceHtml(i);
+    html += `<p class="rd-p" data-p="${pi}">${inner}</p>`;
+  }
+  box.insertAdjacentHTML('beforeend', html);
+  rd.rendered = end;
+  return end < rd.paras.length;
+}
+
+function readerEnsureRendered(sentIdx) {
+  if (!rd || !rd.sents.length) return;
+  const target = rd.sents[Math.min(sentIdx, rd.sents.length - 1)].p;
+  while (rd.rendered <= target && rd.rendered < rd.paras.length) readerRenderChunk(80);
+}
+
+function readerRenderAll() {
+  while (rd && rd.rendered < rd.paras.length) readerRenderChunk(200);
+}
+
+function readerSetupObserver() {
+  if (rdObserver) rdObserver.disconnect();
+  rdObserver = new IntersectionObserver(entries => {
+    if (entries.some(e => e.isIntersecting)) readerRenderChunk(60);
+  }, { root: document.getElementById('rd-scroll'), rootMargin: '900px' });
+  rdObserver.observe(document.getElementById('rd-sentinel'));
+}
+
+function readerGoTo(idx, instant = false) {
+  if (!rd || !rd.sents.length) return;
+  idx = Math.max(0, Math.min(rd.sents.length - 1, idx));
+  readerEnsureRendered(idx);
+  const el = document.querySelector(`#rd-text .rd-s[data-i="${idx}"]`);
+  rd.quiet = performance.now() + 900;
+  if (el) el.scrollIntoView({ block: 'start', behavior: instant ? 'auto' : 'smooth' });
+  rd.top = idx;
+  readerUpdateProgress();
+}
+
+/* ---------- open / close ---------- */
+async function openReader(id) {
+  if (!currentUser) return showToast('Sign in required.');
+  const item = allEntries.find(e => e.id === id);
+  if (!item) return;
+
+  const view = document.getElementById('reader-view');
+  document.getElementById('rd-title').textContent = item.title;
+  document.getElementById('rd-loading').style.display = 'flex';
+  document.getElementById('rd-text').innerHTML = '';
+  view.classList.add('open', 'bars-visible');
+  view.classList.remove('bars-hidden');
+  view.setAttribute('aria-hidden', 'false');
+  document.body.classList.add('reader-open');
+  applyReaderPrefs();
+  refreshIcons();
+  closeDetailModal();
+
+  const { data, error } = await db.from('app_settings').select('id,data').in('id', [`text_${id}`, `reader_${id}`]);
+  if (error) {
+    closeReader();
+    return showToast(`Could not open: ${error.message}`);
+  }
+  const rows = {};
+  (data || []).forEach(r => { rows[r.id] = r.data || {}; });
+  const texts = { o: rows[`text_${id}`]?.original || '', t: rows[`text_${id}`]?.translated || '' };
+  if (!texts.o.trim() && !texts.t.trim()) {
+    closeReader();
+    return showToast('No text yet. Add it in Edit → Reader.');
+  }
+
+  const saved = rows[`reader_${id}`] || {};
+  const norm = s => ({ pos: s?.pos ?? 0, spot: s?.spot ?? null, until: s?.until ?? null });
+  rd = {
+    entryId: id,
+    title: item.title,
+    texts,
+    ver: 'o',
+    models: {},
+    sents: [],
+    paras: [],
+    rendered: 0,
+    state: { o: norm(saved.o), t: norm(saved.t) },
+    selected: null,
+    top: 0,
+    hits: [],
+    hitIdx: -1
+  };
+  const wanted = saved.last === 't' ? 't' : 'o';
+  rd.ver = texts[wanted].trim() ? wanted : (texts.o.trim() ? 'o' : 't');
+
+  readerLoadVersion(rd.ver, null);
+  document.getElementById('rd-loading').style.display = 'none';
+}
+
+function readerLoadVersion(ver, jumpTo) {
+  rd.ver = ver;
+  const model = rd.models[ver] || (rd.models[ver] = rdBuildModel(rd.texts[ver]));
+  rd.sents = model.sents;
+  rd.paras = model.paras;
+  rd.rendered = 0;
+  rd.selected = null;
+  rd.hits = [];
+  rd.hitIdx = -1;
+  document.getElementById('rd-text').innerHTML = '';
+  document.getElementById('rd-scroll').scrollTop = 0;
+  document.getElementById('rd-sentence-bar').style.display = 'none';
+
+  const both = rd.texts.o.trim() && rd.texts.t.trim();
+  document.getElementById('rd-btn-lang').style.display = both ? '' : 'none';
+  document.getElementById('rd-lang-badge').textContent = ver === 'o' ? 'O' : 'T';
+
+  readerRenderChunk(60);
+  readerSetupObserver();
+
+  const st = rd.state[ver];
+  const start = jumpTo !== null && jumpTo !== undefined ? jumpTo : (st.spot !== null ? st.spot : st.pos);
+  requestAnimationFrame(() => readerGoTo(start || 0, true));
+  readerUpdateProgress();
+}
+
+function closeReader() {
+  readerFlushSave();
+  const view = document.getElementById('reader-view');
+  view.classList.remove('open');
+  view.setAttribute('aria-hidden', 'true');
+  document.body.classList.remove('reader-open');
+  readerToggleSettings(false);
+  readerToggleSearch(false);
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta && meta.dataset.prev) { meta.content = meta.dataset.prev; delete meta.dataset.prev; }
+  if (rdObserver) rdObserver.disconnect();
+  rd = null;
+}
+
+function readerEdit() {
+  if (!rd) return;
+  const id = rd.entryId;
+  closeReader();
+  openModal(id);
+  switchEditSubTab('reader');
+}
+
+function readerToggleVersion() {
+  if (!rd) return;
+  const next = rd.ver === 'o' ? 't' : 'o';
+  if (!rd.texts[next].trim()) return;
+  const fraction = rd.sents.length ? rd.top / rd.sents.length : 0;
+  readerFlushSave();
+  rd.ver = next;
+  const targetModel = rd.models[next] || (rd.models[next] = rdBuildModel(rd.texts[next]));
+  readerLoadVersion(next, Math.floor(fraction * targetModel.sents.length));
+  showToast(next === 'o' ? 'Original' : 'Translated');
+}
+
+/* ---------- progress / last read ---------- */
+function readerPercent() {
+  if (!rd || !rd.sents.length) return 0;
+  const st = rd.state[rd.ver];
+  const idx = st.until !== null ? st.until + 1 : rd.top + 1;
+  return Math.min(100, Math.round((idx / rd.sents.length) * 100));
+}
+
+function readerUpdateProgress() {
+  if (!rd) return;
+  const total = Math.max(1, rd.sents.length);
+  const st = rd.state[rd.ver];
+  document.getElementById('rd-progress-fill').style.width = `${Math.min(100, ((rd.top + 1) / total) * 100)}%`;
+  document.getElementById('rd-progress-until').style.width = st.until !== null ? `${Math.min(100, ((st.until + 1) / total) * 100)}%` : '0%';
+  document.getElementById('rd-pct').textContent = `${readerPercent()}%`;
+}
+
+function readerQueueSave() {
+  clearTimeout(rdSaveTimer);
+  rdSaveTimer = setTimeout(readerFlushSave, 900);
+}
+
+async function readerFlushSave() {
+  clearTimeout(rdSaveTimer);
+  if (!rd || !currentUser) return;
+  rd.state[rd.ver].pos = rd.top;
+  const { error } = await db.from('app_settings').upsert({
+    id: `reader_${rd.entryId}`,
+    data: { last: rd.ver, o: rd.state.o, t: rd.state.t },
+    updated_at: new Date().toISOString()
+  });
+  if (error) console.warn('reader save:', error.message);
+}
+
+function readerOnScroll() {
+  if (!rd) return;
+  cancelAnimationFrame(rdScrollTimer);
+  rdScrollTimer = requestAnimationFrame(() => {
+    const sc = document.getElementById('rd-scroll');
+    const r = sc.getBoundingClientRect();
+    const el = document.elementFromPoint(r.left + r.width / 2, r.top + 96);
+    const s = el?.closest?.('.rd-s');
+    if (s) rd.top = Number(s.dataset.i);
+    readerUpdateProgress();
+    readerQueueSave();
+
+    const view = document.getElementById('reader-view');
+    const delta = sc.scrollTop - rdLastScrollTop;
+    if (performance.now() < (rd.quiet || 0)) {
+      rdLastScrollTop = sc.scrollTop;
+    } else if (Math.abs(delta) > 14) {
+      const hide = delta > 0 && sc.scrollTop > 120;
+      view.classList.toggle('bars-hidden', hide);
+      if (hide) readerToggleSettings(false);
+      rdLastScrollTop = sc.scrollTop;
+    }
+  });
+}
+
+function readerSeek(event) {
+  if (!rd) return;
+  const bar = document.getElementById('rd-progress');
+  const rect = bar.getBoundingClientRect();
+  const f = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+  readerGoTo(Math.floor(f * rd.sents.length), true);
+}
+
+function readerResume() {
+  if (!rd) return;
+  const st = rd.state[rd.ver];
+  readerGoTo(st.spot !== null ? st.spot : st.pos, false);
+}
+
+function readerSaveSpotTop() {
+  if (!rd) return;
+  rd.state[rd.ver].spot = rd.top;
+  readerRefreshMarks();
+  readerQueueSave();
+  showToast('Last read saved');
+}
+
+function readerRefreshMarks() {
+  if (!rd) return;
+  const st = rd.state[rd.ver];
+  document.querySelectorAll('#rd-text .rd-s').forEach(el => {
+    const i = Number(el.dataset.i);
+    el.classList.toggle('rd-read', st.until !== null && i <= st.until);
+    el.classList.toggle('rd-spot', st.spot === i);
+    el.classList.toggle('rd-sel', rd.selected === i);
+  });
+  readerUpdateProgress();
+}
+
+function readerSelect(idx) {
+  if (!rd) return;
+  rd.selected = idx;
+  document.getElementById('rd-sentence-bar').style.display = idx === null ? 'none' : 'flex';
+  readerRefreshMarks();
+  if (idx !== null) refreshIcons();
+}
+
+function readerTextClick(event) {
+  if (!rd) return;
+  const s = event.target.closest?.('.rd-s');
+  readerToggleSettings(false);
+  if (!s) {
+    readerSelect(null);
+    document.getElementById('reader-view').classList.toggle('bars-hidden');
+    return;
+  }
+  const idx = Number(s.dataset.i);
+  readerSelect(rd.selected === idx ? null : idx);
+}
+
+function readerSentenceAction(kind) {
+  if (!rd || rd.selected === null) return;
+  const idx = rd.selected;
+  const st = rd.state[rd.ver];
+  if (kind === 'spot') {
+    st.spot = st.spot === idx ? null : idx;
+    showToast(st.spot === null ? 'Last read cleared' : 'Last read here');
+  } else if (kind === 'until') {
+    if (st.until === idx) {
+      st.until = null;
+      showToast('Read mark cleared');
+    } else {
+      st.until = idx;
+      st.spot = idx;
+      showToast('Read until here');
+    }
+  } else if (kind === 'copy') {
+    const txt = rd.sents[idx].t.trim();
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(txt).then(() => showToast('Copied'));
+    return;
+  }
+  readerRefreshMarks();
+  readerQueueSave();
+}
+
+/* ---------- search ---------- */
+function readerToggleSearch(force = null) {
+  const box = document.getElementById('rd-search');
+  const show = force === null ? box.style.display === 'none' : force;
+  box.style.display = show ? 'flex' : 'none';
+  if (show) {
+    readerToggleSettings(false);
+    document.getElementById('rd-search-input').focus();
+  } else {
+    readerClearHits();
+    document.getElementById('rd-search-input').value = '';
+    document.getElementById('rd-search-count').textContent = '';
+  }
+}
+
+function readerClearHits() {
+  if (!rd) return;
+  document.querySelectorAll('#rd-text .rd-s.rd-has-hit').forEach(el => {
+    el.classList.remove('rd-has-hit');
+    el.textContent = rd.sents[Number(el.dataset.i)].t;
+  });
+  rd.hits = [];
+  rd.hitIdx = -1;
+}
+
+function readerSearch() {
+  if (!rd) return;
+  const q = document.getElementById('rd-search-input').value.trim();
+  readerClearHits();
+  const countEl = document.getElementById('rd-search-count');
+  if (q.length < 2) {
+    countEl.textContent = '';
+    return;
+  }
+  readerRenderAll();
+  const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+  rd.sents.forEach((s, i) => {
+    if (!re.test(s.t)) { re.lastIndex = 0; return; }
+    re.lastIndex = 0;
+    const el = document.querySelector(`#rd-text .rd-s[data-i="${i}"]`);
+    if (!el) return;
+    el.classList.add('rd-has-hit');
+    el.innerHTML = escapeHtml(s.t).replace(new RegExp(escapeHtml(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), m => `<mark class="rd-hit">${m}</mark>`);
+  });
+  rd.hits = [...document.querySelectorAll('#rd-text mark.rd-hit')];
+  countEl.textContent = rd.hits.length ? `1/${rd.hits.length}` : '0';
+  if (rd.hits.length) readerSearchStep(1, true);
+}
+
+function readerSearchStep(dir, first = false) {
+  if (!rd || !rd.hits.length) return;
+  if (rd.hitIdx >= 0) rd.hits[rd.hitIdx]?.classList.remove('current');
+  rd.hitIdx = first ? 0 : (rd.hitIdx + dir + rd.hits.length) % rd.hits.length;
+  const el = rd.hits[rd.hitIdx];
+  el.classList.add('current');
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  document.getElementById('rd-search-count').textContent = `${rd.hitIdx + 1}/${rd.hits.length}`;
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && document.getElementById('reader-view')?.classList.contains('open')) {
+    const settings = document.getElementById('rd-settings');
+    if (settings.style.display !== 'none') return readerToggleSettings(false);
+    if (document.getElementById('rd-search').style.display !== 'none') return readerToggleSearch(false);
+    if (rd?.selected !== null && rd?.selected !== undefined) return readerSelect(null);
+    closeReader();
+  }
+});
+
+/* ============================================================================
    18. ADD / EDIT ENTRY MODAL
    ============================================================================ */
 function switchEditSubTab(tabName) {
@@ -3963,6 +4602,8 @@ function switchEditSubTab(tabName) {
   document.getElementById('edit-panel-tracks').style.display = tabName === 'tracks' ? 'flex' : 'none';
   document.getElementById('edit-panel-ratings').style.display = tabName === 'ratings' ? 'flex' : 'none';
   document.getElementById('edit-panel-meta').style.display = tabName === 'meta' ? 'flex' : 'none';
+  const rp = document.getElementById('edit-panel-reader');
+  if (rp) rp.style.display = tabName === 'reader' ? 'flex' : 'none';
 }
 
 function toggleEntryContextMenu(event) {
@@ -4063,6 +4704,7 @@ function openModal(id = null) {
   document.getElementById('entry-modal').classList.add('active');
   syncModalScrollLock();
   refreshIcons();
+  loadEntryTextsIntoEditor(id);
 }
 
 function closeModal() {
@@ -4525,6 +5167,8 @@ async function handleSave(e) {
     ? existingEntry.metadata_json
     : {};
 
+  const textState = getEditorTextState(baseMeta);
+
   const payload = {
     title,
     category: primaryTrack.category,
@@ -4543,17 +5187,22 @@ async function handleSave(e) {
       genres,
       tags,
       review,
-      personal_notes: personalNotes
+      personal_notes: personalNotes,
+      text: textState.flags
     },
     updated_at: new Date().toISOString()
   };
 
   let error;
+  let savedId = id;
   if (id) {
     ({ error } = await db.from('media_logs').update(payload).eq('id', id));
   } else {
-    ({ error } = await db.from('media_logs').insert([payload]));
+    const res = await db.from('media_logs').insert([payload]).select('id').single();
+    error = res.error;
+    savedId = res.data?.id;
   }
+  if (!error && savedId) await persistEntryTexts(savedId, textState);
 
   btn.disabled = false;
   btn.textContent = 'Save Entry';
@@ -4579,6 +5228,7 @@ async function handleDelete() {
   }
 
   const { error } = await db.from('media_logs').delete().eq('id', id);
+  if (!error) cleanupEntryTexts([id]);
 
   if (delBtn) {
     delBtn.disabled = false;
