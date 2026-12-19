@@ -1457,13 +1457,25 @@
           <button type="button" class="rd-btn" id="rd-btn-switch" onclick="readerToggleSwitch()" title="Switch text" aria-label="Switch text" style="display:none;">
             <i data-lucide="layers"></i><span class="rd-badge" id="rd-switch-badge">1</span>
           </button>
-          <button type="button" class="rd-btn" onclick="readerSaveSpotTop()" title="Last read here (top of screen)" aria-label="Last read at top of screen"><i data-lucide="bookmark"></i></button>
         </div>
       </div>
     </div>
 
     <div class="rd-settings" id="rd-settings" style="display:none;"></div>
     <div class="rd-loading" id="rd-loading"><span>Loading...</span></div>
+  </div>
+
+  <!-- CONFIRM DIALOG -->
+  <div id="confirm-dialog" class="cd-overlay" aria-hidden="true" onclick="if(event.target===this) resolveConfirm(false)">
+    <div class="cd-card" role="alertdialog" aria-labelledby="cd-title" aria-describedby="cd-message">
+      <div class="cd-icon" id="cd-icon"><i data-lucide="trash-2"></i></div>
+      <h3 class="cd-title" id="cd-title">Are you sure?</h3>
+      <p class="cd-message" id="cd-message"></p>
+      <div class="cd-actions">
+        <button type="button" class="btn btn-ghost" id="cd-cancel" onclick="resolveConfirm(false)">Cancel</button>
+        <button type="button" class="btn btn-primary" id="cd-ok" onclick="resolveConfirm(true)">Confirm</button>
+      </div>
+    </div>
   </div>
 
   <!-- TOAST -->

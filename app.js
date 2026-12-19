@@ -2532,8 +2532,17 @@ function applySavedCustomView(viewId) {
   renderList();
 }
 
-function deleteSavedCustomView(viewId, event) {
+async function deleteSavedCustomView(viewId, event) {
   event.stopPropagation();
+  const view = savedLibraryViews.find(v => v.id === viewId);
+  const ok = await askConfirm({
+    title: 'Delete this view?',
+    message: view ? `"${view.name}" will be removed from your saved views.` : '',
+    confirmLabel: 'Delete',
+    danger: true,
+    icon: 'bookmark-x'
+  });
+  if (!ok) return;
   savedLibraryViews = savedLibraryViews.filter(v => v.id !== viewId);
   persistSavedViews();
   if (activeQuickFilterId === viewId) {
@@ -3961,7 +3970,10 @@ function openEditFromDetail(id) {
    READER (named texts, one Last Read per text, search, appearance)
    Text lives in app_settings rows: text_<entryId> and reader_<entryId>
    ============================================================================ */
-const READER_DEFAULTS = { font: 'lora', size: 19, lh: 'normal', align: 'left', margin: 'normal', theme: 'night' };
+const READER_DEFAULTS = { font: 'lora', size: 19, lh: 'normal', para: 'normal', track: 'normal', align: 'left', margin: 'normal', theme: 'night', indent: false, bold: false, hyph: false, fade: 'med', bright: 100, autohide: true, awake: false };
+const READER_PARA = { tight: '0.35em', normal: '0.85em', wide: '1.5em' };
+const READER_TRACK = { tight: '-0.012em', normal: '0em', wide: '0.03em' };
+const READER_FADE = { off: 1, light: 0.75, med: 0.6, strong: 0.4 };
 const READER_FONTS = {
   lora: "'Lora', Georgia, 'Times New Roman', serif",
   georgia: "Georgia, 'Times New Roman', serif",
@@ -4104,10 +4116,19 @@ function clearReaderText(btn) {
   onReaderTextInput();
 }
 
-function removeReaderCard(btn) {
+async function removeReaderCard(btn) {
   const card = btn.closest('.rd-card');
   const has = card.querySelector('.rd-textarea').value.trim().length > 0;
-  if (has && !confirm('Delete this text?')) return;
+  const name = card.querySelector('.rd-name').value.trim();
+  if (has) {
+    const ok = await askConfirm({
+      title: 'Delete this text?',
+      message: `${name ? `"${name}" will` : 'It will'} be removed when you save the entry.`,
+      confirmLabel: 'Delete',
+      danger: true
+    });
+    if (!ok) return;
+  }
   card.remove();
   readerTextDirty = true;
   updateReaderEmptyHint();
@@ -4210,7 +4231,6 @@ function rdSentenceHtml(idx) {
   const st = rdState();
   const cls = ['rd-s'];
   if (st.last !== null && idx <= st.last) cls.push('rd-read');
-  if (st.last === idx) cls.push('rd-spot');
   if (rd.selected === idx) cls.push('rd-sel');
   return `<span class="${cls.join(' ')}" data-i="${idx}">${escapeHtml(rd.sents[idx].t)}</span>`;
 }
@@ -4235,10 +4255,63 @@ function applyReaderPrefs() {
   s.setProperty('--rd-font', READER_FONTS[p.font] || READER_FONTS.lora);
   s.setProperty('--rd-size', `${Math.min(34, Math.max(13, Number(p.size) || 19))}px`);
   s.setProperty('--rd-lh', READER_LH[p.lh] || 1.75);
+  s.setProperty('--rd-para', READER_PARA[p.para] || READER_PARA.normal);
+  s.setProperty('--rd-track', READER_TRACK[p.track] || '0em');
+  s.setProperty('--rd-indent', p.indent === true || p.indent === 'true' ? '1.5em' : '0');
+  s.setProperty('--rd-weight', p.bold === true || p.bold === 'true' ? '600' : '400');
+  s.setProperty('--rd-hyph', p.hyph === true || p.hyph === 'true' ? 'auto' : 'manual');
+  s.setProperty('--rd-read-op', READER_FADE[p.fade] ?? 0.6);
+  s.setProperty('--rd-bright', `${Math.min(100, Math.max(35, Number(p.bright) || 100)) / 100}`);
   s.setProperty('--rd-align', p.align === 'justify' ? 'justify' : (p.align === 'center' ? 'center' : 'left'));
   s.setProperty('--rd-pad', READER_MARGIN[p.margin] || '22px');
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta && view.classList.contains('open')) meta.dataset.prev = meta.dataset.prev || meta.content, meta.content = th.bg;
+  if (meta && view.classList.contains('open')) {
+    meta.dataset.prev = meta.dataset.prev || meta.content;
+    meta.content = th.bg;
+  }
+  readerApplyAwake();
+}
+
+let rdWakeLock = null;
+
+async function readerApplyAwake() {
+  try {
+    const want = Boolean(rd) && (readerPrefs().awake === true || readerPrefs().awake === 'true');
+    if (want && 'wakeLock' in navigator && document.visibilityState === 'visible') {
+      if (!rdWakeLock) {
+        rdWakeLock = await navigator.wakeLock.request('screen');
+        rdWakeLock.addEventListener('release', () => { rdWakeLock = null; });
+      }
+    } else if (rdWakeLock) {
+      await rdWakeLock.release();
+      rdWakeLock = null;
+    }
+  } catch {}
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') readerApplyAwake();
+});
+
+function readerToggleOpt(key) {
+  const cur = readerPrefs()[key];
+  readerSet(key, !(cur === true || cur === 'true'));
+}
+
+function readerResetPrefs() {
+  webCfg.reader = { ...READER_DEFAULTS };
+  queueCloudSave(CLOUD_ROW_WEB);
+  const keep = rd ? rd.top : 0;
+  applyReaderPrefs();
+  renderReaderSettings();
+  if (rd) requestAnimationFrame(() => readerGoTo(keep, true));
+  showToast('Reader reset');
+}
+
+function readerSetBright(value) {
+  webCfg.reader = { ...readerPrefs(), bright: Number(value) };
+  queueCloudSave(CLOUD_ROW_WEB);
+  applyReaderPrefs();
 }
 
 function readerStepSize(delta) {
@@ -4246,43 +4319,59 @@ function readerStepSize(delta) {
   readerSet('size', Math.min(34, Math.max(13, (Number(p.size) || 19) + delta)));
 }
 
+RD_SVG.para = {
+  tight: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 5h14M5 8.5h10M5 12.5h14M5 16h10"/></svg>',
+  normal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 4.5h14M5 8h10M5 14h14M5 17.5h10"/></svg>',
+  wide: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 3.5h14M5 7h10M5 16h14M5 19.5h10"/></svg>'
+};
+RD_SVG.indent = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 6h10M4 6h2M4 10h16M4 14h16M4 18h10"/></svg>';
+RD_SVG.hyph = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h8M16 12h4M4 17h16M12 12h4"/></svg>';
+RD_SVG.autohide = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16M4 19h16M12 9v6M9 12l3-3 3 3"/></svg>';
+RD_SVG.awake = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></svg>';
+RD_SVG.reset = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5"/></svg>';
+
 function renderReaderSettings() {
   const el = document.getElementById('rd-settings');
   if (!el) return;
   const p = readerPrefs();
+  const on = key => p[key] === true || p[key] === 'true';
   const opt = (key, val, inner, style = '', title = '') =>
     `<button type="button" class="rd-opt ${String(p[key]) === String(val) ? 'active' : ''}" style="${style}" title="${title}" aria-label="${title || val}" onclick="readerSet('${key}','${val}')">${inner}</button>`;
+  const tog = (key, inner, title) =>
+    `<button type="button" class="rd-opt ${on(key) ? 'active' : ''}" title="${title}" aria-label="${title}" aria-pressed="${on(key)}" onclick="readerToggleOpt('${key}')">${inner}</button>`;
+  const row = (label, body) => `<div class="rd-set-group"><span class="rd-set-label">${label}</span>${body}</div>`;
 
   el.innerHTML = `
-    <div class="rd-set-row">
-      <div class="rd-opts">
-        ${Object.keys(READER_FONTS).map(f => opt('font', f, 'Aa', `font-family:${READER_FONTS[f]};`, f)).join('')}
-      </div>
-    </div>
-    <div class="rd-set-row">
+    ${row('Font', `<div class="rd-opts">${Object.keys(READER_FONTS).map(f => opt('font', f, 'Aa', `font-family:${READER_FONTS[f]};`, f)).join('')}</div>`)}
+    ${row('Size', `
       <div class="rd-opts size">
         <button type="button" class="rd-opt" onclick="readerStepSize(-1)" aria-label="Smaller"><span style="font-size:12px;font-weight:700;">A</span></button>
         <span class="rd-size-val">${p.size}</span>
         <button type="button" class="rd-opt" onclick="readerStepSize(1)" aria-label="Larger"><span style="font-size:20px;font-weight:700;">A</span></button>
-      </div>
-    </div>
-    <div class="rd-set-row">
-      <div class="rd-opts">${Object.keys(RD_SVG.lh).map(k => opt('lh', k, RD_SVG.lh[k], '', 'Line spacing')).join('')}</div>
-    </div>
-    <div class="rd-set-row">
-      <div class="rd-opts">${Object.keys(RD_SVG.align).map(k => opt('align', k, RD_SVG.align[k], '', 'Align')).join('')}</div>
-    </div>
-    <div class="rd-set-row">
-      <div class="rd-opts">${Object.keys(RD_SVG.margin).map(k => opt('margin', k, RD_SVG.margin[k], '', 'Margins')).join('')}</div>
-    </div>
-    <div class="rd-set-row">
-      <div class="rd-opts">
-        ${Object.keys(READER_THEMES).map(k => {
-          const th = READER_THEMES[k];
-          return `<button type="button" class="rd-opt rd-swatch ${p.theme === k ? 'active' : ''}" style="background:${th.bg};color:${th.fg};border-color:${p.theme === k ? th.fg : 'rgba(128,128,128,.45)'};" title="${k}" aria-label="${k} theme" onclick="readerSet('theme','${k}')">A</button>`;
-        }).join('')}
-      </div>
-    </div>
+      </div>`)}
+    ${row('Line spacing', `<div class="rd-opts">${Object.keys(RD_SVG.lh).map(k => opt('lh', k, RD_SVG.lh[k], '', 'Line spacing')).join('')}</div>`)}
+    ${row('Paragraph spacing', `<div class="rd-opts">${Object.keys(RD_SVG.para).map(k => opt('para', k, RD_SVG.para[k], '', 'Paragraph spacing')).join('')}</div>`)}
+    ${row('Letter spacing', `<div class="rd-opts">${[['tight', '-0.02em'], ['normal', '0'], ['wide', '0.06em']].map(([k, ls]) => opt('track', k, 'Abc', `letter-spacing:${ls};font-size:14px;`, 'Letter spacing')).join('')}</div>`)}
+    ${row('Align', `<div class="rd-opts">${Object.keys(RD_SVG.align).map(k => opt('align', k, RD_SVG.align[k], '', 'Align')).join('')}</div>`)}
+    ${row('Margins', `<div class="rd-opts">${Object.keys(RD_SVG.margin).map(k => opt('margin', k, RD_SVG.margin[k], '', 'Margins')).join('')}</div>`)}
+    ${row('Style', `<div class="rd-opts">
+      ${tog('indent', RD_SVG.indent, 'First-line indent')}
+      ${tog('bold', '<span style="font-weight:800;">B</span>', 'Bold text')}
+      ${tog('hyph', RD_SVG.hyph, 'Hyphenation')}
+    </div>`)}
+    ${row('Read text', `<div class="rd-opts">${Object.keys(READER_FADE).map(k => opt('fade', k, 'A', `opacity:${Math.max(READER_FADE[k], 0.35)};font-weight:700;`, k === 'off' ? 'No fade' : `${k} fade`)).join('')}</div>`)}
+    ${row('Brightness', `<input type="range" class="rd-range" min="35" max="100" step="1" value="${Math.min(100, Math.max(35, Number(p.bright) || 100))}" oninput="readerSetBright(this.value)" aria-label="Brightness">`)}
+    ${row('Theme', `<div class="rd-opts">
+      ${Object.keys(READER_THEMES).map(k => {
+        const th = READER_THEMES[k];
+        return `<button type="button" class="rd-opt rd-swatch ${p.theme === k ? 'active' : ''}" style="background:${th.bg};color:${th.fg};border-color:${p.theme === k ? th.fg : 'rgba(128,128,128,.45)'};" title="${k}" aria-label="${k} theme" onclick="readerSet('theme','${k}')">A</button>`;
+      }).join('')}
+    </div>`)}
+    ${row('Options', `<div class="rd-opts">
+      ${tog('autohide', RD_SVG.autohide, 'Hide bars while scrolling')}
+      ${tog('awake', RD_SVG.awake, 'Keep screen on')}
+      <button type="button" class="rd-opt" title="Reset" aria-label="Reset reader settings" onclick="readerResetPrefs()">${RD_SVG.reset}</button>
+    </div>`)}
   `;
 }
 
@@ -4445,6 +4534,7 @@ async function openReader(id) {
 
   readerLoadText(rd.cur, null);
   document.getElementById('rd-loading').style.display = 'none';
+  readerApplyAwake();
 }
 
 function readerLoadText(index, jumpTo) {
@@ -4487,6 +4577,7 @@ function closeReader() {
   if (meta && meta.dataset.prev) { meta.content = meta.dataset.prev; delete meta.dataset.prev; }
   if (rdObserver) rdObserver.disconnect();
   rd = null;
+  readerApplyAwake();
 }
 
 function readerEdit() {
@@ -4577,7 +4668,8 @@ function readerOnScroll() {
     if (performance.now() < (rd.quiet || 0)) {
       rdLastScrollTop = sc.scrollTop;
     } else if (Math.abs(delta) > 14) {
-      const hide = delta > 0 && sc.scrollTop > 120;
+      const auto = readerPrefs().autohide;
+      const hide = (auto === true || auto === 'true') && delta > 0 && sc.scrollTop > 120;
       view.classList.toggle('bars-hidden', hide);
       if (hide) { readerToggleSettings(false); readerToggleSwitch(false); }
       rdLastScrollTop = sc.scrollTop;
@@ -4606,7 +4698,6 @@ function readerRefreshMarks() {
   document.querySelectorAll('#rd-text .rd-s').forEach(el => {
     const i = Number(el.dataset.i);
     el.classList.toggle('rd-read', st.last !== null && i <= st.last);
-    el.classList.toggle('rd-spot', st.last === i);
     el.classList.toggle('rd-sel', rd.selected === i);
   });
   readerUpdateProgress();
@@ -5065,10 +5156,63 @@ function onTrackNumbersChanged(uid) {
   }
 }
 
-function removeTrackRow(btn) {
+/* ---------- custom confirm dialog (replaces the browser's default one) ---------- */
+let cdResolve = null;
+
+function askConfirm({ title = 'Are you sure?', message = '', confirmLabel = 'Confirm', cancelLabel = 'Cancel', danger = false, icon = null } = {}) {
+  return new Promise(resolve => {
+    if (cdResolve) cdResolve(false);
+    cdResolve = resolve;
+    const dlg = document.getElementById('confirm-dialog');
+    document.getElementById('cd-title').textContent = title;
+    const msg = document.getElementById('cd-message');
+    msg.textContent = message;
+    msg.style.display = message ? '' : 'none';
+    const ok = document.getElementById('cd-ok');
+    ok.textContent = confirmLabel;
+    ok.className = `btn ${danger ? 'btn-danger' : 'btn-primary'}`;
+    document.getElementById('cd-cancel').textContent = cancelLabel;
+    const iconWrap = document.getElementById('cd-icon');
+    iconWrap.className = `cd-icon ${danger ? 'danger' : ''}`;
+    iconWrap.innerHTML = `<i data-lucide="${icon || (danger ? 'trash-2' : 'help-circle')}"></i>`;
+    dlg.classList.add('open');
+    dlg.setAttribute('aria-hidden', 'false');
+    refreshIcons();
+    setTimeout(() => document.getElementById('cd-cancel').focus(), 30);
+  });
+}
+
+function resolveConfirm(value) {
+  const dlg = document.getElementById('confirm-dialog');
+  dlg.classList.remove('open');
+  dlg.setAttribute('aria-hidden', 'true');
+  const r = cdResolve;
+  cdResolve = null;
+  if (r) r(Boolean(value));
+}
+
+document.addEventListener('keydown', e => {
+  if (!document.getElementById('confirm-dialog')?.classList.contains('open')) return;
+  if (e.key === 'Escape') { e.stopPropagation(); resolveConfirm(false); }
+  else if (e.key === 'Enter' && document.activeElement?.id !== 'cd-cancel') resolveConfirm(true);
+}, true);
+
+async function removeTrackRow(btn) {
   const container = document.getElementById('tracks-container');
-  if (container.children.length <= 1) return showToast('At least one format track is required.');
-  btn.closest('.track-card').remove();
+  if (container.children.length <= 1) return showToast('At least one part is required.');
+  const card = btn.closest('.track-card');
+  const prog = Number(card.querySelector('.t-prog')?.value) || 0;
+  const dated = Boolean(card.querySelector('.t-start')?.value || card.querySelector('.t-finish')?.value);
+  if (prog > 0 || dated) {
+    const ok = await askConfirm({
+      title: 'Remove this part?',
+      message: 'Its progress and dates will be lost when you save.',
+      confirmLabel: 'Remove',
+      danger: true
+    });
+    if (!ok) return;
+  }
+  card.remove();
 }
 
 /* ============================================================================
@@ -5131,8 +5275,19 @@ function addRatingGroup(group = {}) {
   refreshIcons();
 }
 
-function removeRatingGroupCard(btn) {
-  btn.closest('.sg-group-card').remove();
+async function removeRatingGroupCard(btn) {
+  const card = btn.closest('.sg-group-card');
+  const hasScores = [...card.querySelectorAll('.sg-edit-cell input')].some(i => String(i.value).trim() !== '');
+  if (hasScores) {
+    const ok = await askConfirm({
+      title: 'Remove this group?',
+      message: 'Its unit scores will be lost when you save.',
+      confirmLabel: 'Remove',
+      danger: true
+    });
+    if (!ok) return;
+  }
+  card.remove();
   updateGroupMoveButtons();
 }
 
@@ -7075,6 +7230,14 @@ async function deleteNote() {
   const id = document.getElementById('note-id').value;
   if (!id) return;
 
+  const ok = await askConfirm({
+    title: 'Delete this note?',
+    message: 'This cannot be undone.',
+    confirmLabel: 'Delete',
+    danger: true
+  });
+  if (!ok) return;
+
   const { error } = await db.from('notes').delete().eq('id', id);
   if (error) {
     showToast(`Failed to delete note: ${error.message}`);
@@ -7140,6 +7303,14 @@ async function importBackup(fileInput) {
         }
       };
     });
+
+    const okImport = await askConfirm({
+      title: `Import ${cleanRows.length} ${cleanRows.length === 1 ? 'entry' : 'entries'}?`,
+      message: 'They will be added to your library.',
+      confirmLabel: 'Import',
+      icon: 'download'
+    });
+    if (!okImport) return;
 
     const { error } = await db.from('media_logs').insert(cleanRows);
     if (error) {
@@ -7483,10 +7654,18 @@ function setActiveAiProvider(id) {
   renderAiChat();
 }
 
-function deleteAiProvider(id) {
+async function deleteAiProvider(id) {
   if (!currentUser) return showToast('Sign in required.');
   const p = getProviders().find(x => x.id === id);
-  if (!p || !confirm(`Remove provider "${p.name}"? Its API key will be deleted.`)) return;
+  if (!p) return;
+  const ok = await askConfirm({
+    title: `Remove ${p.name}?`,
+    message: 'Its API key will be deleted from your account.',
+    confirmLabel: 'Remove',
+    danger: true,
+    icon: 'plug-zap'
+  });
+  if (!ok) return;
   integrations.ai_providers = getProviders().filter(x => x.id !== id);
   if (webCfg.ai.active === id) webCfg.ai.active = integrations.ai_providers[0]?.id || '';
   queueCloudSave(CLOUD_ROW_INTEGRATIONS);
@@ -7682,7 +7861,17 @@ function useQuickPrompt(text) {
   handleAiSubmit(new Event('submit'));
 }
 
-function clearAiChat() {
+async function clearAiChat() {
+  if (aiMessages.length) {
+    const ok = await askConfirm({
+      title: 'Start a new chat?',
+      message: 'The current conversation will be cleared.',
+      confirmLabel: 'Clear',
+      danger: true,
+      icon: 'square-pen'
+    });
+    if (!ok) return;
+  }
   aiMessages = [];
   renderAiChat();
   queueChatSave();
