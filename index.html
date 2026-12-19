@@ -51,7 +51,14 @@
         <button type="button" class="icon-close-btn" onclick="toggleNavDrawer(false)" aria-label="Close menu"><i data-lucide="x"></i></button>
       </div>
 
-      <nav class="nav-drawer-list" id="drawer-nav"></nav>
+      <nav class="nav-drawer-list">
+        <button type="button" class="drawer-item active" data-page="home" onclick="drawerGo('home')"><i data-lucide="layout-dashboard"></i><span>Dashboard</span></button>
+        <button type="button" class="drawer-item" data-page="list" onclick="drawerGo('list')"><i data-lucide="library"></i><span>Library</span><span id="drawer-total-badge" class="nav-count">0</span></button>
+        <button type="button" class="drawer-item" data-page="stats" onclick="drawerGo('stats')"><i data-lucide="bar-chart-3"></i><span>Analytics</span></button>
+        <button type="button" class="drawer-item" data-page="notes" onclick="drawerGo('notes')"><i data-lucide="notebook-pen"></i><span>Notes &amp; Posts</span><span id="drawer-notes-badge" class="nav-count">0</span></button>
+        <button type="button" class="drawer-item" data-page="ai" onclick="drawerGo('ai')"><i data-lucide="sparkles"></i><span>AI Assistant</span></button>
+        <button type="button" class="drawer-item" data-page="settings" onclick="drawerGo('settings')"><i data-lucide="settings"></i><span>Settings</span></button>
+      </nav>
 
       <div class="nav-drawer-foot">
         <button type="button" id="drawer-auth-btn" class="btn btn-ghost" onclick="drawerAuthAction()">
@@ -79,7 +86,37 @@
         </button>
       </div>
 
-      <nav class="sidebar-nav" id="sidebar-nav"></nav>
+      <nav class="sidebar-nav">
+        <div class="sidebar-section-label">Workspace</div>
+        <button type="button" class="nav-item active" data-page="home" onclick="switchPage('home')">
+          <i data-lucide="layout-dashboard"></i>
+          <span>Dashboard</span>
+        </button>
+        <button type="button" class="nav-item" data-page="list" onclick="switchPage('list')">
+          <i data-lucide="library"></i>
+          <span>Library</span>
+          <span id="total-badge" class="nav-count">0</span>
+        </button>
+        <button type="button" class="nav-item" data-page="stats" onclick="switchPage('stats')">
+          <i data-lucide="bar-chart-3"></i>
+          <span>Analytics</span>
+        </button>
+        <button type="button" class="nav-item" data-page="notes" onclick="switchPage('notes')">
+          <i data-lucide="notebook-pen"></i>
+          <span>Notes &amp; Posts</span>
+          <span id="notes-badge" class="nav-count">0</span>
+        </button>
+
+        <div class="sidebar-section-label">Tools</div>
+        <button type="button" class="nav-item" data-page="ai" onclick="switchPage('ai')">
+          <i data-lucide="sparkles"></i>
+          <span>AI Assistant</span>
+        </button>
+        <button type="button" class="nav-item" data-page="settings" onclick="switchPage('settings')">
+          <i data-lucide="settings"></i>
+          <span>Settings</span>
+        </button>
+      </nav>
 
       <div class="sidebar-footer">
         <div class="sidebar-mini-summary" id="sidebar-mini-summary">
@@ -389,88 +426,6 @@
       </section>
 
       <!-- PAGE 6: SETTINGS -->
-      <!-- PAGE: TASKS -->
-      <section id="page-tasks" class="page">
-        <div class="page-head-bar">
-          <div>
-            <h2 class="page-heading">Tasks</h2>
-            <p class="page-subheading" id="tasks-summary">Plan and finish what matters</p>
-          </div>
-          <div class="page-head-controls">
-            <button type="button" class="btn btn-ghost btn-sm" onclick="clearDoneTasks()" title="Remove finished tasks">
-              <i data-lucide="eraser"></i>
-              <span>Clear done</span>
-            </button>
-          </div>
-        </div>
-
-        <div class="mod-card">
-          <input type="text" id="task-input" class="input" placeholder="Add a task..." maxlength="140" onkeydown="if(event.key==='Enter') addTask()">
-          <div class="mod-add-row three">
-            <div id="task-due-wrap"></div>
-            <div class="bx-seg" id="task-prio-seg">
-              <button type="button" class="bx-seg-btn" data-val="1" onclick="setTaskPrio(1)">Low</button>
-              <button type="button" class="bx-seg-btn active" data-val="2" onclick="setTaskPrio(2)">Med</button>
-              <button type="button" class="bx-seg-btn" data-val="3" onclick="setTaskPrio(3)">High</button>
-            </div>
-            <button type="button" class="btn btn-primary mod-add-btn" onclick="addTask()" aria-label="Add task"><i data-lucide="plus"></i></button>
-          </div>
-        </div>
-
-        <div class="mod-filter" id="task-filter">
-          <button type="button" class="quick-pill active" data-f="all" onclick="setTaskFilter('all')">All</button>
-          <button type="button" class="quick-pill" data-f="open" onclick="setTaskFilter('open')">Open</button>
-          <button type="button" class="quick-pill" data-f="done" onclick="setTaskFilter('done')">Done</button>
-        </div>
-        <div id="tasks-list" class="mod-list"></div>
-      </section>
-
-      <!-- PAGE: HABITS -->
-      <section id="page-habits" class="page">
-        <div class="page-head-bar">
-          <div>
-            <h2 class="page-heading">Habits</h2>
-            <p class="page-subheading" id="habits-summary">Small things, done every day</p>
-          </div>
-        </div>
-
-        <div class="mod-card">
-          <div class="mod-add-row two">
-            <input type="text" id="habit-input" class="input" placeholder="New habit (e.g. Read 20 pages)" maxlength="60" onkeydown="if(event.key==='Enter') addHabit()">
-            <button type="button" class="btn btn-primary mod-add-btn" onclick="addHabit()" aria-label="Add habit"><i data-lucide="plus"></i></button>
-          </div>
-        </div>
-        <div id="habits-list" class="mod-list"></div>
-      </section>
-
-      <!-- PAGE: LINKS -->
-      <section id="page-links" class="page">
-        <div class="page-head-bar">
-          <div>
-            <h2 class="page-heading">Links</h2>
-            <p class="page-subheading" id="links-summary">Save pages worth coming back to</p>
-          </div>
-        </div>
-
-        <div class="mod-card">
-          <div class="mod-add-row two">
-            <input type="url" id="link-url" class="input" placeholder="Paste a link" autocomplete="off" autocapitalize="off" onkeydown="if(event.key==='Enter') addLink()">
-            <button type="button" class="btn btn-primary mod-add-btn" onclick="addLink()" aria-label="Save link"><i data-lucide="plus"></i></button>
-          </div>
-          <div class="mod-add-row pair">
-            <input type="text" id="link-title" class="input" placeholder="Title (optional)" maxlength="80">
-            <input type="text" id="link-tag" class="input" placeholder="Tag" maxlength="24" onkeydown="if(event.key==='Enter') addLink()">
-          </div>
-        </div>
-
-        <div class="search-wrap mod-search">
-          <i data-lucide="search" class="input-icon"></i>
-          <input type="text" id="link-search" class="input" placeholder="Search links..." oninput="renderLinks()" autocomplete="off">
-        </div>
-        <div class="mod-filter" id="link-tags"></div>
-        <div id="links-list" class="mod-list"></div>
-      </section>
-
       <section id="page-settings" class="page">
         <div class="page-head-bar">
           <div>
@@ -484,10 +439,6 @@
             <button type="button" class="settings-tab-btn active" data-settab="general" onclick="switchSettingsTab('general')">
               <i data-lucide="sliders"></i>
               <span>General &amp; Display</span>
-            </button>
-            <button type="button" class="settings-tab-btn" data-settab="modules" onclick="switchSettingsTab('modules')">
-              <i data-lucide="layout-grid"></i>
-              <span>Modules</span>
             </button>
             <button type="button" id="tab-btn-prefs" class="settings-tab-btn" style="display:none;" data-settab="prefs" onclick="switchSettingsTab('prefs')">
               <i data-lucide="palette"></i>
@@ -577,6 +528,27 @@
               </div>
 
               <div class="settings-subsection">
+                <div class="row-between">
+                  <div>
+                    <h4>Bottom bar</h4>
+                    <p class="muted">Quick buttons at the bottom of the screen. Pick 2 to 5.</p>
+                  </div>
+                  <label class="switch" title="Show bottom bar">
+                    <input type="checkbox" id="bn-enabled" onchange="setBottomNavOption('enabled', this.checked)">
+                    <span class="switch-track"></span>
+                  </label>
+                </div>
+                <div id="bn-items" class="bn-setting-grid"></div>
+                <div class="row-between">
+                  <span class="muted">Show labels under icons</span>
+                  <label class="switch" title="Show labels">
+                    <input type="checkbox" id="bn-labels" onchange="setBottomNavOption('labels', this.checked)">
+                    <span class="switch-track"></span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="settings-subsection">
                 <div>
                   <h4>Default Library &amp; Statistics Preferences</h4>
                   <p class="muted">Control how Library and Analytics open by default</p>
@@ -636,16 +608,6 @@
           </div>
 
           <!-- TAB 2: GRAPH & DURATIONS PREFERENCES (ADMIN DB SYNC) -->
-          <div id="settings-panel-modules" class="settings-panel">
-            <div class="settings-card">
-              <div>
-                <h3>Modules</h3>
-                <p class="muted">Turn extra spaces on or off. Library, Analytics, Notes and AI are always on.</p>
-              </div>
-              <div id="modules-list" class="meta-grid"></div>
-            </div>
-          </div>
-
           <div id="settings-panel-prefs" class="settings-panel">
             <form onsubmit="savePreferences(event)" class="settings-card">
               <div class="row-between">
@@ -997,6 +959,9 @@
       </div>
     </div>
   </div>
+
+  <!-- BOTTOM NAVIGATION (configurable) -->
+  <nav id="bottom-nav" class="bottom-nav" aria-label="Quick navigation"></nav>
 
   <!-- BACK TO TOP -->
   <button type="button" id="btn-back-to-top" class="back-to-top-btn" onclick="scrollToTop()" aria-label="Scroll to Top" title="Back to Top">

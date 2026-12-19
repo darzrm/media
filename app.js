@@ -111,7 +111,6 @@ const GRAPH_COLOR_PRESETS = {
 };
 
 const DASHBOARD_WIDGETS_META = [
-  { id: 'spaces', label: 'Spaces' },
   { id: 'kpis', label: 'Archive KPI Summary' },
   { id: 'shortcuts', label: 'Quick Shortcuts' },
   { id: 'active', label: 'Currently Watching / Reading' },
@@ -127,7 +126,6 @@ const DEFAULT_LOCAL_UI = {
   defaultSort: 'rating',
   defaultStreakMin: 9.0,
   widgets: {
-    spaces: true,
     kpis: true,
     shortcuts: true,
     active: true,
@@ -401,9 +399,8 @@ async function loadCloudConfig() {
 }
 
 function onCloudConfigApplied() {
-  renderNavigation();
-  renderModulesSettings();
-  loadModules();
+  renderBottomNav();
+  renderBottomNavSettings();
   if (typeof initAiSettingsUi === 'function') initAiSettingsUi();
   if (typeof renderMetaSettings === 'function') renderMetaSettings();
   if (typeof renderMetaSourceOptions === 'function') renderMetaSourceOptions();
@@ -632,8 +629,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   applyLocalUiPrefs();
   initPwaSupport();
   applySiteIdentity();
-  initModules();
-  renderNavigation();
+  renderBottomNav();
+  renderBottomNavSettings();
   renderOverallRatingPickerButtons(null);
   refreshIcons();
   initScrollToTopListener();
@@ -758,6 +755,87 @@ function toggleNavDrawer(open) {
   if (open) refreshIcons();
 }
 
+/* ============================================================================
+   BOTTOM NAVIGATION (the three-line menu stays; these are quick buttons)
+   ============================================================================ */
+const BOTTOM_NAV_PAGES = [
+  { id: 'home', label: 'Home', icon: 'layout-dashboard' },
+  { id: 'list', label: 'Library', icon: 'library' },
+  { id: 'stats', label: 'Stats', icon: 'bar-chart-3' },
+  { id: 'notes', label: 'Notes', icon: 'notebook-pen' },
+  { id: 'ai', label: 'AI', icon: 'sparkles' },
+  { id: 'settings', label: 'Settings', icon: 'settings' }
+];
+const BOTTOM_NAV_DEFAULT = { enabled: true, items: ['home', 'list', 'stats', 'notes', 'ai'], labels: true };
+
+function bottomNavCfg() {
+  const c = { ...BOTTOM_NAV_DEFAULT, ...(webCfg.bottomNav || {}) };
+  c.items = (Array.isArray(c.items) ? c.items : BOTTOM_NAV_DEFAULT.items).filter(id => BOTTOM_NAV_PAGES.some(p => p.id === id));
+  return c;
+}
+
+function renderBottomNav() {
+  const nav = document.getElementById('bottom-nav');
+  if (!nav) return;
+  const cfg = bottomNavCfg();
+  const pages = BOTTOM_NAV_PAGES.filter(p => cfg.items.includes(p.id));
+  const show = cfg.enabled && pages.length > 0;
+  document.body.classList.toggle('has-bottom-nav', show);
+  nav.classList.toggle('icons-only', !cfg.labels);
+  nav.innerHTML = show ? pages.map(p => `
+    <button type="button" class="bn-item ${activePage === p.id ? 'active' : ''}" data-page="${p.id}" onclick="bottomNavGo('${p.id}')" aria-label="${p.label}">
+      <i data-lucide="${p.icon}"></i>
+      <span class="bn-label">${p.label}</span>
+    </button>`).join('') : '';
+  refreshIcons();
+}
+
+function bottomNavGo(page) {
+  switchPage(page);
+  window.scrollTo({ top: 0 });
+}
+
+function saveBottomNav(patch) {
+  webCfg.bottomNav = { ...bottomNavCfg(), ...patch };
+  queueCloudSave(CLOUD_ROW_WEB);
+  renderBottomNav();
+  renderBottomNavSettings();
+}
+
+function setBottomNavOption(key, value) {
+  saveBottomNav({ [key]: value });
+}
+
+function toggleBottomNavItem(id) {
+  const cfg = bottomNavCfg();
+  let items = [...cfg.items];
+  if (items.includes(id)) {
+    if (items.length <= 2) return showToast('Keep at least 2 items.');
+    items = items.filter(x => x !== id);
+  } else {
+    if (items.length >= 5) return showToast('Up to 5 items.');
+    items.push(id);
+  }
+  items = BOTTOM_NAV_PAGES.map(p => p.id).filter(x => items.includes(x));
+  saveBottomNav({ items });
+}
+
+function renderBottomNavSettings() {
+  const grid = document.getElementById('bn-items');
+  if (!grid) return;
+  const cfg = bottomNavCfg();
+  grid.innerHTML = BOTTOM_NAV_PAGES.map(p => `
+    <button type="button" class="bn-opt ${cfg.items.includes(p.id) ? 'active' : ''}" onclick="toggleBottomNavItem('${p.id}')" aria-pressed="${cfg.items.includes(p.id)}">
+      <i data-lucide="${p.icon}"></i>
+      <span>${p.label}</span>
+    </button>`).join('');
+  const en = document.getElementById('bn-enabled');
+  const lb = document.getElementById('bn-labels');
+  if (en) en.checked = cfg.enabled;
+  if (lb) lb.checked = cfg.labels;
+  refreshIcons();
+}
+
 function drawerGo(page) {
   toggleNavDrawer(false);
   switchPage(page);
@@ -784,541 +862,12 @@ function syncDrawerAuth() {
   refreshIcons();
 }
 
-/* ============================================================================
-   NAVIGATION GROUPS + EXTRA MODULES (Tasks, Habits, Links)
-   ============================================================================ */
-const NAV_GROUPS = [
-  { id: 'media', label: 'Media', icon: 'film', pages: [
-    { id: 'list', label: 'Library', icon: 'library', badge: 'total' },
-    { id: 'stats', label: 'Analytics', icon: 'bar-chart-3' }
-  ] },
-  { id: 'writing', label: 'Writing', icon: 'pen-line', pages: [
-    { id: 'notes', label: 'Notes', icon: 'notebook-pen', badge: 'notes' },
-    { id: 'ai', label: 'AI Assistant', icon: 'sparkles' }
-  ] },
-  { id: 'productivity', label: 'Productivity', icon: 'list-checks', pages: [
-    { id: 'tasks', label: 'Tasks', icon: 'check-square', module: 'tasks', badge: 'tasks' },
-    { id: 'habits', label: 'Habits', icon: 'repeat', module: 'habits' }
-  ] },
-  { id: 'resources', label: 'Resources', icon: 'bookmark', pages: [
-    { id: 'links', label: 'Links', icon: 'link', module: 'links', badge: 'links' }
-  ] }
-];
-
-const MODULE_META = [
-  { id: 'tasks', label: 'Tasks', icon: 'check-square', desc: 'To-do list with due dates' },
-  { id: 'habits', label: 'Habits', icon: 'repeat', desc: 'Daily check-ins and streaks' },
-  { id: 'links', label: 'Links', icon: 'link', desc: 'Saved pages with tags' }
-];
-
-const mods = { tasks: [], habits: [], links: [] };
-let modsLoaded = false;
-const modTimers = {};
-let taskFilter = 'all';
-let taskPrio = 2;
-let linkTagFilter = 'all';
-
-function moduleEnabled(id) {
-  return !id || (webCfg.modules || {})[id] !== false;
-}
-
-function visibleNavGroups() {
-  return NAV_GROUPS
-    .map(g => ({ ...g, pages: g.pages.filter(p => moduleEnabled(p.module)) }))
-    .filter(g => g.pages.length);
-}
-
-function navBadgeValue(kind) {
-  if (kind === 'total') return allEntries.length;
-  if (kind === 'notes') return allNotes.length;
-  if (kind === 'tasks') return mods.tasks.filter(t => !t.done).length;
-  if (kind === 'links') return mods.links.length;
-  return '';
-}
-
-function navBadgeId(kind, drawer) {
-  return `${drawer ? 'drawer-' : ''}${kind === 'total' ? 'total' : kind}-badge`;
-}
-
-function renderNavigation() {
-  const side = document.getElementById('sidebar-nav');
-  const drawer = document.getElementById('drawer-nav');
-  const groups = visibleNavGroups();
-  const closed = new Set(localUiPrefs.navClosed || []);
-
-  const sideItem = p => `
-    <button type="button" class="nav-item ${activePage === p.id ? 'active' : ''}" data-page="${p.id}" onclick="switchPage('${p.id}')">
-      <i data-lucide="${p.icon}"></i>
-      <span>${p.label}</span>
-      ${p.badge ? `<span id="${navBadgeId(p.badge, false)}" class="nav-count">${navBadgeValue(p.badge)}</span>` : ''}
-    </button>`;
-
-  if (side) {
-    side.innerHTML = `
-      <button type="button" class="nav-item ${activePage === 'home' ? 'active' : ''}" data-page="home" onclick="switchPage('home')">
-        <i data-lucide="layout-dashboard"></i><span>Dashboard</span>
-      </button>
-      ${groups.map(g => `
-        <div class="sidebar-section-label"><i data-lucide="${g.icon}"></i><span>${g.label}</span></div>
-        ${g.pages.map(sideItem).join('')}
-      `).join('')}
-      <div class="sidebar-section-label"><i data-lucide="sliders-horizontal"></i><span>System</span></div>
-      <button type="button" class="nav-item ${activePage === 'settings' ? 'active' : ''}" data-page="settings" onclick="switchPage('settings')">
-        <i data-lucide="settings"></i><span>Settings</span>
-      </button>
-    `;
-  }
-
-  const drawerItem = p => `
-    <button type="button" class="drawer-item ${activePage === p.id ? 'active' : ''}" data-page="${p.id}" onclick="drawerGo('${p.id}')">
-      <i data-lucide="${p.icon}"></i>
-      <span>${p.label}</span>
-      ${p.badge ? `<span id="${navBadgeId(p.badge, true)}" class="nav-count">${navBadgeValue(p.badge)}</span>` : ''}
-    </button>`;
-
-  if (drawer) {
-    drawer.innerHTML = `
-      <button type="button" class="drawer-item ${activePage === 'home' ? 'active' : ''}" data-page="home" onclick="drawerGo('home')">
-        <i data-lucide="layout-dashboard"></i><span>Dashboard</span>
-      </button>
-      ${groups.map(g => {
-        const hasActive = g.pages.some(p => p.id === activePage);
-        const open = hasActive || !closed.has(g.id);
-        return `
-          <div class="drawer-group ${open ? 'open' : ''} ${hasActive ? 'has-active' : ''}" data-group="${g.id}">
-            <button type="button" class="drawer-group-head" onclick="toggleDrawerGroup('${g.id}')" aria-expanded="${open}">
-              <i data-lucide="${g.icon}"></i>
-              <span>${g.label}</span>
-              <i data-lucide="chevron-down" class="drawer-chevron"></i>
-            </button>
-            <div class="drawer-group-body">${g.pages.map(drawerItem).join('')}</div>
-          </div>`;
-      }).join('')}
-      <button type="button" class="drawer-item ${activePage === 'settings' ? 'active' : ''}" data-page="settings" onclick="drawerGo('settings')">
-        <i data-lucide="settings"></i><span>Settings</span>
-      </button>
-    `;
-  }
-  refreshIcons();
-}
-
-function toggleDrawerGroup(id) {
-  const el = document.querySelector(`.drawer-group[data-group="${id}"]`);
-  if (!el) return;
-  const open = !el.classList.contains('open');
-  el.classList.toggle('open', open);
-  el.querySelector('.drawer-group-head')?.setAttribute('aria-expanded', String(open));
-  const closed = new Set(localUiPrefs.navClosed || []);
-  if (open) closed.delete(id); else closed.add(id);
-  localUiPrefs.navClosed = [...closed];
-  saveLocalUiPrefsToStorage();
-}
-
-function updateNavBadges() {
-  ['total', 'notes', 'tasks', 'links'].forEach(kind => {
-    [false, true].forEach(drawer => {
-      const el = document.getElementById(navBadgeId(kind, drawer));
-      if (el) el.textContent = navBadgeValue(kind);
-    });
-  });
-}
-
-function renderModulesSettings() {
-  const wrap = document.getElementById('modules-list');
-  if (!wrap) return;
-  wrap.innerHTML = MODULE_META.map(m => `
-    <div class="meta-row">
-      <div class="meta-row-head">
-        <div class="module-title">
-          <span class="module-icon"><i data-lucide="${m.icon}"></i></span>
-          <div class="meta-row-title">
-            <strong>${m.label}</strong>
-            <span class="muted">${m.desc}</span>
-          </div>
-        </div>
-        <label class="switch" title="Enable ${m.label}">
-          <input type="checkbox" ${moduleEnabled(m.id) ? 'checked' : ''} onchange="toggleModule('${m.id}', this.checked)">
-          <span class="switch-track"></span>
-        </label>
-      </div>
-    </div>
-  `).join('');
-  refreshIcons();
-}
-
-function toggleModule(id, on) {
-  if (!currentUser) { renderModulesSettings(); return showToast('Sign in required.'); }
-  webCfg.modules = { ...(webCfg.modules || {}), [id]: on };
-  queueCloudSave(CLOUD_ROW_WEB);
-  const page = MODULE_META.find(m => m.id === id) ? id : '';
-  renderNavigation();
-  renderModulesSettings();
-  if (!on && activePage === page) switchPage('home');
-  else if (activePage === 'home') renderHome();
-}
-
-/* ---------- persistence for module data (one app_settings row each) ---------- */
-async function loadModules() {
-  if (!currentUser || modsLoaded) return;
-  const { data, error } = await db.from('app_settings').select('id,data').in('id', ['mod_tasks', 'mod_habits', 'mod_links']);
-  if (error) return;
-  (data || []).forEach(r => {
-    const key = r.id.slice(4);
-    mods[key] = Array.isArray(r.data?.items) ? r.data.items : [];
-  });
-  modsLoaded = true;
-  updateNavBadges();
-  renderModulePage(activePage);
-  if (activePage === 'home') renderHome();
-}
-
-function saveModule(key) {
-  if (!currentUser) return;
-  clearTimeout(modTimers[key]);
-  modTimers[key] = setTimeout(async () => {
-    const { error } = await db.from('app_settings').upsert({ id: `mod_${key}`, data: { items: mods[key] }, updated_at: new Date().toISOString() });
-    if (error) showToast(`Could not save ${key}: ${error.message}`);
-  }, 500);
-}
-
-function resetModules() {
-  modsLoaded = false;
-  mods.tasks = [];
-  mods.habits = [];
-  mods.links = [];
-}
-
-function renderModulePage(page) {
-  if (page === 'tasks') renderTasks();
-  else if (page === 'habits') renderHabits();
-  else if (page === 'links') renderLinks();
-}
-
-function signInHint(text) {
-  return currentUser ? '' : `<div class="stats-empty-box"><span>${text}</span></div>`;
-}
-
-function initModules() {
-  const wrap = document.getElementById('task-due-wrap');
-  if (wrap) wrap.innerHTML = dateFieldHtml('task-due', '');
-}
-
-/* ---------- Tasks ---------- */
-function setTaskPrio(p) {
-  taskPrio = p;
-  document.querySelectorAll('#task-prio-seg .bx-seg-btn').forEach(b => b.classList.toggle('active', Number(b.dataset.val) === p));
-}
-
-function setTaskFilter(f) {
-  taskFilter = f;
-  document.querySelectorAll('#task-filter .quick-pill').forEach(b => b.classList.toggle('active', b.dataset.f === f));
-  renderTasks();
-}
-
-function addTask() {
-  if (!currentUser) return showToast('Sign in required.');
-  const input = document.getElementById('task-input');
-  const title = input.value.trim();
-  if (!title) return input.focus();
-  const dueEl = document.querySelector('#task-due-wrap input[type="date"]');
-  mods.tasks.unshift({ id: rdNewId(), title, done: false, due: dueEl?.value || '', prio: taskPrio, created: Date.now(), doneAt: null });
-  input.value = '';
-  if (dueEl) setDateFieldValue(dueEl, '');
-  saveModule('tasks');
-  updateNavBadges();
-  renderTasks();
-}
-
-function toggleTask(id) {
-  const t = mods.tasks.find(x => x.id === id);
-  if (!t) return;
-  t.done = !t.done;
-  t.doneAt = t.done ? Date.now() : null;
-  saveModule('tasks');
-  updateNavBadges();
-  renderTasks();
-}
-
-async function deleteTask(id) {
-  const t = mods.tasks.find(x => x.id === id);
-  if (!t) return;
-  const ok = await askConfirm({ title: 'Delete this task?', message: `"${t.title}"`, confirmLabel: 'Delete', danger: true });
-  if (!ok) return;
-  mods.tasks = mods.tasks.filter(x => x.id !== id);
-  saveModule('tasks');
-  updateNavBadges();
-  renderTasks();
-}
-
-async function clearDoneTasks() {
-  const n = mods.tasks.filter(t => t.done).length;
-  if (!n) return showToast('No finished tasks.');
-  const ok = await askConfirm({ title: `Clear ${n} finished ${n === 1 ? 'task' : 'tasks'}?`, message: 'They will be removed for good.', confirmLabel: 'Clear', danger: true, icon: 'eraser' });
-  if (!ok) return;
-  mods.tasks = mods.tasks.filter(t => !t.done);
-  saveModule('tasks');
-  updateNavBadges();
-  renderTasks();
-}
-
-function renderTasks() {
-  const list = document.getElementById('tasks-list');
-  if (!list) return;
-  const today = todayLocalISO();
-  const open = mods.tasks.filter(t => !t.done).length;
-  const overdue = mods.tasks.filter(t => !t.done && t.due && t.due < today).length;
-  document.getElementById('tasks-summary').textContent = mods.tasks.length
-    ? `${open} open${overdue ? ` · ${overdue} overdue` : ''} · ${mods.tasks.length - open} done`
-    : 'Plan and finish what matters';
-
-  let items = mods.tasks.filter(t => taskFilter === 'all' || (taskFilter === 'open' ? !t.done : t.done));
-  items = items.sort((a, b) => {
-    if (a.done !== b.done) return a.done ? 1 : -1;
-    if (a.done) return (b.doneAt || 0) - (a.doneAt || 0);
-    const ad = a.due || '9999', bd = b.due || '9999';
-    if (ad !== bd) return ad < bd ? -1 : 1;
-    if (a.prio !== b.prio) return b.prio - a.prio;
-    return b.created - a.created;
-  });
-
-  if (!currentUser) { list.innerHTML = signInHint('Sign in to use Tasks.'); return; }
-  if (!items.length) { list.innerHTML = `<div class="stats-empty-box"><span>${mods.tasks.length ? 'Nothing here.' : 'No tasks yet.'}</span></div>`; return; }
-
-  list.innerHTML = items.map(t => {
-    const late = !t.done && t.due && t.due < today;
-    return `
-      <div class="task-row ${t.done ? 'done' : ''}">
-        <button type="button" class="task-check ${t.done ? 'checked' : ''}" onclick="toggleTask('${t.id}')" aria-label="${t.done ? 'Mark open' : 'Mark done'}"><i data-lucide="check"></i></button>
-        <div class="task-main">
-          <span class="task-title">${escapeHtml(t.title)}</span>
-          <span class="task-meta">
-            <span class="prio-dot p${t.prio}" title="Priority"></span>
-            ${t.due ? `<span class="task-due ${late ? 'late' : ''}">${formatDateDisplay(t.due)}</span>` : '<span class="task-due muted">No date</span>'}
-          </span>
-        </div>
-        <button type="button" class="icon-action-btn small" onclick="deleteTask('${t.id}')" aria-label="Delete task"><i data-lucide="trash-2"></i></button>
-      </div>`;
-  }).join('');
-  refreshIcons();
-}
-
-/* ---------- Habits ---------- */
-function isoDaysBack(n) {
-  const d = new Date();
-  d.setDate(d.getDate() - n);
-  const p = x => String(x).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-}
-
-function habitStreak(h) {
-  let n = 0;
-  let i = h.days[isoDaysBack(0)] ? 0 : 1;
-  while (h.days[isoDaysBack(i)]) { n++; i++; }
-  return n;
-}
-
-function habitBest(h) {
-  const keys = Object.keys(h.days).filter(k => h.days[k]).sort();
-  let best = 0, run = 0, prev = null;
-  keys.forEach(k => {
-    const d = new Date(`${k}T00:00:00`);
-    if (prev && Math.round((d - prev) / 86400000) === 1) run++; else run = 1;
-    best = Math.max(best, run);
-    prev = d;
-  });
-  return best;
-}
-
-function addHabit() {
-  if (!currentUser) return showToast('Sign in required.');
-  const input = document.getElementById('habit-input');
-  const name = input.value.trim();
-  if (!name) return input.focus();
-  mods.habits.push({ id: rdNewId(), name, days: {}, created: Date.now() });
-  input.value = '';
-  saveModule('habits');
-  renderHabits();
-}
-
-function toggleHabitDay(id, day) {
-  const h = mods.habits.find(x => x.id === id);
-  if (!h) return;
-  if (h.days[day]) delete h.days[day]; else h.days[day] = true;
-  saveModule('habits');
-  renderHabits();
-}
-
-async function deleteHabit(id) {
-  const h = mods.habits.find(x => x.id === id);
-  if (!h) return;
-  const ok = await askConfirm({ title: 'Delete this habit?', message: `"${h.name}" and its history will be removed.`, confirmLabel: 'Delete', danger: true });
-  if (!ok) return;
-  mods.habits = mods.habits.filter(x => x.id !== id);
-  saveModule('habits');
-  renderHabits();
-}
-
-function renderHabits() {
-  const list = document.getElementById('habits-list');
-  if (!list) return;
-  const today = isoDaysBack(0);
-  const doneToday = mods.habits.filter(h => h.days[today]).length;
-  document.getElementById('habits-summary').textContent = mods.habits.length ? `${doneToday}/${mods.habits.length} done today` : 'Small things, done every day';
-
-  if (!currentUser) { list.innerHTML = signInHint('Sign in to use Habits.'); return; }
-  if (!mods.habits.length) { list.innerHTML = '<div class="stats-empty-box"><span>No habits yet.</span></div>'; return; }
-
-  const days = [6, 5, 4, 3, 2, 1, 0].map(i => isoDaysBack(i));
-  list.innerHTML = mods.habits.map(h => {
-    const weekDone = days.filter(d => h.days[d]).length;
-    return `
-      <div class="habit-card">
-        <div class="habit-head">
-          <div class="habit-name">${escapeHtml(h.name)}</div>
-          <span class="habit-streak" title="Current streak"><i data-lucide="flame"></i>${habitStreak(h)}</span>
-          <button type="button" class="icon-action-btn small" onclick="deleteHabit('${h.id}')" aria-label="Delete habit"><i data-lucide="trash-2"></i></button>
-        </div>
-        <div class="habit-week">
-          ${days.map(d => {
-            const dt = new Date(`${d}T00:00:00`);
-            return `<button type="button" class="hb-day ${h.days[d] ? 'done' : ''} ${d === today ? 'today' : ''}" onclick="toggleHabitDay('${h.id}','${d}')" aria-label="${d}">
-              <span>${dt.toLocaleDateString('en-US', { weekday: 'narrow' })}</span>
-              <strong>${dt.getDate()}</strong>
-            </button>`;
-          }).join('')}
-        </div>
-        <div class="habit-foot"><span>${weekDone}/7 this week</span><span>Best ${habitBest(h)}</span></div>
-      </div>`;
-  }).join('');
-  refreshIcons();
-}
-
-/* ---------- Links ---------- */
-function normalizeUrl(raw) {
-  let u = String(raw || '').trim();
-  if (!u) return '';
-  if (!/^[a-z][a-z0-9+.-]*:/i.test(u)) u = `https://${u}`;
-  try {
-    const parsed = new URL(u);
-    return /^https?:$/.test(parsed.protocol) ? parsed.href : '';
-  } catch { return ''; }
-}
-
-function linkHost(url) {
-  try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url; }
-}
-
-function addLink() {
-  if (!currentUser) return showToast('Sign in required.');
-  const urlEl = document.getElementById('link-url');
-  const url = normalizeUrl(urlEl.value);
-  if (!url) { showToast('Enter a valid link.'); return urlEl.focus(); }
-  const title = document.getElementById('link-title').value.trim() || linkHost(url);
-  const tag = document.getElementById('link-tag').value.trim().toLowerCase();
-  mods.links.unshift({ id: rdNewId(), url, title, tag, created: Date.now() });
-  ['link-url', 'link-title', 'link-tag'].forEach(id => { document.getElementById(id).value = ''; });
-  saveModule('links');
-  updateNavBadges();
-  renderLinks();
-}
-
-async function deleteLink(id) {
-  const l = mods.links.find(x => x.id === id);
-  if (!l) return;
-  const ok = await askConfirm({ title: 'Delete this link?', message: l.title, confirmLabel: 'Delete', danger: true });
-  if (!ok) return;
-  mods.links = mods.links.filter(x => x.id !== id);
-  saveModule('links');
-  updateNavBadges();
-  renderLinks();
-}
-
-function copyLink(id) {
-  const l = mods.links.find(x => x.id === id);
-  if (l && navigator.clipboard?.writeText) navigator.clipboard.writeText(l.url).then(() => showToast('Link copied'));
-}
-
-function setLinkTag(tag) {
-  linkTagFilter = tag;
-  renderLinks();
-}
-
-function renderLinks() {
-  const list = document.getElementById('links-list');
-  if (!list) return;
-  document.getElementById('links-summary').textContent = mods.links.length ? `${mods.links.length} saved` : 'Save pages worth coming back to';
-
-  const tags = [...new Set(mods.links.map(l => l.tag).filter(Boolean))].sort();
-  if (linkTagFilter !== 'all' && !tags.includes(linkTagFilter)) linkTagFilter = 'all';
-  document.getElementById('link-tags').innerHTML = tags.length
-    ? ['all', ...tags].map(t => `<button type="button" class="quick-pill ${linkTagFilter === t ? 'active' : ''}" onclick="setLinkTag('${escapeHtml(t)}')">${t === 'all' ? 'All' : `#${escapeHtml(t)}`}</button>`).join('')
-    : '';
-
-  if (!currentUser) { list.innerHTML = signInHint('Sign in to use Links.'); return; }
-  const q = (document.getElementById('link-search')?.value || '').trim().toLowerCase();
-  const items = mods.links.filter(l =>
-    (linkTagFilter === 'all' || l.tag === linkTagFilter) &&
-    (!q || l.title.toLowerCase().includes(q) || l.url.toLowerCase().includes(q) || (l.tag || '').includes(q)));
-
-  if (!items.length) { list.innerHTML = `<div class="stats-empty-box"><span>${mods.links.length ? 'No links match.' : 'No links yet.'}</span></div>`; return; }
-
-  list.innerHTML = items.map(l => `
-    <div class="link-card">
-      <img class="link-icon" src="https://www.google.com/s2/favicons?domain=${encodeURIComponent(linkHost(l.url))}&sz=64" alt="" loading="lazy" onerror="this.style.visibility='hidden'">
-      <a class="link-main" href="${escapeHtml(l.url)}" target="_blank" rel="noopener noreferrer">
-        <span class="link-title">${escapeHtml(l.title)}</span>
-        <span class="link-host">${escapeHtml(linkHost(l.url))}${l.tag ? ` · #${escapeHtml(l.tag)}` : ''}</span>
-      </a>
-      <div class="link-actions">
-        <button type="button" class="icon-action-btn small" onclick="copyLink('${l.id}')" aria-label="Copy link"><i data-lucide="copy"></i></button>
-        <button type="button" class="icon-action-btn small" onclick="deleteLink('${l.id}')" aria-label="Delete link"><i data-lucide="trash-2"></i></button>
-      </div>
-    </div>`).join('');
-  refreshIcons();
-}
-
-/* ---------- Home: Spaces ---------- */
-function renderSpacesSection() {
-  const groups = visibleNavGroups();
-  const active = allEntries.filter(e => getEntryStatusSet(e).has('ongoing')).length;
-  const summary = {
-    media: `${allEntries.length} entries · ${active} in progress`,
-    writing: `${allNotes.length} ${allNotes.length === 1 ? 'note' : 'notes'}`,
-    productivity: `${mods.tasks.filter(t => !t.done).length} open · ${mods.habits.length} habits`,
-    resources: `${mods.links.length} saved links`
-  };
-  const countOf = p => p.badge ? navBadgeValue(p.badge) : '';
-  return `
-    <section class="spaces-section">
-      <div class="spaces-grid kpi-fill">
-        ${groups.map(g => `
-          <div class="space-card">
-            <div class="space-head">
-              <span class="space-icon"><i data-lucide="${g.icon}"></i></span>
-              <div class="space-text"><strong>${g.label}</strong><span>${summary[g.id] || ''}</span></div>
-            </div>
-            <div class="space-links">
-              ${g.pages.map(p => `
-                <button type="button" class="space-link" onclick="switchPage('${p.id}')">
-                  <i data-lucide="${p.icon}"></i><span>${p.label}</span>${countOf(p) !== '' ? `<em>${countOf(p)}</em>` : ''}
-                </button>`).join('')}
-            </div>
-          </div>`).join('')}
-      </div>
-    </section>`;
-}
-
 function switchPage(page) {
-  if (['tasks', 'habits', 'links'].includes(page) && !moduleEnabled(page)) page = 'home';
   activePage = page;
   document.querySelectorAll('.page').forEach(el => el.classList.remove('active'));
   document.querySelectorAll('.nav-item').forEach(el => el.classList.toggle('active', el.dataset.page === page));
   document.querySelectorAll('.drawer-item').forEach(el => el.classList.toggle('active', el.dataset.page === page));
-  document.querySelectorAll('.drawer-group').forEach(g => {
-    const has = Boolean(g.querySelector(`.drawer-item[data-page="${page}"]`));
-    g.classList.toggle('has-active', has);
-    if (has) g.classList.add('open');
-  });
+  document.querySelectorAll('.bn-item').forEach(el => el.classList.toggle('active', el.dataset.page === page));
 
   const targetPage = document.getElementById(`page-${page}`);
   if (targetPage) targetPage.classList.add('active');
@@ -1333,11 +882,7 @@ function switchPage(page) {
   if (page === 'stats') renderStats();
   if (page === 'notes') renderNotes();
   if (page === 'ai') renderAiChat();
-  if (page === 'settings') { updatePwaUiStatus(); renderModulesSettings(); }
-  if (['tasks', 'habits', 'links'].includes(page)) {
-    renderModulePage(page);
-    loadModules();
-  }
+  if (page === 'settings') updatePwaUiStatus();
   refreshIcons();
 }
 
@@ -1477,7 +1022,7 @@ function updateAuthState(user) {
   currentUser = user;
   const isLogged = Boolean(user);
   if (isLogged && !cloudLoaded) loadCloudConfig();
-  if (!isLogged) { cloudLoaded = false; resetModules(); }
+  if (!isLogged) cloudLoaded = false;
 
   const loginForm = document.getElementById('login-form');
   const loggedPanel = document.getElementById('logged-panel');
@@ -2675,8 +2220,6 @@ function renderHome() {
 
   const w = localUiPrefs.widgets;
   const sections = [];
-
-  if (w.spaces !== false) sections.push(renderSpacesSection());
 
   if (w.kpis !== false) {
     sections.push(`
