@@ -401,6 +401,7 @@ async function loadCloudConfig() {
 function onCloudConfigApplied() {
   renderBottomNav();
   renderBottomNavSettings();
+  decorateSettings();
   if (typeof initAiSettingsUi === 'function') initAiSettingsUi();
   if (typeof renderMetaSettings === 'function') renderMetaSettings();
   if (typeof renderMetaSourceOptions === 'function') renderMetaSourceOptions();
@@ -631,6 +632,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   applySiteIdentity();
   renderBottomNav();
   renderBottomNavSettings();
+  decorateSettings();
   renderOverallRatingPickerButtons(null);
   refreshIcons();
   initScrollToTopListener();
@@ -833,6 +835,42 @@ function renderBottomNavSettings() {
   const lb = document.getElementById('bn-labels');
   if (en) en.checked = cfg.enabled;
   if (lb) lb.checked = cfg.labels;
+  refreshIcons();
+}
+
+const SETTINGS_ICONS = [
+  ['application', 'download'], ['identity', 'badge-check'], ['theme', 'palette'], ['bottom bar', 'smartphone'],
+  ['default library', 'sliders-horizontal'], ['graph color', 'palette'], ['graph &', 'grid'], ['minutes', 'timer'],
+  ['profile', 'user'], ['external', 'link'], ['supabase', 'shield'], ['ai provider', 'sparkles'],
+  ['metadata', 'search'], ['backup', 'database']
+];
+
+function decorateSettings() {
+  document.querySelectorAll('#page-settings .settings-card').forEach(card => {
+    if (card.dataset.wrapped) return;
+    card.dataset.wrapped = '1';
+    if (!card.querySelector(':scope > .settings-subsection')) return;
+    const lead = [];
+    for (const ch of [...card.children]) {
+      if (ch.classList.contains('settings-subsection')) break;
+      lead.push(ch);
+    }
+    if (lead.length) {
+      const wrap = document.createElement('div');
+      wrap.className = 'settings-subsection';
+      card.insertBefore(wrap, lead[0]);
+      lead.forEach(n => wrap.appendChild(n));
+    }
+  });
+
+  document.querySelectorAll('#page-settings .settings-card h3, #page-settings .settings-subsection h4').forEach(h => {
+    if (h.dataset.dec) return;
+    h.dataset.dec = '1';
+    const text = h.textContent.toLowerCase();
+    const icon = (SETTINGS_ICONS.find(([k]) => text.includes(k)) || [null, 'settings'])[1];
+    h.insertAdjacentHTML('afterbegin', `<span class="set-icon"><i data-lucide="${icon}"></i></span>`);
+    h.classList.add('set-title');
+  });
   refreshIcons();
 }
 

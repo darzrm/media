@@ -430,7 +430,7 @@
         <div class="page-head-bar">
           <div>
             <h2 class="page-heading">Settings</h2>
-            <p class="page-subheading">Configure appearance, graph preferences, library defaults, PWA install, and account</p>
+            <p class="page-subheading">Appearance, library, account and more</p>
           </div>
         </div>
 
@@ -438,11 +438,11 @@
           <div class="settings-tabs-bar" role="tablist">
             <button type="button" class="settings-tab-btn active" data-settab="general" onclick="switchSettingsTab('general')">
               <i data-lucide="sliders"></i>
-              <span>General &amp; Display</span>
+              <span>General</span>
             </button>
             <button type="button" id="tab-btn-prefs" class="settings-tab-btn" style="display:none;" data-settab="prefs" onclick="switchSettingsTab('prefs')">
               <i data-lucide="palette"></i>
-              <span>Graph &amp; Durations</span>
+              <span>Graph</span>
             </button>
             <button type="button" id="tab-btn-profile" class="settings-tab-btn" style="display:none;" data-settab="profile" onclick="switchSettingsTab('profile')">
               <i data-lucide="user"></i>
@@ -450,7 +450,7 @@
             </button>
             <button type="button" class="settings-tab-btn" data-settab="account" onclick="switchSettingsTab('account')">
               <i data-lucide="shield"></i>
-              <span>Account &amp; AI</span>
+              <span>Account</span>
             </button>
             <button type="button" id="tab-btn-data" class="settings-tab-btn" style="display:none;" data-settab="data" onclick="switchSettingsTab('data')">
               <i data-lucide="database"></i>
@@ -489,12 +489,12 @@
                       <input type="text" id="set-site-name" class="input" maxlength="40" placeholder="MediaList">
                     </div>
                     <input type="hidden" id="set-site-icon-url" value="">
-                    <div class="grid-2">
+                    <div class="grid-2 keep-2">
                       <label class="btn btn-ghost btn-sm upload-btn">
-                        <i data-lucide="upload"></i><span>Upload icon</span>
+                        <i data-lucide="upload"></i><span>Upload</span>
                         <input type="file" accept="image/*" hidden onchange="uploadImageFile(this,'set-site-icon-url','icons','site-icon-preview')">
                       </label>
-                      <button type="button" class="btn btn-ghost btn-sm" onclick="removeSiteIcon()"><i data-lucide="trash-2"></i><span>Remove icon</span></button>
+                      <button type="button" class="btn btn-ghost btn-sm" onclick="removeSiteIcon()"><i data-lucide="trash-2"></i><span>Remove</span></button>
                     </div>
                   </div>
                 </div>
