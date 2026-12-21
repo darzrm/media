@@ -7711,3 +7711,167 @@ body.reader-open .bottom-nav {
 .settings-subsection .grid-2:has(> :only-child) {
   grid-template-columns: minmax(0, 1fr);
 }
+
+/* ============================================================================
+   Buttons look the same everywhere; only ON / selected states stand out
+   ============================================================================ */
+.btn-primary {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--surface-2);
+  opacity: 1;
+}
+
+#entry-modal .btn-primary,
+#detail-modal .btn-primary,
+#batch-sheet .btn-primary,
+.cd-card .btn-primary {
+  background: var(--bg);
+}
+
+#entry-modal .btn-primary:hover:not(:disabled),
+#detail-modal .btn-primary:hover:not(:disabled),
+#batch-sheet .btn-primary:hover:not(:disabled),
+.cd-card .btn-primary:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+/* selected / on = bright border + bright icon, the rest stays quiet */
+.nav-item.active,
+.drawer-item.active,
+.bn-item.active,
+.quick-pill.active,
+.analytics-tab-btn.active,
+.view-toggle button.active,
+.graph-mode-btn.active,
+.settings-tab-btn.active,
+.sub-tab-btn.active,
+.crop-aspect-btn.active,
+.ai-length-btn.active,
+.ai-ctx-chip.active,
+.year-seg-btn.active,
+.bx-seg-btn.active,
+.bn-opt.active,
+.rating-int-btn.active {
+  background: var(--sel-bg);
+  color: var(--text);
+  border-color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--text);
+}
+
+.bn-item svg,
+.bn-opt svg,
+.settings-tab-btn svg,
+.sub-tab-btn svg,
+.drawer-item svg,
+.nav-item svg {
+  color: var(--muted);
+}
+
+.bn-item.active svg,
+.bn-opt.active svg,
+.settings-tab-btn.active svg,
+.sub-tab-btn.active svg,
+.drawer-item.active svg,
+.nav-item.active svg {
+  color: var(--text);
+}
+
+.bn-opt:not(.active) {
+  color: var(--muted);
+}
+
+.cascade-item.active,
+.c-opt.active {
+  background: var(--sel-bg);
+  color: var(--text);
+  box-shadow: inset 3px 0 0 var(--text);
+}
+
+.theme-swatch.active {
+  border-color: var(--text);
+  box-shadow: 0 0 0 1px var(--text);
+}
+
+.switch-track {
+  background: var(--surface-3);
+  border-color: var(--border-strong);
+}
+
+.switch-track::after {
+  background: var(--muted);
+}
+
+.switch input:checked + .switch-track {
+  background: var(--sel-bg);
+  border-color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--text);
+}
+
+.switch input:checked + .switch-track::after {
+  background: var(--text);
+}
+
+.batch-check-badge.checked,
+.list-batch-check.checked {
+  background: var(--sel-bg);
+  border-color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--text);
+  color: var(--text);
+}
+
+/* ============================================================================
+   Profile card: bigger avatar, overlapping the banner when there is one
+   ============================================================================ */
+.profile-body {
+  padding: 16px 18px 18px;
+  gap: 16px;
+}
+
+.profile-avatar {
+  width: 84px;
+  height: 84px;
+  border: 3px solid var(--surface);
+  box-shadow: 0 0 0 1px var(--border-strong);
+}
+
+.profile-name {
+  font-size: 20px;
+}
+
+.profile-bio {
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.profile-header:has(#prof-banner-wrap[style*="display: block"]) .profile-body {
+  align-items: flex-end;
+  padding-top: 0;
+}
+
+.profile-header:has(#prof-banner-wrap[style*="display: block"]) .profile-avatar {
+  width: 96px;
+  height: 96px;
+  margin-top: -48px;
+}
+
+.profile-header:has(#prof-banner-wrap[style*="display: block"]) .profile-meta {
+  padding-bottom: 2px;
+}
+
+@media (max-width: 960px) {
+  .mobile-topbar .brand-avatar,
+  #mobile-topbar-avatar {
+    width: 38px;
+    height: 38px;
+  }
+}
+
+.profile-avatar {
+  position: relative;
+  z-index: 2;
+}
