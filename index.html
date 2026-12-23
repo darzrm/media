@@ -15,7 +15,7 @@
   <script src="https://unpkg.com/lucide@latest"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
-<body>
+<body class="is-locked auth-checking">
 
   <!-- MOBILE TOPBAR -->
   <header class="mobile-topbar">
@@ -55,6 +55,8 @@
         <button type="button" class="drawer-item active" data-page="home" onclick="drawerGo('home')"><i data-lucide="layout-dashboard"></i><span>Dashboard</span></button>
         <button type="button" class="drawer-item" data-page="list" onclick="drawerGo('list')"><i data-lucide="library"></i><span>Library</span><span id="drawer-total-badge" class="nav-count">0</span></button>
         <button type="button" class="drawer-item" data-page="stats" onclick="drawerGo('stats')"><i data-lucide="bar-chart-3"></i><span>Analytics</span></button>
+        <button type="button" class="drawer-item" data-page="studio" onclick="drawerGo('studio')"><i data-lucide="layers"></i><span>Studio</span></button>
+        <button type="button" class="drawer-item" data-page="logs" onclick="drawerGo('logs')"><i data-lucide="history"></i><span>Logs</span></button>
         <button type="button" class="drawer-item" data-page="notes" onclick="drawerGo('notes')"><i data-lucide="notebook-pen"></i><span>Notes &amp; Posts</span><span id="drawer-notes-badge" class="nav-count">0</span></button>
         <button type="button" class="drawer-item" data-page="ai" onclick="drawerGo('ai')"><i data-lucide="sparkles"></i><span>AI Assistant</span></button>
         <button type="button" class="drawer-item" data-page="settings" onclick="drawerGo('settings')"><i data-lucide="settings"></i><span>Settings</span></button>
@@ -100,6 +102,14 @@
         <button type="button" class="nav-item" data-page="stats" onclick="switchPage('stats')">
           <i data-lucide="bar-chart-3"></i>
           <span>Analytics</span>
+        </button>
+        <button type="button" class="nav-item" data-page="studio" onclick="switchPage('studio')">
+          <i data-lucide="layers"></i>
+          <span>Studio</span>
+        </button>
+        <button type="button" class="nav-item" data-page="logs" onclick="switchPage('logs')">
+          <i data-lucide="history"></i>
+          <span>Logs</span>
         </button>
         <button type="button" class="nav-item" data-page="notes" onclick="switchPage('notes')">
           <i data-lucide="notebook-pen"></i>
@@ -345,17 +355,15 @@
 
           <div class="c-select icon-select" id="note-filter-wrap" data-cselect="noteCatFilter">
             <input type="hidden" id="note-cat-filter" value="all">
-            <button type="button" class="c-trigger icon-trigger" onclick="toggleCSelect('noteCatFilter', event)" title="Filter by category" aria-label="Filter by category">
+            <button type="button" class="c-trigger icon-trigger" onclick="toggleCSelect('noteCatFilter', event)" title="Filter by type" aria-label="Filter by type">
               <i data-lucide="list-filter"></i>
-              <span id="label-noteCatFilter" class="sr-only">All Categories</span>
+              <span id="label-noteCatFilter" class="sr-only">All types</span>
             </button>
             <div class="c-menu right-align" onclick="event.stopPropagation()">
-              <div class="c-opt active" data-val="all" onclick="pickCSelect('noteCatFilter','all',renderNotes,'All Categories')">All Categories</div>
-              <div class="c-opt" data-val="Journal" onclick="pickCSelect('noteCatFilter','Journal',renderNotes,'Journal')">Journal</div>
-              <div class="c-opt" data-val="Review" onclick="pickCSelect('noteCatFilter','Review',renderNotes,'Review')">Review</div>
-              <div class="c-opt" data-val="Analysis" onclick="pickCSelect('noteCatFilter','Analysis',renderNotes,'Analysis')">Analysis</div>
-              <div class="c-opt" data-val="Milestone" onclick="pickCSelect('noteCatFilter','Milestone',renderNotes,'Milestone')">Milestone</div>
-              <div class="c-opt" data-val="List" onclick="pickCSelect('noteCatFilter','List',renderNotes,'List')">List</div>
+              <div class="c-opt active" data-val="all" onclick="pickCSelect('noteCatFilter','all',renderNotes,'All types')">All types</div>
+              <div class="c-opt" data-val="note" onclick="pickCSelect('noteCatFilter','note',renderNotes,'Notes')">Notes</div>
+              <div class="c-opt" data-val="todo" onclick="pickCSelect('noteCatFilter','todo',renderNotes,'To-do')">To-do</div>
+              <div class="c-opt" data-val="goal" onclick="pickCSelect('noteCatFilter','goal',renderNotes,'Goals')">Goals</div>
             </div>
           </div>
 
@@ -379,34 +387,24 @@
 
       <!-- PAGE 5: AI ASSISTANT -->
       <section id="page-ai" class="page">
-        <div class="ai-workspace">
-          <div class="ai-topbar-card">
-            <div class="ai-topbar-left">
-              <div class="ai-badge-icon">
-                <i data-lucide="sparkles"></i>
-              </div>
-              <div class="ai-title-meta">
-                <h2 class="section-title">Archive AI</h2>
-                <p class="muted ai-subtitle" id="ai-model-subtitle">No provider configured</p>
-              </div>
+        <div class="ai-screen">
+          <header class="ai-head">
+            <button type="button" class="ai-hbtn" onclick="switchPage('home')" title="Back" aria-label="Back"><i data-lucide="arrow-left"></i></button>
+            <div class="ai-head-title">
+              <strong>Archive AI</strong>
+              <span class="ai-head-sub" id="ai-model-subtitle">No provider configured</span>
             </div>
+            <select id="ai-provider-switch" class="ai-provider-switch" onchange="setActiveAiProvider(this.value)" aria-label="AI provider" style="display:none;"></select>
+            <button type="button" class="ai-hbtn" onclick="toggleAiUsage()" title="Token usage" aria-label="Token usage"><i data-lucide="gauge"></i></button>
+            <button type="button" class="ai-hbtn" onclick="clearAiChat()" title="New chat" aria-label="New chat"><i data-lucide="square-pen"></i></button>
+            <button type="button" class="ai-hbtn" onclick="switchPage('settings'); switchSettingsTab('account');" title="AI settings" aria-label="AI settings"><i data-lucide="sliders-horizontal"></i></button>
+          </header>
 
-            <div class="ai-topbar-actions">
-              <select id="ai-provider-switch" class="ai-provider-switch" onchange="setActiveAiProvider(this.value)" aria-label="AI provider" style="display:none;"></select>
-              <button type="button" class="icon-action-btn small" onclick="clearAiChat()" title="New chat" aria-label="New chat">
-                <i data-lucide="square-pen"></i>
-              </button>
-              <button type="button" class="icon-action-btn small" onclick="switchPage('settings'); switchSettingsTab('account');" title="AI settings" aria-label="AI settings">
-                <i data-lucide="sliders-horizontal"></i>
-              </button>
-            </div>
-          </div>
-
-          <div id="ai-usage-card" class="ai-usage-card"></div>
+          <div id="ai-usage-card" class="ai-usage-card ai-usage-pop" style="display:none;"></div>
 
           <div id="ai-chat-feed" class="ai-chat-feed"></div>
 
-          <div class="ai-bottom-dock">
+          <div class="ai-dock">
             <div class="ai-quick-row">
               <button type="button" id="ai-ctx-toggle" class="ai-chip ai-ctx-chip active" onclick="toggleAiContext()"><i data-lucide="database"></i><span>Archive context: On</span></button>
               <button type="button" class="ai-chip" onclick="useQuickPrompt('Recommend new titles based on my 9/10 and 10/10 entries')">Recommendations</button>
@@ -414,10 +412,9 @@
               <button type="button" class="ai-chip" onclick="useQuickPrompt('Summarize my currently watching and reading backlog')">Backlog Check</button>
               <button type="button" class="ai-chip" onclick="useQuickPrompt('Draft a short journal note about my recent completions')">Draft Note</button>
             </div>
-
             <form onsubmit="handleAiSubmit(event)" class="ai-composer">
-              <textarea id="ai-prompt-input" class="ai-textarea" rows="1" placeholder="Ask about your archive or request batch/entry updates..." oninput="autoResizeAiInput(this)" onkeydown="handleAiKeydown(event)"></textarea>
-              <button type="submit" id="btn-ai-send" class="btn btn-primary ai-send-btn" title="Send Message" aria-label="Send Message">
+              <textarea id="ai-prompt-input" class="ai-textarea" rows="1" placeholder="Message Archive AI..." oninput="autoResizeAiInput(this)" onkeydown="handleAiKeydown(event)"></textarea>
+              <button type="submit" id="btn-ai-send" class="ai-send-btn" title="Send" aria-label="Send">
                 <i data-lucide="arrow-up"></i>
               </button>
             </form>
@@ -426,6 +423,49 @@
       </section>
 
       <!-- PAGE 6: SETTINGS -->
+      <!-- PAGE: STUDIO -->
+      <section id="page-studio" class="page">
+        <div class="page-head-bar">
+          <div>
+            <h2 class="page-heading">Studio</h2>
+            <p class="page-subheading">Tier lists, lists, comparisons and images</p>
+          </div>
+        </div>
+        <div class="settings-tabs-bar studio-tabs" id="studio-tabs">
+          <button type="button" class="settings-tab-btn active" data-studiotab="tier" onclick="switchStudioTab('tier')"><i data-lucide="layout-list"></i><span>Tier</span></button>
+          <button type="button" class="settings-tab-btn" data-studiotab="list" onclick="switchStudioTab('list')"><i data-lucide="list-ordered"></i><span>List</span></button>
+          <button type="button" class="settings-tab-btn" data-studiotab="compare" onclick="switchStudioTab('compare')"><i data-lucide="git-compare"></i><span>Compare</span></button>
+          <button type="button" class="settings-tab-btn" data-studiotab="image" onclick="switchStudioTab('image')"><i data-lucide="image"></i><span>Image</span></button>
+        </div>
+        <div id="studio-body" class="studio-body"></div>
+      </section>
+
+      <!-- PAGE: LOGS -->
+      <section id="page-logs" class="page">
+        <div class="page-head-bar">
+          <div>
+            <h2 class="page-heading">Logs</h2>
+            <p class="page-subheading" id="logs-summary">What you did, by day, week, month or year</p>
+          </div>
+        </div>
+        <div class="logs-controls">
+          <div class="bx-seg" id="logs-range">
+            <button type="button" class="bx-seg-btn" data-val="day" onclick="setLogsRange('day')">Day</button>
+            <button type="button" class="bx-seg-btn active" data-val="week" onclick="setLogsRange('week')">Week</button>
+            <button type="button" class="bx-seg-btn" data-val="month" onclick="setLogsRange('month')">Month</button>
+            <button type="button" class="bx-seg-btn" data-val="year" onclick="setLogsRange('year')">Year</button>
+          </div>
+          <div class="logs-nav">
+            <button type="button" class="icon-action-btn small" onclick="shiftLogs(-1)" aria-label="Previous"><i data-lucide="chevron-left"></i></button>
+            <button type="button" class="logs-label" id="logs-label" onclick="resetLogs()" title="Back to now">This week</button>
+            <button type="button" class="icon-action-btn small" onclick="shiftLogs(1)" aria-label="Next"><i data-lucide="chevron-right"></i></button>
+          </div>
+        </div>
+        <div class="mod-filter" id="logs-filter"></div>
+        <div id="logs-stats" class="logs-stats"></div>
+        <div id="logs-list" class="logs-list"></div>
+      </section>
+
       <section id="page-settings" class="page">
         <div class="page-head-bar">
           <div>
@@ -1220,32 +1260,40 @@
         <div class="modal-body">
           <input type="hidden" id="note-id">
 
-          <div class="grid-2">
-            <div class="field">
-              <label>Category</label>
-              <div class="c-select" data-cselect="noteCategory">
-                <input type="hidden" id="note-category" value="Journal">
-                <button type="button" class="c-trigger" onclick="toggleCSelect('noteCategory', event)">
-                  <span id="label-noteCategory">Journal</span>
-                  <i data-lucide="chevron-down"></i>
-                </button>
-                <div class="c-menu" onclick="event.stopPropagation()">
-                  <div class="c-opt active" data-val="Journal" onclick="pickCSelect('noteCategory','Journal',null,'Journal')">Journal</div>
-                  <div class="c-opt" data-val="Review" onclick="pickCSelect('noteCategory','Review',null,'Review')">Review</div>
-                  <div class="c-opt" data-val="Analysis" onclick="pickCSelect('noteCategory','Analysis',null,'Analysis')">Analysis</div>
-                  <div class="c-opt" data-val="Milestone" onclick="pickCSelect('noteCategory','Milestone',null,'Milestone')">Milestone</div>
-                  <div class="c-opt" data-val="List" onclick="pickCSelect('noteCategory','List',null,'List')">List</div>
-                </div>
+          <div class="field">
+            <label>Type</label>
+            <div class="bx-seg note-type-seg" id="note-type-seg">
+              <button type="button" class="bx-seg-btn active" data-val="note" onclick="setNoteType('note')"><i data-lucide="sticky-note"></i><span>Note</span></button>
+              <button type="button" class="bx-seg-btn" data-val="todo" onclick="setNoteType('todo')"><i data-lucide="list-checks"></i><span>To-do</span></button>
+              <button type="button" class="bx-seg-btn" data-val="goal" onclick="setNoteType('goal')"><i data-lucide="target"></i><span>Goal</span></button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>Tags</label>
+            <input type="text" id="note-tags-input" class="input" placeholder="Comma-separated">
+          </div>
+
+          <div id="note-list-wrap" class="note-list-wrap" style="display:none;">
+            <div id="note-goal-row" class="note-goal-row" style="display:none;">
+              <div class="field">
+                <label>Target date</label>
+                <div id="note-due-wrap"></div>
+              </div>
+              <div class="field">
+                <label>Progress <span id="note-manual-val" class="muted"></span></label>
+                <input type="range" id="note-manual" class="note-range" min="0" max="100" step="5" value="0" oninput="onNoteManual(this.value)">
               </div>
             </div>
-            <div class="field">
-              <label>Tags (comma-separated)</label>
-              <input type="text" id="note-tags-input" class="input" placeholder="thoughts, seasonal, recap...">
+            <div id="note-items" class="note-items"></div>
+            <div class="note-item-add">
+              <input type="text" id="note-item-input" class="input" placeholder="Add an item..." maxlength="160" onkeydown="if(event.key==='Enter'){event.preventDefault();addNoteItem();}">
+              <button type="button" class="btn btn-ghost" onclick="addNoteItem()" aria-label="Add item"><i data-lucide="plus"></i></button>
             </div>
           </div>
 
           <!-- Rich Formatting Toolbar -->
-          <div class="note-toolbar">
+          <div class="note-toolbar" id="note-toolbar">
             <div class="note-toolbar-row" style="--n:6;">
               <button type="button" class="note-tool-btn" onclick="execNoteCmd('bold')" title="Bold" aria-label="Bold"><i data-lucide="bold"></i></button>
               <button type="button" class="note-tool-btn" onclick="execNoteCmd('italic')" title="Italic" aria-label="Italic"><i data-lucide="italic"></i></button>
@@ -1274,7 +1322,7 @@
         <div class="modal-sticky-foot">
           <button type="button" id="btn-delete-note" class="btn btn-ghost" style="display:none; margin-right:auto;" onclick="deleteNote()">Delete</button>
           <button type="button" class="btn btn-ghost" onclick="closeNoteModal()">Cancel</button>
-          <button type="submit" id="btn-publish-note" class="btn btn-primary">Save Note</button>
+          <button type="submit" id="btn-publish-note" class="btn btn-primary">Save</button>
         </div>
       </form>
     </div>
@@ -1489,6 +1537,45 @@
     <div class="rd-loading" id="rd-loading"><span>Loading...</span></div>
   </div>
 
+  <!-- AUTH GATE: nothing is shown until you are signed in -->
+  <div id="auth-gate" class="auth-gate">
+    <form class="gate-card" onsubmit="handleGateLogin(event)">
+      <div class="gate-mark" id="gate-mark">
+        <img id="gate-icon" alt="">
+        <i data-lucide="lock"></i>
+      </div>
+      <input type="email" id="gate-email" class="input" placeholder="Email" required autocomplete="username" autocapitalize="off" spellcheck="false">
+      <div class="gate-pass">
+        <input type="password" id="gate-password" class="input" placeholder="Password" required autocomplete="current-password">
+        <button type="button" class="gate-eye" onclick="toggleGatePass()" aria-label="Show password"><i data-lucide="eye"></i></button>
+      </div>
+      <p id="gate-error" class="gate-error" role="alert"></p>
+      <button type="submit" id="gate-btn" class="btn btn-primary gate-submit">Sign in</button>
+    </form>
+    <span class="gate-spinner"></span>
+  </div>
+
+  <!-- ENTRY PICKER (favourites, tier lists, lists, compare) -->
+  <div id="picker-modal" class="modal-overlay layer-top" onclick="if(event.target===this) closePicker()">
+    <div class="modal-card media-link-card">
+      <div class="modal-head">
+        <h3 id="picker-title">Choose media</h3>
+        <button type="button" class="icon-close-btn" onclick="closePicker()" aria-label="Close"><i data-lucide="x"></i></button>
+      </div>
+      <div class="media-link-search">
+        <div class="search-wrap">
+          <i data-lucide="search" class="input-icon"></i>
+          <input type="text" id="picker-search" class="input" placeholder="Search..." oninput="renderPicker()" autocomplete="off">
+        </div>
+      </div>
+      <div id="picker-list" class="media-link-list"></div>
+      <div class="modal-sticky-foot" id="picker-foot" style="display:none;">
+        <button type="button" class="btn btn-ghost" onclick="closePicker()">Cancel</button>
+        <button type="button" class="btn btn-primary" id="picker-done" onclick="pickerDone()">Done</button>
+      </div>
+    </div>
+  </div>
+
   <!-- CONFIRM DIALOG -->
   <div id="confirm-dialog" class="cd-overlay" aria-hidden="true" onclick="if(event.target===this) resolveConfirm(false)">
     <div class="cd-card" role="alertdialog" aria-labelledby="cd-title" aria-describedby="cd-message">
@@ -1500,6 +1587,18 @@
         <button type="button" class="btn btn-primary" id="cd-ok" onclick="resolveConfirm(true)">Confirm</button>
       </div>
     </div>
+  </div>
+
+  <!-- FORM DIALOG -->
+  <div id="form-dialog" class="cd-overlay" aria-hidden="true" onclick="if(event.target===this) resolveForm(false)">
+    <form class="cd-card fd-card" onsubmit="event.preventDefault(); resolveForm(true)">
+      <h3 class="cd-title" id="fd-title"></h3>
+      <div id="fd-fields" class="fd-fields"></div>
+      <div class="cd-actions">
+        <button type="button" class="btn btn-ghost" onclick="resolveForm(false)">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="fd-ok">Save</button>
+      </div>
+    </form>
   </div>
 
   <!-- TOAST -->
