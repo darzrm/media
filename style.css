@@ -9307,3 +9307,7 @@ body:has(#page-ai.active) .bottom-nav {
   font-size: 11px;
   color: var(--muted);
 }
+
+/* Notes: no types or tags */
+#note-type-seg, .field:has(> #note-type-seg), #note-tags-input, .field:has(> #note-tags-input),
+.c-select:has([onclick*="noteCatFilter"]), #notes-tag-bar { display: none !important; }

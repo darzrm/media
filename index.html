@@ -20,7 +20,7 @@
   <!-- MOBILE TOPBAR -->
   <header class="mobile-topbar">
     <div class="mobile-topbar-inner">
-      <button type="button" class="brand-btn" onclick="switchPage('home')" title="Dashboard">
+      <button type="button" class="brand-btn" onclick="switchPage('home')" title="Home">
         <img id="mobile-topbar-avatar" class="brand-avatar" src="https://placehold.co/120x120/121215/52525b?text=+" alt="">
         <span id="mobile-topbar-name" class="brand-name">Archive</span>
       </button>
@@ -52,12 +52,10 @@
       </div>
 
       <nav class="nav-drawer-list">
-        <button type="button" class="drawer-item active" data-page="home" onclick="drawerGo('home')"><i data-lucide="layout-dashboard"></i><span>Dashboard</span></button>
+        <button type="button" class="drawer-item active" data-page="home" onclick="drawerGo('home')"><i data-lucide="house"></i><span>Home</span></button>
         <button type="button" class="drawer-item" data-page="list" onclick="drawerGo('list')"><i data-lucide="library"></i><span>Library</span><span id="drawer-total-badge" class="nav-count">0</span></button>
         <button type="button" class="drawer-item" data-page="stats" onclick="drawerGo('stats')"><i data-lucide="bar-chart-3"></i><span>Analytics</span></button>
-        <button type="button" class="drawer-item" data-page="studio" onclick="drawerGo('studio')"><i data-lucide="layers"></i><span>Studio</span></button>
-        <button type="button" class="drawer-item" data-page="logs" onclick="drawerGo('logs')"><i data-lucide="history"></i><span>Logs</span></button>
-        <button type="button" class="drawer-item" data-page="notes" onclick="drawerGo('notes')"><i data-lucide="notebook-pen"></i><span>Notes &amp; Posts</span><span id="drawer-notes-badge" class="nav-count">0</span></button>
+        <button type="button" class="drawer-item" data-page="notes" onclick="drawerGo('notes')"><i data-lucide="notebook-pen"></i><span>Notes</span><span id="drawer-notes-badge" class="nav-count">0</span></button>
         <button type="button" class="drawer-item" data-page="ai" onclick="drawerGo('ai')"><i data-lucide="sparkles"></i><span>AI Assistant</span></button>
         <button type="button" class="drawer-item" data-page="settings" onclick="drawerGo('settings')"><i data-lucide="settings"></i><span>Settings</span></button>
       </nav>
@@ -91,8 +89,8 @@
       <nav class="sidebar-nav">
         <div class="sidebar-section-label">Workspace</div>
         <button type="button" class="nav-item active" data-page="home" onclick="switchPage('home')">
-          <i data-lucide="layout-dashboard"></i>
-          <span>Dashboard</span>
+          <i data-lucide="house"></i>
+          <span>Home</span>
         </button>
         <button type="button" class="nav-item" data-page="list" onclick="switchPage('list')">
           <i data-lucide="library"></i>
@@ -103,17 +101,9 @@
           <i data-lucide="bar-chart-3"></i>
           <span>Analytics</span>
         </button>
-        <button type="button" class="nav-item" data-page="studio" onclick="switchPage('studio')">
-          <i data-lucide="layers"></i>
-          <span>Studio</span>
-        </button>
-        <button type="button" class="nav-item" data-page="logs" onclick="switchPage('logs')">
-          <i data-lucide="history"></i>
-          <span>Logs</span>
-        </button>
         <button type="button" class="nav-item" data-page="notes" onclick="switchPage('notes')">
           <i data-lucide="notebook-pen"></i>
-          <span>Notes &amp; Posts</span>
+          <span>Notes</span>
           <span id="notes-badge" class="nav-count">0</span>
         </button>
 
@@ -167,7 +157,7 @@
       <section id="page-home" class="page active">
         <div class="page-head-bar">
           <div>
-            <h2 class="page-heading">Personal Dashboard</h2>
+            <h2 class="page-heading">Home</h2>
             <p class="page-subheading">Overview of your active rotation, milestones, and recent activity</p>
           </div>
           <div class="page-head-controls">
@@ -181,7 +171,7 @@
         <!-- Dashboard Widget Visibility Popover -->
         <div id="dashboard-config-popover" class="floating-panel-card" style="display:none;" onclick="event.stopPropagation()">
           <div class="panel-card-head">
-            <span>Dashboard Sections</span>
+            <span>Home Sections</span>
             <button type="button" class="icon-close-btn" onclick="closeDashboardConfigPopover()" aria-label="Close">
               <i data-lucide="x"></i>
             </button>
@@ -336,7 +326,7 @@
       <section id="page-notes" class="page">
         <div class="page-head-bar">
           <div>
-            <h2 class="page-heading">Notes &amp; Posts</h2>
+            <h2 class="page-heading">Notes</h2>
             <p class="page-subheading">Personal thoughts, reviews, and media-linked journal entries</p>
           </div>
           <div class="page-head-controls">
@@ -350,7 +340,7 @@
         <div class="filter-bar-single">
           <div class="search-wrap">
             <i data-lucide="search" class="input-icon"></i>
-            <input type="text" id="note-search" class="input" placeholder="Search notes, tags, or @mentions..." oninput="renderNotes()">
+            <input type="text" id="note-search" class="input" placeholder="Search notes..." oninput="renderNotes()">
           </div>
 
           <div class="c-select icon-select" id="note-filter-wrap" data-cselect="noteCatFilter">
@@ -423,48 +413,7 @@
       </section>
 
       <!-- PAGE 6: SETTINGS -->
-      <!-- PAGE: STUDIO -->
-      <section id="page-studio" class="page">
-        <div class="page-head-bar">
-          <div>
-            <h2 class="page-heading">Studio</h2>
-            <p class="page-subheading">Tier lists, lists, comparisons and images</p>
-          </div>
-        </div>
-        <div class="settings-tabs-bar studio-tabs" id="studio-tabs">
-          <button type="button" class="settings-tab-btn active" data-studiotab="tier" onclick="switchStudioTab('tier')"><i data-lucide="layout-list"></i><span>Tier</span></button>
-          <button type="button" class="settings-tab-btn" data-studiotab="list" onclick="switchStudioTab('list')"><i data-lucide="list-ordered"></i><span>List</span></button>
-          <button type="button" class="settings-tab-btn" data-studiotab="compare" onclick="switchStudioTab('compare')"><i data-lucide="git-compare"></i><span>Compare</span></button>
-          <button type="button" class="settings-tab-btn" data-studiotab="image" onclick="switchStudioTab('image')"><i data-lucide="image"></i><span>Image</span></button>
-        </div>
-        <div id="studio-body" class="studio-body"></div>
-      </section>
 
-      <!-- PAGE: LOGS -->
-      <section id="page-logs" class="page">
-        <div class="page-head-bar">
-          <div>
-            <h2 class="page-heading">Logs</h2>
-            <p class="page-subheading" id="logs-summary">What you did, by day, week, month or year</p>
-          </div>
-        </div>
-        <div class="logs-controls">
-          <div class="bx-seg" id="logs-range">
-            <button type="button" class="bx-seg-btn" data-val="day" onclick="setLogsRange('day')">Day</button>
-            <button type="button" class="bx-seg-btn active" data-val="week" onclick="setLogsRange('week')">Week</button>
-            <button type="button" class="bx-seg-btn" data-val="month" onclick="setLogsRange('month')">Month</button>
-            <button type="button" class="bx-seg-btn" data-val="year" onclick="setLogsRange('year')">Year</button>
-          </div>
-          <div class="logs-nav">
-            <button type="button" class="icon-action-btn small" onclick="shiftLogs(-1)" aria-label="Previous"><i data-lucide="chevron-left"></i></button>
-            <button type="button" class="logs-label" id="logs-label" onclick="resetLogs()" title="Back to now">This week</button>
-            <button type="button" class="icon-action-btn small" onclick="shiftLogs(1)" aria-label="Next"><i data-lucide="chevron-right"></i></button>
-          </div>
-        </div>
-        <div class="mod-filter" id="logs-filter"></div>
-        <div id="logs-stats" class="logs-stats"></div>
-        <div id="logs-list" class="logs-list"></div>
-      </section>
 
       <section id="page-settings" class="page">
         <div class="page-head-bar">
