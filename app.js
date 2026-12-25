@@ -3664,7 +3664,7 @@ function getBatchPlan() {
   }
   if (plan.statusAct !== 'keep') A.push(`Set status to ${STATUS_LABELS[plan.statusAct] || plan.statusAct}${['ongoing', 'completed'].includes(plan.statusAct) ? ' (fills empty dates)' : ''}`);
   if (plan.ratingAct === 'set' && plan.ratingVal !== null) A.push(`Set overall rating to ${plan.ratingVal}/10`);
-  else if (plan.ratingAct === 'auto_graph') A.push('Round overall rating from unit graph');
+  else if (plan.ratingAct === 'auto_graph') A.push('Set overall rating from unit graph average');
   else if (plan.ratingAct === 'reset') A.push('Clear overall rating');
   if (plan.progAct === 'max') A.push('Set progress to max units (where known)');
   else if (plan.progAct === 'add' && plan.progVal > 0) A.push(`Add ${plan.progVal} unit${plan.progVal === 1 ? '' : 's'} of progress`);
