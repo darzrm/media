@@ -9311,3 +9311,6 @@ body:has(#page-ai.active) .bottom-nav {
 /* Notes: no types or tags */
 #note-type-seg, .field:has(> #note-type-seg), #note-tags-input, .field:has(> #note-tags-input),
 .c-select:has([onclick*="noteCatFilter"]), #notes-tag-bar { display: none !important; }
+
+/* smaller top-left profile photo */
+@media (max-width: 960px) { .mobile-topbar .brand-avatar, #mobile-topbar-avatar { width: 28px; height: 28px; } }

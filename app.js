@@ -23,6 +23,7 @@ const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
    1. RATING SCALE (INTEGER 1–10) & DEFINITIONS
    ============================================================================ */
 const OVERALL_RATING_DEFINITIONS = {
+  0: { score: 0, label: 'Abysmal', description: 'Nothing redeeming.' },
   1: { score: 1, label: 'Slop', description: 'Truly terrible. Completely broken, unwatchable/unreadable, and devoid of redeeming qualities.' },
   2: { score: 2, label: 'Horrible', description: 'Painful to experience. Massive flaws in almost every aspect with very little value.' },
   3: { score: 3, label: 'Very Bad', description: 'Severely lacking. Noticeable structural, writing, or execution problems that ruin the experience.' },
@@ -35,21 +36,28 @@ const OVERALL_RATING_DEFINITIONS = {
   10: { score: 10, label: 'Masterpiece', description: 'Peak perfection. An unforgettable benchmark work that excels at the highest level.' }
 };
 
+function fmtScore(val) {
+    if (val === null || val === undefined || val === '') return '';
+    const n = Math.round(Number(val) * 10) / 10;
+    if (!Number.isFinite(n)) return '';
+    return n === 0 || n === 10 ? String(n) : n.toFixed(1);
+}
+
 function sanitizeOverallRating(val) {
-  if (val === null || val === undefined || val === '') return null;
-  const num = Number(val);
-  if (!Number.isFinite(num) || num <= 0) return null;
-  return Math.min(10, Math.max(1, Math.round(num)));
+    if (val === null || val === undefined || val === '') return null;
+    const num = Number(val);
+    if (!Number.isFinite(num) || num < 0) return null;
+    return Math.round(Math.min(10, num) * 10) / 10;
 }
 
 function getRatingMeta(val) {
   const score = sanitizeOverallRating(val);
-  return score ? (OVERALL_RATING_DEFINITIONS[score] || null) : null;
+  return score === null ? null : OVERALL_RATING_DEFINITIONS[Math.floor(score)];
 }
 
 function formatOverallRatingFull(val) {
   const meta = getRatingMeta(val);
-  return meta ? `${meta.score}/10 · ${meta.label}` : 'Unrated';
+  return meta ? `${fmtScore(val)}/10 · ${meta.label}` : 'Unrated';
 }
 
 /* ============================================================================
@@ -916,7 +924,7 @@ function pickerRows() {
     .map(e => ({
       id: e.id,
       title: e.title,
-      sub: `${[...new Set((e.tracks || []).map(t => t.category))].join('/')}${e.rating ? ` · ${e.rating}/10` : ''}`,
+      sub: `${[...new Set((e.tracks || []).map(t => t.category))].join('/')}${e.rating != null ? ` · ${fmtScore(e.rating)}/10` : ''}`,
       thumb: e.cover_url || '',
       search: [e.title, ...(e.alt_titles || [])].join(' ').toLowerCase()
     }));
@@ -1136,41 +1144,26 @@ function pickCSelect(id, val, callback, customText = null) {
    8. OVERALL RATING PICKER (INTEGER 1–10) & UNIT GRAPH CALCULATOR
    ============================================================================ */
 function renderOverallRatingPickerButtons(selectedScore) {
-  const container = document.getElementById('overall-rating-buttons');
-  const defBox = document.getElementById('overall-rating-definition-box');
-  const hidden = document.getElementById('f-rating');
-  if (!container || !defBox || !hidden) return;
+    const container = document.getElementById('overall-rating-buttons');
+    const hidden = document.getElementById('f-rating');
+    if (!container || !hidden) return;
+    const score = sanitizeOverallRating(selectedScore);
+    container.innerHTML = `<input type="number" class="input" id="rating-decimal" style="grid-column:1/-1" inputmode="decimal" step="0.1" min="0" max="10" placeholder="0 – 10" value="${fmtScore(score)}" oninput="setOverallRating(this.value)">`;
+    setOverallRating(score);
+}
 
-  const cleanScore = sanitizeOverallRating(selectedScore);
-  hidden.value = cleanScore ? String(cleanScore) : '';
-
-  container.innerHTML = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(num => {
-    const def = OVERALL_RATING_DEFINITIONS[num];
-    const isActive = cleanScore === num;
-    return `
-      <button type="button"
-              class="rating-int-btn ${isActive ? 'active' : ''}"
-              onclick="selectOverallRating(${num})"
-              title="${num}/10 · ${escapeHtml(def.label)}">
-        ${num}
-      </button>
-    `;
-  }).join('');
-
-  const ddLabel = document.getElementById('label-ratingPick');
-  if (ddLabel) ddLabel.textContent = cleanScore ? `${cleanScore}/10` : 'Unrated';
-
-  if (cleanScore && OVERALL_RATING_DEFINITIONS[cleanScore]) {
-    const def = OVERALL_RATING_DEFINITIONS[cleanScore];
-    defBox.innerHTML = `<strong>${def.score}/10</strong> · ${escapeHtml(def.label)}`;
-  } else {
-    defBox.innerHTML = `<span class="muted">Pick 1–10</span>`;
-  }
+function setOverallRating(value) {
+    const score = sanitizeOverallRating(value);
+    document.getElementById('f-rating').value = score === null ? '' : String(score);
+    const label = document.getElementById('label-ratingPick');
+    if (label) label.textContent = score === null ? 'Unrated' : `${fmtScore(score)}/10`;
+    const box = document.getElementById('overall-rating-definition-box');
+    if (box) box.innerHTML = score === null ? '<span class="muted">Type 0 – 10</span>' : `<strong>${fmtScore(score)}/10</strong> · ${escapeHtml(getRatingMeta(score).label)}`;
 }
 
 function selectOverallRating(score) {
-  renderOverallRatingPickerButtons(score);
-  document.querySelectorAll('.c-select.open').forEach(el => el.classList.remove('open', 'open-up'));
+    renderOverallRatingPickerButtons(score);
+    document.querySelectorAll('.c-select.open').forEach(el => el.classList.remove('open', 'open-up'));
 }
 
 function getAllUnitScoresFromDom() {
@@ -1178,7 +1171,7 @@ function getAllUnitScoresFromDom() {
   document.querySelectorAll('#rating-groups-container .sg-group-card').forEach(card => {
     card.querySelectorAll('.sg-unit-score').forEach(inp => {
       const val = parseFloat(inp.value);
-      if (!isNaN(val) && val > 0 && val <= 10) scores.push(val);
+      if (!isNaN(val) && val >= 0 && val <= 10) scores.push(val);
     });
   });
   return scores;
@@ -1191,9 +1184,9 @@ function autoCalcRatingFromGraph() {
     return;
   }
   const exactMean = scores.reduce((a, b) => a + b, 0) / scores.length;
-  const roundedInt = sanitizeOverallRating(Math.round(exactMean));
+  const roundedInt = sanitizeOverallRating(exactMean);
   selectOverallRating(roundedInt);
-  showToast(`Mean ${exactMean.toFixed(2)} → ${roundedInt}/10 (${OVERALL_RATING_DEFINITIONS[roundedInt].label}).`);
+  showToast(`Mean ${exactMean.toFixed(2)} → ${fmtScore(roundedInt)}/10 (${getRatingMeta(roundedInt).label}).`);
 }
 
 /* ============================================================================
@@ -2067,8 +2060,8 @@ function extractLegacyRatingGroups(row, meta) {
         .map((u, i) => {
           if (typeof u === 'number') return { num: i + 1, score: u };
           const num = Number(u?.num ?? u?.episode ?? u?.chapter ?? u?.unit ?? (i + 1));
-          const sc = Number(u?.score ?? u?.rating ?? u?.val ?? 0);
-          return sc > 0 ? { num, score: sc } : null;
+          const sc = Number(u?.score ?? u?.rating ?? u?.val ?? NaN);
+          return sc >= 0 ? { num, score: sc } : null;
         })
         .filter(Boolean);
       if (units.length > 0) {
@@ -2086,7 +2079,7 @@ function extractLegacyRatingGroups(row, meta) {
         .map(([k, v]) => {
           const num = parseInt(String(k).replace(/\D/g, ''), 10);
           const sc = Number(typeof v === 'object' ? (v.score ?? v.rating) : v);
-          return (!isNaN(num) && num > 0 && sc > 0) ? { num, score: sc } : null;
+          return (!isNaN(num) && num > 0 && sc >= 0) ? { num, score: sc } : null;
         })
         .filter(Boolean)
         .sort((a, b) => a.num - b.num);
@@ -2112,12 +2105,12 @@ function extractLegacyRatingGroups(row, meta) {
       units = rawUnits
         .map((u, uIdx) => {
           if (typeof u === 'number') {
-            return u > 0 ? { num: uIdx + 1, score: u } : null;
+            return u >= 0 ? { num: uIdx + 1, score: u } : null;
           }
           if (u && typeof u === 'object') {
             const num = Number(u.num ?? u.episode ?? u.chapter ?? u.unit ?? (uIdx + 1));
-            const sc = Number(u.score ?? u.rating ?? u.val ?? 0);
-            return (num > 0 && sc > 0) ? { num, score: sc } : null;
+            const sc = Number(u.score ?? u.rating ?? u.val ?? NaN);
+            return (num > 0 && sc >= 0) ? { num, score: sc } : null;
           }
           return null;
         })
@@ -2127,7 +2120,7 @@ function extractLegacyRatingGroups(row, meta) {
         .map(([k, v]) => {
           const num = parseInt(String(k).replace(/\D/g, ''), 10);
           const sc = Number(typeof v === 'object' ? (v.score ?? v.rating) : v);
-          return (!isNaN(num) && num > 0 && sc > 0) ? { num, score: sc } : null;
+          return (!isNaN(num) && num > 0 && sc >= 0) ? { num, score: sc } : null;
         })
         .filter(Boolean)
         .sort((a, b) => a.num - b.num);
@@ -2239,7 +2232,7 @@ function getEntryPrimaryStatus(entry) {
 
 function hasUnitRatings(entry) {
   return (entry.rating_groups || []).some(g =>
-    (g.units || []).some(u => Number(u.score) > 0)
+    (g.units || []).some(u => u.score != null && Number(u.score) >= 0)
   );
 }
 
@@ -2518,7 +2511,7 @@ function renderHome() {
                 <span>Active Spotlight${lead.tracks.length > 1 ? ` · ${lead.tracks.length} Parts` : ''}</span>
               </div>
               <div class="home-spotlight-title">${escapeHtml(lead.title)}</div>
-              <div class="home-spotlight-meta">${escapeHtml(leadCats)}${lead.rating ? ` · ${formatOverallRatingFull(lead.rating)}` : ''}</div>
+              <div class="home-spotlight-meta">${escapeHtml(leadCats)}${lead.rating != null ? ` · ${formatOverallRatingFull(lead.rating)}` : ''}</div>
               ${buildCombinedProgressHtml(lead.tracks)}
             </div>
           </article>
@@ -2604,7 +2597,7 @@ function renderHome() {
                     <div class="home-media-info">
                       <div class="home-media-top">
                         <span class="home-media-title">${escapeHtml(e.title)}</span>
-                        <span class="unit-pill">${e.rating ? `${e.rating}/10` : `${getEntryTotalUnits(e)}u`}</span>
+                        <span class="unit-pill">${e.rating != null ? `${fmtScore(e.rating)}/10` : `${getEntryTotalUnits(e)}u`}</span>
                       </div>
                       <div class="home-media-sub">${escapeHtml(cats)} · ${escapeHtml(STATUS_LABELS[getEntryPrimaryStatus(e)] || '')}</div>
                     </div>
@@ -2633,7 +2626,7 @@ function renderHome() {
                     <div class="home-media-info">
                       <div class="home-media-top">
                         <span class="home-media-title">${escapeHtml(e.title)}</span>
-                        <span class="unit-pill">${e.rating ? `${e.rating}/10` : 'Done'}</span>
+                        <span class="unit-pill">${e.rating != null ? `${fmtScore(e.rating)}/10` : 'Done'}</span>
                       </div>
                       <div class="home-media-sub">${escapeHtml(cats)} · ${getEntryTotalUnits(e)} units</div>
                     </div>
@@ -2670,7 +2663,7 @@ function renderHome() {
                   <div class="home-rail-cover">
                     <img src="${escapeHtml(item.cover_url || fallbackCover)}" alt="${escapeHtml(item.title)}" loading="lazy" onerror="this.src='${fallbackCover}'">
                     <span class="grid-badge">${escapeHtml(cat)}</span>
-                    <span class="grid-rating-tag">${item.rating}/10</span>
+                    <span class="grid-rating-tag">${fmtScore(item.rating)}/10</span>
                   </div>
                   <div class="home-rail-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</div>
                 </article>
@@ -2774,7 +2767,7 @@ function renderFavsSection() {
     return `<div class="fav-slot" role="button" tabindex="0" onclick="${favEditMode ? `addFavSlot(${i})` : `openDetailModal('${e.id}')`}">
       <span class="fav-cover">
         <img src="${escapeHtml(e.cover_url || 'https://placehold.co/180x260/121215/3f3f46?text=?')}" alt="" loading="lazy" onerror="this.src='https://placehold.co/180x260/121215/3f3f46?text=?'">
-        ${e.rating ? `<span class="fav-rating">${e.rating}</span>` : ''}
+        ${e.rating != null ? `<span class="fav-rating">${fmtScore(e.rating)}</span>` : ''}
         ${favEditMode ? `<button type="button" class="fav-x" onclick="event.stopPropagation(); removeFav(${i})" aria-label="Remove"><i data-lucide="x"></i></button>` : ''}
       </span>
       <span class="fav-title">${escapeHtml(e.title)}</span>
@@ -3128,12 +3121,12 @@ function openFilterSubmenu(key, event) {
       <div class="cascade-range-box">
         <div class="cascade-range-row">
           <div class="field">
-            <label>Min (1–10)</label>
-            <input type="number" id="f-rating-min" class="input" step="1" min="1" max="10" placeholder="1" value="${escapeHtml(filterState.ratingMin)}" oninput="updateRangeFilter()">
+            <label>Min (0–10)</label>
+            <input type="number" id="f-rating-min" class="input" step="0.1" min="0" max="10" placeholder="1" value="${escapeHtml(filterState.ratingMin)}" oninput="updateRangeFilter()">
           </div>
           <div class="field">
-            <label>Max (1–10)</label>
-            <input type="number" id="f-rating-max" class="input" step="1" min="1" max="10" placeholder="10" value="${escapeHtml(filterState.ratingMax)}" oninput="updateRangeFilter()">
+            <label>Max (0–10)</label>
+            <input type="number" id="f-rating-max" class="input" step="0.1" min="0" max="10" placeholder="10" value="${escapeHtml(filterState.ratingMax)}" oninput="updateRangeFilter()">
           </div>
         </div>
         <button type="button" class="btn btn-ghost btn-xs" onclick="clearRangeFilter('rating', event)">Clear Score Range</button>
@@ -3458,7 +3451,7 @@ function renderList() {
             <img src="${escapeHtml(cover)}" alt="${escapeHtml(item.title)}" loading="lazy" onerror="this.src='${fallbackCover}'">
             <span class="grid-badge">${escapeHtml(catBadge)}</span>
             <span class="grid-status-badge"><span class="status-dot ${primaryStatus}"></span>${escapeHtml(STATUS_LABELS[primaryStatus] || '')}</span>
-            ${item.rating ? `<span class="grid-rating-tag">${item.rating}/10</span>` : ''}
+            ${item.rating != null ? `<span class="grid-rating-tag">${fmtScore(item.rating)}/10</span>` : ''}
             ${batchMode ? `<span class="batch-check-badge ${isChecked ? 'checked' : ''}"><i data-lucide="check"></i></span>` : ''}
           </div>
           <div class="grid-body">
@@ -3488,7 +3481,7 @@ function renderList() {
               <div class="item-meta">${escapeHtml(summary)}</div>
             </div>
           </div>
-          <span class="list-rating ${item.rating ? '' : 'empty'}" title="Rating">${item.rating ? item.rating : '–'}</span>
+          <span class="list-rating ${item.rating != null ? '' : 'empty'}" title="Rating">${item.rating != null ? fmtScore(item.rating) : '–'}</span>
         </article>
       `;
     }).join('');
@@ -3842,11 +3835,11 @@ async function executeBatchEdit() {
         } else if (plan.ratingAct === 'auto_graph') {
           const allScores = [];
           updatedGroups.forEach(g => (g.units || []).forEach(u => {
-            if (Number(u.score) > 0) allScores.push(Number(u.score));
+            if (u.score != null && Number(u.score) >= 0) allScores.push(Number(u.score));
           }));
           if (allScores.length > 0) {
             const mean = allScores.reduce((a, b) => a + b, 0) / allScores.length;
-            updatedRating = sanitizeOverallRating(Math.round(mean));
+            updatedRating = sanitizeOverallRating(mean);
           }
         } else if (plan.ratingAct === 'reset') {
           updatedRating = null;
@@ -3904,7 +3897,7 @@ async function executeBatchEdit() {
    ============================================================================ */
 function getScoreColorStyle(score) {
   const num = Number(score);
-  if (!num || isNaN(num) || num <= 0) return { bg: '#16161a', text: '#52525b' };
+  if (score === null || score === undefined || score === '' || isNaN(num) || num < 0) return { bg: '#16161a', text: '#52525b' };
   const sorted = [...userPreferences.graphColors].sort((a, b) => Number(b.min) - Number(a.min));
   for (const tier of sorted) {
     if (num >= Number(tier.min)) return { bg: tier.bg, text: tier.text };
@@ -3930,7 +3923,7 @@ function buildGraphLegendHtml() {
 }
 
 function buildInteractiveLineGraphSvg(units) {
-  const rated = units.filter(u => u.score !== null && u.score > 0);
+  const rated = units.filter(u => u.score !== null && u.score >= 0);
   if (rated.length < 2) return '';
 
   const stepW = detailGraphState.zoom === 'compact' ? 22 : (detailGraphState.zoom === 'large' ? 46 : 32);
@@ -3943,7 +3936,7 @@ function buildInteractiveLineGraphSvg(units) {
 
   const coords = [];
   units.forEach((u, idx) => {
-    if (u.score !== null && u.score > 0) {
+    if (u.score !== null && u.score >= 0) {
       const x = padX + (units.length === 1 ? plotW / 2 : (idx / (units.length - 1)) * plotW);
       const y = padY + ((10 - u.score) / 9) * plotH;
       coords.push({ x, y, unit: u });
@@ -4069,7 +4062,7 @@ function buildEntryRatingGraphHtml(entry) {
   if (detailGraphState.mode === 'wrapped') {
     const tilesHtml = flatUnits.map((u, idx) => {
       const style = getScoreColorStyle(u.score);
-      const displayVal = u.score !== null ? u.score.toFixed(1) : '—';
+      const displayVal = u.score !== null ? fmtScore(u.score) : '—';
       const isSel = detailGraphState.selectedUnitLabel === u.fullLabel;
       return `
         <div class="sg-score-tile ${isSel ? 'highlighted' : ''}"
@@ -4110,7 +4103,7 @@ function buildEntryRatingGraphHtml(entry) {
       const score = unitMap.has(i) && unitMap.get(i) > 0 ? unitMap.get(i) : null;
       if (score !== null) groupScores.push(score);
       const style = getScoreColorStyle(score);
-      const displayVal = score !== null ? score.toFixed(1) : '—';
+      const displayVal = score !== null ? fmtScore(score) : '—';
       const fullLabel = `${g.name} · ${unitType} ${i}`;
       const isSel = detailGraphState.selectedUnitLabel === fullLabel;
 
@@ -4166,7 +4159,7 @@ function setDetailGraphZoom(zoom) {
 
 function selectGraphUnitTile(fullLabel, groupName, score) {
   detailGraphState.selectedUnitLabel = fullLabel;
-  detailGraphState.selectedUnitScoreText = score !== null ? `Unit Score: ${Number(score).toFixed(1)} / 10` : 'Unrated Unit';
+  detailGraphState.selectedUnitScoreText = score !== null ? `Unit Score: ${fmtScore(score)} / 10` : 'Unrated Unit';
   rerenderDetailModalIfOpen();
 }
 
@@ -5711,13 +5704,13 @@ function rebuildGroupCells(card, presetUnits = null) {
   const scoreMap = new Map();
   if (Array.isArray(presetUnits)) {
     presetUnits.forEach(u => {
-      if (Number(u.score) > 0) scoreMap.set(Number(u.num), Number(u.score));
+      if (u.score != null && Number(u.score) >= 0) scoreMap.set(Number(u.num), Number(u.score));
     });
   } else {
     grid.querySelectorAll('.sg-edit-cell').forEach(cell => {
       const num = parseInt(cell.dataset.num, 10);
       const val = parseFloat(cell.querySelector('input').value);
-      if (!isNaN(val) && val > 0) scoreMap.set(num, val);
+      if (!isNaN(val) && val >= 0) scoreMap.set(num, val);
     });
   }
 
@@ -5728,7 +5721,7 @@ function rebuildGroupCells(card, presetUnits = null) {
     html += `
       <div class="sg-edit-cell" data-num="${i}" style="background:${escapeHtml(st.bg)}; color:${escapeHtml(st.text)};">
         <span class="sg-edit-cell-lbl">${prefix}${i}</span>
-        <input type="number" class="sg-unit-score" step="0.1" min="0.1" max="10" placeholder="—" value="${score}" oninput="onEditCellInput(this)">
+        <input type="number" class="sg-unit-score" step="0.1" min="0" max="10" placeholder="—" value="${fmtScore(score)}" onchange="this.value = fmtScore(this.value)" oninput="onEditCellInput(this)">
       </div>
     `;
   }
@@ -5798,7 +5791,7 @@ async function handleSave(e) {
     card.querySelectorAll('.sg-edit-cell').forEach(cell => {
       const num = parseInt(cell.dataset.num, 10);
       const val = parseFloat(cell.querySelector('input').value);
-      if (!isNaN(val) && val > 0 && val <= 10) {
+      if (!isNaN(val) && val >= 0 && val <= 10) {
         units.push({ num, score: Number(val.toFixed(1)) });
       }
     });
@@ -6373,7 +6366,7 @@ function getAllTrackedUnitsList() {
       const prefix = getUnitPrefixShort(unitType);
       (g.units || []).forEach(u => {
         const sc = Number(u.score);
-        if (sc > 0) {
+        if (sc >= 0) {
           rows.push({
             entryId: entry.id,
             entryTitle: entry.title,
@@ -6401,7 +6394,7 @@ function detectAllStreaks(threshold = 9.0, minLen = 2) {
     (entry.rating_groups || []).forEach(g => {
       const unitType = g.unit_type || 'Episode';
       const sortedUnits = [...(g.units || [])]
-        .filter(u => Number(u.score) > 0)
+        .filter(u => u.score != null && Number(u.score) >= 0)
         .sort((a, b) => Number(a.num) - Number(b.num));
 
       let currentRun = [];
@@ -6514,7 +6507,7 @@ function renderStatsOverviewTab(container) {
       }
       categoryStats[t.category].count += 1;
       categoryStats[t.category].units += prog;
-      if (e.rating) {
+      if (e.rating != null) {
         categoryStats[t.category].ratedSum += Number(e.rating);
         categoryStats[t.category].ratedCount += 1;
       }
@@ -6524,9 +6517,10 @@ function renderStatsOverviewTab(container) {
   const totalHours = Math.round(totalMinutes / 60);
 
   const distCounts = {};
-  for (let i = 1; i <= 10; i++) distCounts[i] = 0;
+  for (let i = 0; i <= 10; i++) distCounts[i] = 0;
   scores.forEach(sc => {
-    if (distCounts[sc] !== undefined) distCounts[sc]++;
+    const bucket = Math.floor(sc);
+        if (distCounts[bucket] !== undefined) distCounts[bucket]++;
   });
   const maxDist = Math.max(1, ...Object.values(distCounts));
 
@@ -6594,7 +6588,7 @@ function renderStatsOverviewTab(container) {
             <span class="unit-pill">${ratedEntries.length} Rated</span>
           </div>
           <div class="hbar-list">
-            ${[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map(num => {
+            ${[10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0].map(num => {
               const cnt = distCounts[num];
               const pct = Math.round((cnt / maxDist) * 100);
               const def = OVERALL_RATING_DEFINITIONS[num];
@@ -6612,7 +6606,7 @@ function renderStatsOverviewTab(container) {
         </div>
         <div class="stats-card-foot">
           <span>Unrated Entries: ${total - ratedEntries.length}</span>
-          <span>1–10 Integer Scale</span>
+          <span>0–10 Scale</span>
         </div>
       </div>
 
@@ -6764,7 +6758,7 @@ function renderStatsPeaksExplorerTab(container) {
                     <div class="unit-chip-strip">
                       ${s.units.map(u => {
                         const st = getScoreColorStyle(u.score);
-                        return `<span class="mini-unit-pill" style="background:${escapeHtml(st.bg)}; color:${escapeHtml(st.text)};">${prefix}${u.num}: ${u.score.toFixed(1)}</span>`;
+                        return `<span class="mini-unit-pill" style="background:${escapeHtml(st.bg)}; color:${escapeHtml(st.text)};">${prefix}${u.num}: ${fmtScore(u.score)}</span>`;
                       }).join('')}
                     </div>
                   </div>
@@ -6891,7 +6885,7 @@ function renderStatsUnitsExplorerTab(container) {
                 </div>
                 <div class="explorer-row-right">
                   <span class="mini-unit-pill" style="background:${escapeHtml(st.bg)}; color:${escapeHtml(st.text)}; font-size:12px; padding:4px 9px;">
-                    ${u.score.toFixed(1)}
+                    ${fmtScore(u.score)}
                   </span>
                 </div>
               </div>
@@ -6943,7 +6937,7 @@ function renderStatsRankingsTab(container) {
   const groupRankings = [];
   allEntries.forEach(entry => {
     (entry.rating_groups || []).forEach(g => {
-      const scores = (g.units || []).map(u => Number(u.score)).filter(s => s > 0);
+      const scores = (g.units || []).map(u => Number(u.score)).filter(s => s >= 0);
       if (scores.length >= 2) {
         const mean = scores.reduce((a, b) => a + b, 0) / scores.length;
         groupRankings.push({
@@ -6984,7 +6978,7 @@ function renderStatsRankingsTab(container) {
             <h3>Highest Rated Entries</h3>
             <span class="unit-pill">Top ${highestRated.length}</span>
           </div>
-          ${renderEntryRankRows(highestRated, it => `${it.rating}/10`)}
+          ${renderEntryRankRows(highestRated, it => `${fmtScore(it.rating)}/10`)}
         </div>
       </div>
 
@@ -6994,7 +6988,7 @@ function renderStatsRankingsTab(container) {
             <h3>Lowest Rated Entries</h3>
             <span class="unit-pill">Bottom ${lowestRated.length}</span>
           </div>
-          ${renderEntryRankRows(lowestRated, it => `${it.rating}/10`)}
+          ${renderEntryRankRows(lowestRated, it => `${fmtScore(it.rating)}/10`)}
         </div>
       </div>
 
@@ -7565,7 +7559,7 @@ let noteSavedRange = null;
 function mediaLinkRowHtml(item, inline = false) {
   const cover = item.cover_url || 'https://placehold.co/72x104/121215/3f3f46?text=?';
   const cats = [...new Set((item.tracks || []).map(t => t.category))].join(' / ');
-  const rating = item.rating ? ` · ${item.rating}/10` : '';
+  const rating = item.rating != null ? ` · ${fmtScore(item.rating)}/10` : '';
   const hasGraph = hasUnitRatings(item);
   return `
     <div class="media-link-item">
@@ -8427,7 +8421,7 @@ function buildTokenEfficientArchiveContext(userQuery = '') {
       const tot = sanitizeTotalUnits(t.total_units);
       return `${t.category}:${t.status}(${t.progress}${tot ? '/' + tot : ''})`;
     }).join('+');
-    const sc = e.rating ? `${e.rating}/10` : '-';
+    const sc = e.rating != null ? `${fmtScore(e.rating)}/10` : '-';
     const gen = (e.genres || []).slice(0, 3).join(',');
     const grpInfo = (e.rating_groups || []).length
       ? `|G:${e.rating_groups.map(g => {
