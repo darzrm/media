@@ -9320,11 +9320,13 @@ body:has(#page-ai.active) .bottom-nav {
 .ai-screen .ai-msg.user .ai-bubble, .ai-msg.user .ai-bubble { max-width: 100%; word-break: normal; overflow-wrap: anywhere; width: max-content; }
 
 /* Typing bar above the keyboard */
-#kb-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 100000; padding: 8px 10px; background: #16161a; border-top: 1px solid #2a2a30; }
-#kb-bar small { display: block; margin: 0 6px 4px; color: #a1a1aa; }
+#kb-bar { position: fixed; left: 10px; right: 10px; top: 0; transform: translateY(-100%); max-width: 640px; margin: 0 auto; z-index: 100000; padding: 10px; background: var(--surface-3); border: 1px solid var(--border-strong); border-radius: 22px; box-shadow: var(--shadow-md); }
+#kb-bar small { display: block; margin: 0 6px 6px; font-size: 12px; font-weight: 600; color: var(--text-secondary); }
+#kb-bar small:empty { display: none; }
 #kb-bar > div { display: flex; gap: 8px; align-items: flex-end; }
-#kb-bar input, #kb-bar textarea { flex: 1; min-width: 0; font-size: 16px; padding: 10px 14px; border-radius: 20px; border: 1px solid #2a2a30; background: #0e0e11; color: #f4f4f5; resize: none; }
-#kb-bar button { width: 42px; height: 42px; border: 0; border-radius: 50%; background: #f4f4f5; color: #16161a; font-size: 18px; }
+#kb-bar input, #kb-bar textarea { flex: 1; min-width: 0; min-height: 44px; font: inherit; font-size: 16px; padding: 10px 14px; border-radius: 14px; border: 1px solid var(--border); background: var(--bg); color: var(--text); outline: none; resize: none; }
+#kb-bar input:focus, #kb-bar textarea:focus { border-color: var(--text-secondary); }
+#kb-bar button { flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: var(--accent); color: var(--accent-text); }
 
 /* AI chat: composer stays on the keyboard */
 html.kb-open #page-ai.active { top: var(--vv-top); bottom: auto; height: var(--vv-h); }

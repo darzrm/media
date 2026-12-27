@@ -8815,7 +8815,7 @@ async function applyAiProposal(msgIdx) {
         document.documentElement.style.setProperty('--vv-h', vv.height + 'px');
         document.documentElement.style.setProperty('--vv-top', vv.offsetTop + 'px');
         document.documentElement.classList.toggle('kb-open', window.innerHeight - vv.height > 120);
-        if (bar) bar.style.bottom = Math.max(0, window.innerHeight - vv.height - vv.offsetTop) + 'px';
+        if (bar) bar.style.top = (vv.offsetTop + vv.height - 8) + 'px';
     }
     function close(submit) {
         if (!bar) return;
@@ -8842,7 +8842,8 @@ async function applyAiProposal(msgIdx) {
         box.value = field.value;
         const done = document.createElement('button');
         done.type = 'button';
-        done.textContent = '✓';
+        done.setAttribute('aria-label', 'Done');
+        done.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
         bar.lastChild.append(box, done);
         box.addEventListener('input', () => {
             target.value = num ? box.value.replace(',', '.') : box.value;
