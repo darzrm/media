@@ -8801,20 +8801,67 @@ async function applyAiProposal(msgIdx) {
   }
 }
 
-/* Keep forms and AI chat above the on-screen keyboard */
+/* WhatsApp-style typing bar: the page stays still, the bar sits on the keyboard */
 (function () {
     const vv = window.visualViewport;
-    if (!vv) return;
-    const root = document.documentElement;
-    const typing = () => !!document.activeElement?.matches('input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]), textarea, [contenteditable="true"]');
-    function sync() {
-        const open = typing() && vv.scale < 1.05 && window.innerHeight - vv.height > 120;
-        root.classList.toggle('kb-open', open);
-        root.style.setProperty('--vv-h', vv.height + 'px');
-        root.style.setProperty('--vv-top', vv.offsetTop + 'px');
-        if (open && document.activeElement.closest('.modal-overlay')) document.activeElement.scrollIntoView({ block: 'nearest' });
+    if (!vv || !matchMedia('(pointer: coarse)').matches) return;
+    const SEL = 'textarea, input:not([type]), input[type=text], input[type=search], input[type=number], input[type=email], input[type=url]';
+    let bar, box, target;
+    const fieldOf = el => {
+        const f = el.closest?.(SEL);
+        return f && !f.readOnly && !f.disabled && !f.closest('#kb-bar, #page-ai') ? f : null;
+    };
+    function place() {
+        document.documentElement.style.setProperty('--vv-h', vv.height + 'px');
+        document.documentElement.style.setProperty('--vv-top', vv.offsetTop + 'px');
+        document.documentElement.classList.toggle('kb-open', window.innerHeight - vv.height > 120);
+        if (bar) bar.style.bottom = Math.max(0, window.innerHeight - vv.height - vv.offsetTop) + 'px';
     }
-    vv.addEventListener('resize', sync);
-    vv.addEventListener('scroll', sync);
-    document.addEventListener('focusout', () => setTimeout(sync, 100));
+    function close(submit) {
+        if (!bar) return;
+        const t = target, old = bar;
+        bar = box = target = null;
+        old.remove();
+        t.dispatchEvent(new Event('change', { bubbles: true }));
+        t.dispatchEvent(new Event('blur'));
+        if (submit) ['keydown', 'keyup'].forEach(n => t.dispatchEvent(new KeyboardEvent(n, { key: 'Enter', code: 'Enter', bubbles: true })));
+    }
+    function open(field) {
+        close();
+        target = field;
+        const multi = field.tagName === 'TEXTAREA', num = field.type === 'number';
+        bar = document.createElement('div');
+        bar.id = 'kb-bar';
+        const name = field.labels?.[0]?.textContent.trim() || field.getAttribute('aria-label') || field.placeholder || '';
+        bar.innerHTML = '<small></small><div></div>';
+        bar.firstChild.textContent = name;
+        box = document.createElement(multi ? 'textarea' : 'input');
+        if (multi) box.rows = 3; else box.type = 'text';
+        box.inputMode = num ? 'decimal' : (field.inputMode || 'text');
+        if (field.maxLength > 0) box.maxLength = field.maxLength;
+        box.value = field.value;
+        const done = document.createElement('button');
+        done.type = 'button';
+        done.textContent = '✓';
+        bar.lastChild.append(box, done);
+        box.addEventListener('input', () => {
+            target.value = num ? box.value.replace(',', '.') : box.value;
+            target.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        box.addEventListener('keydown', e => { if (e.key === 'Enter' && !multi) { e.preventDefault(); close(true); } });
+        box.addEventListener('blur', () => setTimeout(() => { if (bar && !bar.contains(document.activeElement)) close(); }, 150));
+        done.addEventListener('click', () => close(true));
+        ['mousedown', 'click'].forEach(n => bar.addEventListener(n, e => e.stopPropagation()));
+        done.addEventListener('mousedown', e => e.preventDefault());
+        document.body.appendChild(bar);
+        place();
+        box.focus({ preventScroll: true });
+    }
+    document.addEventListener('mousedown', e => { if (fieldOf(e.target)) e.preventDefault(); }, true);
+    document.addEventListener('click', e => {
+        const f = fieldOf(e.target);
+        if (f) { e.preventDefault(); e.stopPropagation(); open(f); }
+    }, true);
+    vv.addEventListener('resize', place);
+    vv.addEventListener('scroll', place);
 })();

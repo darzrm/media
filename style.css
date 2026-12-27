@@ -9319,8 +9319,12 @@ body:has(#page-ai.active) .bottom-nav {
 .ai-screen .ai-msg.user, .ai-msg.user { max-width: 88%; }
 .ai-screen .ai-msg.user .ai-bubble, .ai-msg.user .ai-bubble { max-width: 100%; word-break: normal; overflow-wrap: anywhere; width: max-content; }
 
-/* On-screen keyboard open: fit fixed layers into the visible area */
-html.kb-open #page-ai.active,
-html.kb-open .modal-overlay.active { top: var(--vv-top); bottom: auto; height: var(--vv-h); }
-html.kb-open .modal-overlay.active > * { max-height: 100%; overflow-y: auto; }
-html.kb-open .bottom-nav { display: none !important; }
+/* Typing bar above the keyboard */
+#kb-bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 100000; padding: 8px 10px; background: #16161a; border-top: 1px solid #2a2a30; }
+#kb-bar small { display: block; margin: 0 6px 4px; color: #a1a1aa; }
+#kb-bar > div { display: flex; gap: 8px; align-items: flex-end; }
+#kb-bar input, #kb-bar textarea { flex: 1; min-width: 0; font-size: 16px; padding: 10px 14px; border-radius: 20px; border: 1px solid #2a2a30; background: #0e0e11; color: #f4f4f5; resize: none; }
+#kb-bar button { width: 42px; height: 42px; border: 0; border-radius: 50%; background: #f4f4f5; color: #16161a; font-size: 18px; }
+
+/* AI chat: composer stays on the keyboard */
+html.kb-open #page-ai.active { top: var(--vv-top); bottom: auto; height: var(--vv-h); }
