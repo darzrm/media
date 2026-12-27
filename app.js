@@ -8800,3 +8800,21 @@ async function applyAiProposal(msgIdx) {
     showToast(`Failed to apply AI changes: ${err.message}`);
   }
 }
+
+/* Keep forms and AI chat above the on-screen keyboard */
+(function () {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const root = document.documentElement;
+    const typing = () => !!document.activeElement?.matches('input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]), textarea, [contenteditable="true"]');
+    function sync() {
+        const open = typing() && vv.scale < 1.05 && window.innerHeight - vv.height > 120;
+        root.classList.toggle('kb-open', open);
+        root.style.setProperty('--vv-h', vv.height + 'px');
+        root.style.setProperty('--vv-top', vv.offsetTop + 'px');
+        if (open && document.activeElement.closest('.modal-overlay')) document.activeElement.scrollIntoView({ block: 'nearest' });
+    }
+    vv.addEventListener('resize', sync);
+    vv.addEventListener('scroll', sync);
+    document.addEventListener('focusout', () => setTimeout(sync, 100));
+})();

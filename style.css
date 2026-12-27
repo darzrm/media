@@ -9314,3 +9314,13 @@ body:has(#page-ai.active) .bottom-nav {
 
 /* smaller top-left profile photo */
 @media (max-width: 960px) { .mobile-topbar .brand-avatar, #mobile-topbar-avatar { width: 28px; height: 28px; } }
+
+/* AI user bubble: short text stays on one line */
+.ai-screen .ai-msg.user, .ai-msg.user { max-width: 88%; }
+.ai-screen .ai-msg.user .ai-bubble, .ai-msg.user .ai-bubble { max-width: 100%; word-break: normal; overflow-wrap: anywhere; width: max-content; }
+
+/* On-screen keyboard open: fit fixed layers into the visible area */
+html.kb-open #page-ai.active,
+html.kb-open .modal-overlay.active { top: var(--vv-top); bottom: auto; height: var(--vv-h); }
+html.kb-open .modal-overlay.active > * { max-height: 100%; overflow-y: auto; }
+html.kb-open .bottom-nav { display: none !important; }
