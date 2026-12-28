@@ -8815,13 +8815,16 @@ async function applyAiProposal(msgIdx) {
         document.documentElement.style.setProperty('--vv-h', vv.height + 'px');
         document.documentElement.style.setProperty('--vv-top', vv.offsetTop + 'px');
         document.documentElement.classList.toggle('kb-open', window.innerHeight - vv.height > 120);
-        if (bar) bar.style.top = (vv.offsetTop + vv.height - 8) + 'px';
+        if (!bar) return;
+        if (navigator.virtualKeyboard) { bar.style.cssText = 'top:auto;bottom:env(keyboard-inset-height,0px);transform:none'; return; }
+        bar.style.top = (vv.offsetTop + vv.height) + 'px';
     }
     function close(submit) {
         if (!bar) return;
         const t = target, old = bar;
         bar = box = target = null;
         old.remove();
+        if (navigator.virtualKeyboard) navigator.virtualKeyboard.overlaysContent = false;
         t.dispatchEvent(new Event('change', { bubbles: true }));
         t.dispatchEvent(new Event('blur'));
         if (submit) ['keydown', 'keyup'].forEach(n => t.dispatchEvent(new KeyboardEvent(n, { key: 'Enter', code: 'Enter', bubbles: true })));
@@ -8855,8 +8858,10 @@ async function applyAiProposal(msgIdx) {
         ['mousedown', 'click'].forEach(n => bar.addEventListener(n, e => e.stopPropagation()));
         done.addEventListener('mousedown', e => e.preventDefault());
         document.body.appendChild(bar);
+        if (navigator.virtualKeyboard) navigator.virtualKeyboard.overlaysContent = true;
         place();
         box.focus({ preventScroll: true });
+        [100, 300, 600].forEach(ms => setTimeout(place, ms));
     }
     document.addEventListener('mousedown', e => { if (fieldOf(e.target)) e.preventDefault(); }, true);
     document.addEventListener('click', e => {

@@ -9320,7 +9320,7 @@ body:has(#page-ai.active) .bottom-nav {
 .ai-screen .ai-msg.user .ai-bubble, .ai-msg.user .ai-bubble { max-width: 100%; word-break: normal; overflow-wrap: anywhere; width: max-content; }
 
 /* Typing bar above the keyboard */
-#kb-bar { position: fixed; left: 10px; right: 10px; top: 0; transform: translateY(-100%); max-width: 640px; margin: 0 auto; z-index: 100000; padding: 10px; background: var(--surface-3); border: 1px solid var(--border-strong); border-radius: 22px; box-shadow: var(--shadow-md); }
+#kb-bar { position: fixed; left: 0; right: 0; top: 0; transform: translateY(-100%); max-width: 640px; margin: 0 auto; z-index: 100000; padding: 10px; background: var(--surface-3); border: 1px solid var(--border-strong); border-radius: 18px 18px 0 0; border-bottom: 0; box-shadow: var(--shadow-md); }
 #kb-bar small { display: block; margin: 0 6px 6px; font-size: 12px; font-weight: 600; color: var(--text-secondary); }
 #kb-bar small:empty { display: none; }
 #kb-bar > div { display: flex; gap: 8px; align-items: flex-end; }
