@@ -9330,3 +9330,12 @@ body:has(#page-ai.active) .bottom-nav {
 
 /* AI chat: composer stays on the keyboard */
 html.kb-open #page-ai.active { top: var(--vv-top); bottom: auto; height: var(--vv-h); }
+
+/* Custom graph colour ranges */
+#graph-colors-editor { display: flex; flex-direction: column; gap: 10px; }
+.tier-edit { display: grid; grid-template-columns: 1fr 1fr 44px 44px auto; gap: 8px; align-items: end; }
+.tier-edit label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-secondary); min-width: 0; }
+.tier-edit input { width: 100%; min-width: 0; height: 38px; }
+.tier-edit input[type=color] { padding: 2px; border: 1px solid var(--border); border-radius: 8px; background: none; }
+.tier-preview { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 4px; }
+.tier-preview span { padding: 10px 0; text-align: center; border-radius: 8px; font-weight: 700; font-size: 13px; }

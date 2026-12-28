@@ -1505,21 +1505,7 @@ function populateProfileSettings() {
 function renderPreferencesEditors() {
   const colorsEditor = document.getElementById('graph-colors-editor');
   if (colorsEditor) {
-    colorsEditor.innerHTML = userPreferences.graphColors.map((tier, idx) => `
-      <div class="color-tier-row" data-tier-idx="${idx}">
-        <span class="color-tier-label">${escapeHtml(tier.label)}</span>
-        <div class="color-pickers-pair">
-          <label class="color-picker-wrap">
-            <span>Tile</span>
-            <input type="color" class="tier-bg-input" value="${escapeHtml(tier.bg)}">
-          </label>
-          <label class="color-picker-wrap">
-            <span>Text</span>
-            <input type="color" class="tier-text-input" value="${escapeHtml(tier.text)}">
-          </label>
-        </div>
-      </div>
-    `).join('');
+    renderColorTiers(colorsEditor);
   }
 
   const durEditor = document.getElementById('format-durations-editor');
@@ -1554,16 +1540,7 @@ async function savePreferences(e) {
   e.preventDefault();
   if (!currentUser) return showToast('Sign in required.');
 
-  const updatedColors = [...userPreferences.graphColors];
-  document.querySelectorAll('#graph-colors-editor .color-tier-row').forEach(row => {
-    const idx = parseInt(row.dataset.tierIdx, 10);
-    const bg = row.querySelector('.tier-bg-input').value;
-    const text = row.querySelector('.tier-text-input').value;
-    if (updatedColors[idx]) {
-      updatedColors[idx].bg = bg;
-      updatedColors[idx].text = text;
-    }
-  });
+  const updatedColors = userPreferences.graphColors;
 
   const updatedDurations = {};
   document.querySelectorAll('#format-durations-editor .fmt-dur-input').forEach(inp => {
@@ -3896,13 +3873,69 @@ async function executeBatchEdit() {
    16. UNIFIED RATING GRAPH RENDERER & INTERACTIVE EXPLORER
    ============================================================================ */
 function getScoreColorStyle(score) {
-  const num = Number(score);
+  const num = Math.round(Number(score) * 10) / 10;
   if (score === null || score === undefined || score === '' || isNaN(num) || num < 0) return { bg: '#16161a', text: '#52525b' };
-  const sorted = [...userPreferences.graphColors].sort((a, b) => Number(b.min) - Number(a.min));
-  for (const tier of sorted) {
-    if (num >= Number(tier.min)) return { bg: tier.bg, text: tier.text };
-  }
-  return { bg: '#16161a', text: '#a1a1aa' };
+  const tier = withTierRanges(userPreferences.graphColors).find(t => num >= t.min && num <= t.max);
+  return tier ? { bg: tier.bg, text: tier.text } : { bg: '#16161a', text: '#a1a1aa' };
+}
+
+/* Older palettes only store "min": fill "max" from the next tier up */
+function withTierRanges(tiers) {
+  let ceiling = 10;
+  return [...tiers].sort((a, b) => Number(b.min) - Number(a.min)).map(t => {
+    const min = Number(t.min) || 0;
+    const max = t.max === undefined || t.max === '' ? ceiling : Number(t.max);
+    ceiling = Math.max(0, Math.round((min - 0.1) * 10) / 10);
+    return { ...t, min, max };
+  });
+}
+
+function renderColorTiers(box) {
+  userPreferences.graphColors = withTierRanges(userPreferences.graphColors);
+  box.innerHTML = userPreferences.graphColors.map((t, i) => `
+    <div class="tier-edit" data-i="${i}">
+      <label>From<input type="number" class="input" data-k="min" min="0" max="10" step="0.1" value="${fmtScore(t.min)}"></label>
+      <label>To<input type="number" class="input" data-k="max" min="0" max="10" step="0.1" value="${fmtScore(t.max)}"></label>
+      <label>Tile<input type="color" data-k="bg" value="${escapeHtml(t.bg)}"></label>
+      <label>Text<input type="color" data-k="text" value="${escapeHtml(t.text)}"></label>
+      <button type="button" class="btn btn-ghost btn-xs" onclick="removeColorTier(${i})" aria-label="Remove range">✕</button>
+    </div>`).join('') + `
+    <button type="button" class="btn btn-ghost btn-sm" onclick="addColorTier()">+ Add range</button>
+    <div class="muted">Preview</div>
+    <div id="tier-preview" class="tier-preview"></div>`;
+  box.oninput = ev => {
+    const key = ev.target.dataset.k, row = ev.target.closest('.tier-edit');
+    if (!key || !row) return;
+    const value = ev.target.value;
+    if ((key === 'min' || key === 'max') && value === '') return;
+    userPreferences.graphColors[row.dataset.i][key] = key === 'min' || key === 'max' ? Math.min(10, Math.max(0, Number(value))) : value;
+    renderTierPreview();
+  };
+  renderTierPreview();
+}
+
+function renderTierPreview() {
+  const box = document.getElementById('tier-preview');
+  if (!box) return;
+  const scores = new Set();
+  for (let v = 0; v <= 100; v += 5) scores.add(v / 10);
+  userPreferences.graphColors.forEach(t => { scores.add(Number(t.min)); scores.add(Number(t.max)); });
+  box.innerHTML = [...scores].sort((a, b) => a - b).map(v => {
+    const s = getScoreColorStyle(v);
+    return `<span style="background:${escapeHtml(s.bg)};color:${escapeHtml(s.text)}">${fmtScore(v)}</span>`;
+  }).join('');
+}
+
+function addColorTier() {
+  userPreferences.graphColors.push({ label: 'Custom', min: 0, max: 0, bg: '#3f3f46', text: '#ffffff' });
+  const box = document.getElementById('graph-colors-editor');
+  renderColorTiers(box);
+}
+
+function removeColorTier(i) {
+  if (userPreferences.graphColors.length <= 1) return;
+  userPreferences.graphColors.splice(i, 1);
+  renderColorTiers(document.getElementById('graph-colors-editor'));
 }
 
 function buildGraphLegendHtml() {
