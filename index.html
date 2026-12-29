@@ -14,7 +14,6 @@
   <link rel="stylesheet" href="style.css">
   <script src="https://unpkg.com/lucide@latest"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@1,500&display=swap" rel="stylesheet">
 </head>
 <body class="is-locked auth-checking">
 
@@ -156,7 +155,31 @@
 
       <!-- PAGE 1: DASHBOARD -->
       <section id="page-home" class="page active">
-          <div id="home-dashboard" class="home-stack"></div>
+        <div class="page-head-bar">
+          <div>
+            <h2 class="page-heading">Home</h2>
+            <p class="page-subheading">Overview of your active rotation, milestones, and recent activity</p>
+          </div>
+          <div class="page-head-controls">
+            <button type="button" class="btn btn-ghost btn-sm" onclick="toggleDashboardConfigPopover(event)" title="Configure Dashboard">
+              <i data-lucide="sliders-horizontal"></i>
+              <span>Customize</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Dashboard Widget Visibility Popover -->
+        <div id="dashboard-config-popover" class="floating-panel-card" style="display:none;" onclick="event.stopPropagation()">
+          <div class="panel-card-head">
+            <span>Home Sections</span>
+            <button type="button" class="icon-close-btn" onclick="closeDashboardConfigPopover()" aria-label="Close">
+              <i data-lucide="x"></i>
+            </button>
+          </div>
+          <div id="dashboard-widget-toggles" class="widget-toggle-grid"></div>
+        </div>
+
+        <div id="home-dashboard" class="home-stack"></div>
       </section>
 
       <!-- PAGE 2: MEDIA LIBRARY -->
@@ -377,7 +400,6 @@
 
 
       <section id="page-settings" class="page">
-          <div class="stats-card hm-settings"><div class="stats-card-head"><h3>Home Sections</h3></div><div id="dashboard-widget-toggles" class="widget-toggle-grid"></div></div>
         <div class="page-head-bar">
           <div>
             <h2 class="page-heading">Settings</h2>

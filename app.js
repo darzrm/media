@@ -119,8 +119,13 @@ const GRAPH_COLOR_PRESETS = {
 };
 
 const DASHBOARD_WIDGETS_META = [
-  { id: 'active', label: 'Media Progress' },
-  { id: 'notes', label: 'Last Notes' }
+  { id: 'favs', label: 'Favourites' },
+  { id: 'kpis', label: 'Archive KPI Summary' },
+  { id: 'shortcuts', label: 'Quick Shortcuts' },
+  { id: 'active', label: 'Currently Watching / Reading' },
+  { id: 'activity', label: 'Recent Completions & Updates' },
+  { id: 'topRated', label: 'Highest Rated Entries' },
+  { id: 'notes', label: 'Latest Notes' }
 ];
 
 const DEFAULT_LOCAL_UI = {
@@ -2396,37 +2401,295 @@ function buildMultiTrackBarsHtml(tracks, maxVisible = 4) {
 }
 
 function renderHome() {
-  const box = document.getElementById('home-dashboard');
-  if (!box) return;
-  renderDashboardConfigToggles();
-  const w = localUiPrefs.widgets, out = [];
-  const head = (title, meta) => `<div class="hm-head"><h3>${title}</h3><span>${meta}</span></div>`;
+  const container = document.getElementById('home-dashboard');
+  if (!container) return;
+
+  const fallbackCover = 'https://placehold.co/300x450/121215/3f3f46?text=No+Cover';
+  const totalCount = allEntries.length;
+  const activeEntries = allEntries.filter(e => getEntryStatusSet(e).has('ongoing'));
+  const completedEntries = allEntries.filter(e => getEntryStatusSet(e).has('completed'));
+  const ratedEntries = allEntries.filter(e => sanitizeOverallRating(e.rating) !== null);
+  const avgScore = ratedEntries.length
+    ? (ratedEntries.reduce((s, e) => s + Number(e.rating), 0) / ratedEntries.length).toFixed(2)
+    : '—';
+  const totalUnitsAll = allEntries.reduce((sum, e) => sum + getEntryTotalUnits(e), 0);
+
+  const w = localUiPrefs.widgets;
+  const sections = [];
+
+  if (w.favs !== false) sections.push(renderFavsSection());
+
+  if (w.kpis !== false) {
+    sections.push(`
+      <div class="home-kpi-strip kpi-fill">
+        <div class="stat-mini-card">
+          <div class="stat-mini-val">${totalCount}</div>
+          <div class="stat-mini-label">Total Entries</div>
+        </div>
+        <div class="stat-mini-card">
+          <div class="stat-mini-val">${activeEntries.length}</div>
+          <div class="stat-mini-label">In Progress</div>
+        </div>
+        <div class="stat-mini-card">
+          <div class="stat-mini-val">${completedEntries.length}</div>
+          <div class="stat-mini-label">Completed</div>
+        </div>
+        <div class="stat-mini-card">
+          <div class="stat-mini-val">${avgScore}</div>
+          <div class="stat-mini-label">Mean Rating (1–10)</div>
+        </div>
+        <div class="stat-mini-card">
+          <div class="stat-mini-val">${totalUnitsAll.toLocaleString()}</div>
+          <div class="stat-mini-label">Total Units Logged</div>
+        </div>
+      </div>
+    `);
+  }
+
+  if (w.shortcuts !== false) {
+    sections.push(`
+      <div class="shortcuts-strip">
+        <button type="button" class="shortcut-tile" onclick="applyQuickFilterAndGo('ongoing')">
+          <span class="shortcut-icon-box"><i data-lucide="play"></i></span>
+          <span>Active Rotation (${activeEntries.length})</span>
+        </button>
+        <button type="button" class="shortcut-tile" onclick="applyQuickFilterAndGo('top_rated')">
+          <span class="shortcut-icon-box"><i data-lucide="star"></i></span>
+          <span>9–10 Masterpieces</span>
+        </button>
+        <button type="button" class="shortcut-tile" onclick="switchPage('stats'); switchStatsTab('graph');">
+          <span class="shortcut-icon-box"><i data-lucide="flame"></i></span>
+          <span>Peaks &amp; Streaks</span>
+        </button>
+        <button type="button" class="shortcut-tile" onclick="switchPage('notes')">
+          <span class="shortcut-icon-box"><i data-lucide="notebook-pen"></i></span>
+          <span>Notes (${allNotes.length})</span>
+        </button>
+      </div>
+    `);
+  }
 
   if (w.active !== false) {
-    const list = allEntries.filter(e => getEntryStatusSet(e).has('ongoing'));
-    out.push(`<section class="hm-block">${head('Media Progress', list.length)}${list.slice(0, 6).map(e => {
-      let done = 0, total = 0, open = false;
-      e.tracks.forEach(t => {
-        const p = Number(t.progress) || 0, known = sanitizeTotalUnits(t.total_units);
-        if (!known) open = true;
-        done += p; total += Math.max(known || 0, p);
-      });
-      const pct = total ? Math.round(done / total * 100) : 0;
-      return `<button type="button" class="hm-media" data-id="${escapeHtml(String(e.id))}" onclick="openDetailModal(allEntries.find(x => String(x.id) === this.dataset.id).id)">
-        ${e.cover_url ? `<img src="${escapeHtml(e.cover_url)}" alt="" loading="lazy">` : '<i class="hm-nocover"></i>'}
-        <span><b>${escapeHtml(e.title)}</b><span class="hm-bar"><i style="width:${open ? 0 : pct}%"></i></span><small><span>${done}/${total}${open ? '+' : ''}</span><span>${open ? '' : pct + '%'}</span></small></span>
-      </button>`;
-    }).join('') || '<div class="hm-empty">Nothing in progress</div>'}</section>`);
+    let activeHtml = '';
+    if (activeEntries.length > 0) {
+      const lead = activeEntries[0];
+      const leadTracks = lead.tracks.filter(t => t.status === 'ongoing');
+      const visibleLeadTracks = leadTracks.length > 0 ? leadTracks : lead.tracks;
+      const leadCover = lead.cover_url || fallbackCover;
+      const leadCats = [...new Set(lead.tracks.map(t => t.category))].join(' / ');
+      const queueList = activeEntries.slice(1, 5);
+
+      activeHtml = `
+        <div class="home-bento-grid">
+          <article class="home-spotlight-card" onclick="openDetailModal('${lead.id}')">
+            <img class="home-spotlight-cover" src="${escapeHtml(leadCover)}" alt="${escapeHtml(lead.title)}" onerror="this.src='${fallbackCover}'">
+            <div class="home-spotlight-info">
+              <div class="home-spotlight-tag">
+                <i data-lucide="play"></i>
+                <span>Active Spotlight${lead.tracks.length > 1 ? ` · ${lead.tracks.length} Parts` : ''}</span>
+              </div>
+              <div class="home-spotlight-title">${escapeHtml(lead.title)}</div>
+              <div class="home-spotlight-meta">${escapeHtml(leadCats)}${lead.rating != null ? ` · ${formatOverallRatingFull(lead.rating)}` : ''}</div>
+              ${buildCombinedProgressHtml(lead.tracks)}
+            </div>
+          </article>
+
+          <div class="home-queue-list">
+            ${queueList.length > 0 ? queueList.map(item => {
+              const comb = getCombinedProgress(item.tracks);
+              const badgeStr = formatCombinedProgressCompact(comb);
+              const miniBars = `
+                <div class="progress-track-bar" title="${escapeHtml(formatCombinedProgressText(comb))}">
+                  <div class="progress-track-fill ${!comb.allMax ? 'unknown-total' : ''}" style="width:${comb.pct}%;"></div>
+                </div>
+              `;
+
+              return `
+                <article class="home-media-card" onclick="openDetailModal('${item.id}')">
+                  <img class="home-media-thumb" src="${escapeHtml(item.cover_url || fallbackCover)}" alt="${escapeHtml(item.title)}" onerror="this.src='${fallbackCover}'">
+                  <div class="home-media-info">
+                    <div class="home-media-top">
+                      <span class="home-media-title">${escapeHtml(item.title)}</span>
+                      <span class="unit-pill">${escapeHtml(badgeStr)}</span>
+                    </div>
+                    <div style="display:flex; flex-direction:column; gap:4px;">
+                      ${miniBars}
+                    </div>
+                  </div>
+                </article>
+              `;
+            }).join('') : `
+              <div class="stats-empty-box">
+                <span>No additional active items in rotation.</span>
+              </div>
+            `}
+          </div>
+        </div>
+      `;
+    } else {
+      activeHtml = `
+        <div class="empty-state">
+          <p>No active entries in progress.</p>
+          ${currentUser ? `<button type="button" class="btn btn-primary btn-sm" onclick="openModal()"><i data-lucide="plus"></i><span>Add Entry</span></button>` : ''}
+        </div>
+      `;
+    }
+
+    sections.push(`
+      <section class="home-block">
+        <div class="section-header-row">
+          <h3 class="section-title">Currently Watching &amp; Reading</h3>
+          <button type="button" class="link-action-btn" onclick="applyQuickFilterAndGo('ongoing')">
+            <span>View All (${activeEntries.length})</span>
+            <i data-lucide="arrow-right"></i>
+          </button>
+        </div>
+        ${activeHtml}
+      </section>
+    `);
+  }
+
+  if (w.activity !== false) {
+    const recentUpdated = allEntries.slice(0, 5);
+    const recentCompleted = [...completedEntries]
+      .sort((a, b) => new Date(b.updated_at || 0) - new Date(a.updated_at || 0))
+      .slice(0, 5);
+
+    sections.push(`
+      <section class="home-dual-columns">
+        <div class="home-panel-box">
+          <div class="section-header-row">
+            <h3 class="section-title">Recently Updated</h3>
+            <button type="button" class="link-action-btn" onclick="switchPage('list')">
+              <span>Library</span>
+              <i data-lucide="arrow-right"></i>
+            </button>
+          </div>
+          ${recentUpdated.length ? `
+            <div class="home-queue-list">
+              ${recentUpdated.map(e => {
+                const cats = [...new Set(e.tracks.map(t => t.category))].join(' / ');
+                return `
+                  <article class="home-media-card" onclick="openDetailModal('${e.id}')">
+                    <img class="home-media-thumb" src="${escapeHtml(e.cover_url || fallbackCover)}" alt="" onerror="this.src='${fallbackCover}'">
+                    <div class="home-media-info">
+                      <div class="home-media-top">
+                        <span class="home-media-title">${escapeHtml(e.title)}</span>
+                        <span class="unit-pill">${e.rating != null ? `${fmtScore(e.rating)}/10` : `${getEntryTotalUnits(e)}u`}</span>
+                      </div>
+                      <div class="home-media-sub">${escapeHtml(cats)} · ${escapeHtml(STATUS_LABELS[getEntryPrimaryStatus(e)] || '')}</div>
+                    </div>
+                  </article>
+                `;
+              }).join('')}
+            </div>
+          ` : `<div class="stats-empty-box">No entries logged yet.</div>`}
+        </div>
+
+        <div class="home-panel-box">
+          <div class="section-header-row">
+            <h3 class="section-title">Recently Completed</h3>
+            <button type="button" class="link-action-btn" onclick="applyQuickFilterAndGo('completed')">
+              <span>Completed (${completedEntries.length})</span>
+              <i data-lucide="arrow-right"></i>
+            </button>
+          </div>
+          ${recentCompleted.length ? `
+            <div class="home-queue-list">
+              ${recentCompleted.map(e => {
+                const cats = [...new Set(e.tracks.map(t => t.category))].join(' / ');
+                return `
+                  <article class="home-media-card" onclick="openDetailModal('${e.id}')">
+                    <img class="home-media-thumb" src="${escapeHtml(e.cover_url || fallbackCover)}" alt="" onerror="this.src='${fallbackCover}'">
+                    <div class="home-media-info">
+                      <div class="home-media-top">
+                        <span class="home-media-title">${escapeHtml(e.title)}</span>
+                        <span class="unit-pill">${e.rating != null ? `${fmtScore(e.rating)}/10` : 'Done'}</span>
+                      </div>
+                      <div class="home-media-sub">${escapeHtml(cats)} · ${getEntryTotalUnits(e)} units</div>
+                    </div>
+                  </article>
+                `;
+              }).join('')}
+            </div>
+          ` : `<div class="stats-empty-box">No completed entries yet.</div>`}
+        </div>
+      </section>
+    `);
+  }
+
+  if (w.topRated !== false) {
+    const topRatedList = [...ratedEntries]
+      .sort((a, b) => (Number(b.rating) - Number(a.rating)) || (getEntryTotalUnits(b) - getEntryTotalUnits(a)))
+      .slice(0, 6);
+
+    sections.push(`
+      <section class="home-block">
+        <div class="section-header-row">
+          <h3 class="section-title">Highest Rated Entries</h3>
+          <button type="button" class="link-action-btn" onclick="switchPage('stats'); switchStatsTab('entry');">
+            <span>Rankings</span>
+            <i data-lucide="arrow-right"></i>
+          </button>
+        </div>
+        ${topRatedList.length ? `
+          <div class="home-poster-rail">
+            ${topRatedList.map(item => {
+              const cat = item.tracks[0]?.category || 'Media';
+              return `
+                <article class="home-rail-card" onclick="openDetailModal('${item.id}')">
+                  <div class="home-rail-cover">
+                    <img src="${escapeHtml(item.cover_url || fallbackCover)}" alt="${escapeHtml(item.title)}" loading="lazy" onerror="this.src='${fallbackCover}'">
+                    <span class="grid-badge">${escapeHtml(cat)}</span>
+                    <span class="grid-rating-tag">${fmtScore(item.rating)}/10</span>
+                  </div>
+                  <div class="home-rail-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</div>
+                </article>
+              `;
+            }).join('')}
+          </div>
+        ` : `<div class="stats-empty-box">Rate entries from 1 to 10 to showcase your top shelf.</div>`}
+      </section>
+    `);
   }
 
   if (w.notes !== false) {
-    out.push(`<section class="hm-block">${head('Last Notes', allNotes.length)}${allNotes.slice(0, 3).map(n => {
-      const text = stripHtmlToText(parseNotePayload(n.content).bodyHtml).trim();
-      return `<article class="hm-note" onclick="switchPage('notes')"><p>${escapeHtml(text || 'Untitled')}</p><time>${formatDateTimeLabel(n.created_at)}</time></article>`;
-    }).join('') || '<div class="hm-empty">No notes yet</div>'}</section>`);
+    const recentNotes = allNotes.slice(0, 2);
+    sections.push(`
+      <section class="home-block">
+        <div class="section-header-row">
+          <h3 class="section-title">Latest notes</h3>
+          <button type="button" class="link-action-btn" onclick="switchPage('notes')">
+            <span>All Notes (${allNotes.length})</span>
+            <i data-lucide="arrow-right"></i>
+          </button>
+        </div>
+        ${recentNotes.length ? `
+          <div class="home-notes-grid">
+            ${recentNotes.map(n => {
+              const parsed = parseNotePayload(n.content);
+              const plain = stripHtmlToText(parsed.bodyHtml).trim();
+              const doneN = parsed.items.filter(i => i.d).length;
+              const summary = parsed.type === 'note'
+                ? (plain || 'Note')
+                : `${doneN}/${parsed.items.length} done${plain ? ` · ${plain}` : ''}`;
+              return `
+                <article class="home-note-card" onclick="switchPage('notes')">
+                  <div class="home-note-meta-top">
+                    ${noteTypePillHtml(parsed.type) || '<span></span>'}
+                    <span class="home-note-date">${formatDateTimeLabel(n.created_at)}</span>
+                  </div>
+                  <div class="home-note-text">${escapeHtml(summary)}</div>
+                </article>
+              `;
+            }).join('')}
+          </div>
+        ` : `<div class="stats-empty-box">No notes published yet.</div>`}
+      </section>
+    `);
   }
 
-  box.innerHTML = out.join('');
+  container.innerHTML = sections.join('');
   refreshIcons();
 }
 
