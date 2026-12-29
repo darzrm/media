@@ -8904,11 +8904,11 @@ async function applyAiProposal(msgIdx) {
 const unitsOf = e => (e.rating_groups || []).flatMap(g => (g.units || []).map(u => ({ entry: e, group: g.name, num: u.num, score: Number(u.score) })));
 const average = list => list.length ? list.reduce((s, v) => s + v, 0) / list.length : null;
 const hoursOf = e => (e.tracks || []).reduce((s, t) => s + (Number(t.progress) || 0) * (userPreferences.formatDurations[t.category] ?? DEFAULT_FORMAT_DURATIONS[t.category] ?? 24), 0) / 60;
-const tile = (label, value, sub = '') => `<div class="x-tile"><small>${label}</small><b>${value}</b>${sub ? `<em>${escapeHtml(sub)}</em>` : ''}</div>`;
+const tile = (label, value, sub = '') => `<div class="stat-mini-card"><div class="stat-mini-val">${value}</div><div class="stat-mini-label">${label}${sub ? ` · ${escapeHtml(sub)}` : ''}</div></div>`;
 const scorePill = s => { const c = getScoreColorStyle(s); return `<span class="x-score" style="background:${escapeHtml(c.bg)};color:${escapeHtml(c.text)}">${fmtScore(s)}</span>`; };
 const entryRow = (e, sub, right, extra = '') => `<button type="button" class="x-row" onclick="openDetailModal(allEntries.find(x => String(x.id) === this.dataset.id).id, '${extra ? 'graph' : 'overview'}')" data-id="${escapeHtml(String(e.id))}"><span><b>${escapeHtml(e.title)}</b><small>${sub}</small>${extra}</span>${right}</button>`;
-const card = (title, body) => `<div class="x-card"><h4>${title}</h4>${body || '<div class="muted">No data yet.</div>'}</div>`;
-const seg = (items, current, fn) => `<div class="x-seg">${items.map(([k, l]) => `<button type="button" class="${k === current ? 'on' : ''}" onclick="${fn}('${k}')">${l}</button>`).join('')}</div>`;
+const card = (title, body) => `<div class="stats-card x-card"><div class="stats-card-head"><h3>${title}</h3></div>${body || '<div class="muted">No data yet.</div>'}</div>`;
+const seg = (items, current, fn) => `<div class="sub-tabs-bar x-seg">${items.map(([k, l]) => `<button type="button" class="sub-tab-btn ${k === current ? 'active' : ''}" onclick="${fn}('${k}')">${l}</button>`).join('')}</div>`;
 
 function buildDetailStats(item) {
   const done = item.tracks.reduce((s, t) => s + (Number(t.progress) || 0), 0);
@@ -9037,6 +9037,6 @@ function renderActivityTab(box) {
     groups.set(key, [...(groups.get(key) || []), ev]);
   });
   sub.innerHTML = seg([['day', 'Daily'], ['month', 'Monthly'], ['year', 'Yearly']], activityPeriod, 'setActivityPeriod')
-    + ([...groups].slice(0, activityLimit).map(([k, list], i) => `<details class="x-card" ${i ? '' : 'open'}><summary>${k} <small>${list.length} activities</small></summary>${list.map(ev => `<div class="x-row"><span><b>${escapeHtml(ev.t)}</b><small>${escapeHtml(ev.text)}</small></span></div>`).join('')}</details>`).join('') || card('Activity', ''))
+    + ([...groups].slice(0, activityLimit).map(([k, list], i) => `<details class="stats-card x-card" ${i ? '' : 'open'}><summary>${k} <small>${list.length} activities</small></summary>${list.map(ev => `<div class="x-row"><span><b>${escapeHtml(ev.t)}</b><small>${escapeHtml(ev.text)}</small></span></div>`).join('')}</details>`).join('') || card('Activity', ''))
     + (groups.size > activityLimit ? '<button type="button" class="btn btn-ghost" onclick="moreActivity()">Show more</button>' : '');
 }
