@@ -9357,3 +9357,16 @@ html.kb-open #page-ai.active { top: var(--vv-top); bottom: auto; height: var(--v
 .x-seg { margin-bottom: 12px; }
 
 .x-row:first-of-type { border-top: 0; }
+
+/* Lentera: ink violet with a lamp-amber accent */
+:root.theme-lentera {
+  --bg:#14121f; --surface:#1b1829; --surface-2:#242036; --surface-3:#302a47; --surface-elevated:#201c30;
+  --border:#302b45; --border-strong:#47406a; --text:#eeeaf7; --text-secondary:#b4adc9; --muted:#8a83a3;
+  --accent:#f2c46d; --accent-text:#1d1608; --glass:rgba(20,18,31,.92); --glass-2:rgba(27,24,41,.96);
+  --dot-1:#f2c46d; --dot-2:#9d8cf0; --dot-3:#6fc6b8; --dot-4:#e58aa6; --dot-5:#5d5678;
+  --radius:10px; --radius-lg:14px; --radius-xl:20px;
+}
+.theme-lentera .nav-item.active, .theme-lentera .drawer-item.active, .theme-lentera .bn-item.active {
+  color:var(--accent); background:color-mix(in srgb,var(--accent) 13%,var(--surface)); box-shadow:none;
+}
+.theme-lentera .btn:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }

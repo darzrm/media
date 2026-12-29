@@ -282,6 +282,7 @@ const CLOUD_ROW_CHAT = 'chat_history';
 const BOOT_CACHE_KEY = 'ml_boot_cache_v1';
 
 const THEMES = [
+  { id: 'lentera', label: 'Lentera', bg: '#14121f', surface: '#242036', text: '#eeeaf7' },
   { id: 'paper', label: 'Paper', bg: '#ffffff', surface: '#f1f1f3', text: '#0b0b0d' },
   { id: 'cloud', label: 'Cloud', bg: '#f0f0f2', surface: '#e2e2e6', text: '#0b0b0d' },
   { id: 'fog', label: 'Fog', bg: '#d6d6db', surface: '#c2c2c9', text: '#0e0e10' },
@@ -2237,15 +2238,13 @@ function formatRelativeTime(isoStr) {
 }
 
 async function loadMedia() {
-  let { data, error } = await db
-    .from('media_logs')
-    .select('*')
-    .order('updated_at', { ascending: false });
-
-  if (error) {
-    const retry = await db.from('media_logs').select('*');
-    data = retry.data;
-    error = retry.error;
+  let data = [], error = null;
+  for (let from = 0; ; from += 1000) {
+    const res = await db.from('media_logs').select('*')
+      .order('updated_at', { ascending: false }).order('id').range(from, from + 999);
+    if (res.error) { error = res.error; break; }
+    data = data.concat(res.data);
+    if (res.data.length < 1000) break;
   }
 
   if (error) {
@@ -7832,7 +7831,7 @@ async function importBackup(fileInput) {
     const text = await file.text();
     const parsed = JSON.parse(text);
     const items = Array.isArray(parsed) ? parsed : (parsed.entries || []);
-    if (!items.length) return showToast('No entries found in JSON.');
+    if (!items.length && !parsed.notes?.length) return showToast('No entries found in JSON.');
 
     const cleanRows = items.map(e => {
       const normalized = normalizeEntry(e);
@@ -7858,20 +7857,31 @@ async function importBackup(fileInput) {
       };
     });
 
+    const key = r => `${String(r.title).trim().toLowerCase()}|${r.category}`;
+    const have = new Set(allEntries.map(key));
+    const fresh = cleanRows.filter(r => !have.has(key(r)));
+    const haveNotes = new Set((allNotes || []).map(n => n.content));
+    const newNotes = (parsed.notes || []).filter(n => n.content && !haveNotes.has(n.content))
+      .map(n => ({ content: n.content, created_at: n.created_at }));
+
+    if (!fresh.length && !newNotes.length) return showToast('Everything in this backup is already here.');
+
     const okImport = await askConfirm({
-      title: `Import ${cleanRows.length} ${cleanRows.length === 1 ? 'entry' : 'entries'}?`,
-      message: 'They will be added to your library.',
+      title: `Import ${fresh.length} entries and ${newNotes.length} notes?`,
+      message: 'Items you already have are skipped.',
       confirmLabel: 'Import',
       icon: 'download'
     });
     if (!okImport) return;
 
-    const { error } = await db.from('media_logs').insert(cleanRows);
+    let { error } = fresh.length ? await db.from('media_logs').insert(fresh) : { error: null };
+    if (!error && newNotes.length) ({ error } = await db.from('notes').insert(newNotes));
     if (error) {
       showToast(`Import failed: ${error.message}`);
     } else {
       await loadMedia();
-      showToast(`Imported ${cleanRows.length} entries.`);
+      await loadNotes();
+      showToast(`Imported ${fresh.length} entries and ${newNotes.length} notes.`);
     }
   } catch {
     showToast('Invalid JSON file.');
@@ -9047,3 +9057,44 @@ function renderActivityTab(box) {
     + ([...groups].slice(0, activityLimit).map(([k, list], i) => `<details class="stats-card x-card" ${i ? '' : 'open'}><summary>${k} <small>${list.length} activities</small></summary>${list.map(ev => `<div class="x-row"><span><b>${escapeHtml(ev.t)}</b><small>${escapeHtml(ev.text)}</small></span></div>`).join('')}</details>`).join('') || card('Activity', ''))
     + (groups.size > activityLimit ? '<button type="button" class="btn btn-ghost" onclick="moreActivity()">Show more</button>' : '');
 }
+
+/* Auto update from AniList: fills totals and empty covers for ongoing or planned titles.
+   Never changes progress, status or rating. */
+const SYNC_STAMP = 'ml_anilist_sync_v1';
+let syncRunning = false;
+async function syncFromAniList(manual = false) {
+  if (syncRunning || !currentUser) return;
+  syncRunning = true;
+  const norm = v => String(v || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const targets = allEntries.filter(e => e.tracks.length === 1
+    && ['ongoing', 'planned'].includes(e.tracks[0].status)
+    && ['Anime', 'Movie', 'Manga', 'Manhwa', 'Manhua', 'Light Novel'].includes(e.tracks[0].category));
+  let changed = 0, failed = 0;
+  if (manual) showToast(`Checking ${targets.length} titles. Keep this page open.`);
+  for (const e of targets) {
+    try {
+      const track = e.tracks[0];
+      const hit = (await payload.anilist(e.title)).find(r => r.category === track.category
+        && [r.title, ...String(r.alt_titles).split(',')].some(t => norm(t) && norm(t) === norm(e.title)));
+      const patch = {};
+      if (hit?.total && hit.total > (track.total_units || 0)) {
+        patch.total_units = hit.total;
+        patch.metadata_json = { ...e.metadata_json, tracks: [{ ...track, total_units: hit.total }] };
+      }
+      if (hit?.cover && !e.cover_url) patch.cover_url = hit.cover;
+      if (Object.keys(patch).length) {
+        const { error } = await db.from('media_logs').update(patch).eq('id', e.id);
+        if (error) failed++; else changed++;
+      }
+    } catch { failed++; }
+    await new Promise(r => setTimeout(r, 2200));
+  }
+  if (failed < targets.length || !targets.length) localStorage.setItem(SYNC_STAMP, Date.now());
+  if (changed) await loadMedia();
+  if (manual || changed) showToast(`AniList: ${changed} updated, ${failed} failed.`);
+  syncRunning = false;
+}
+setTimeout(function weeklySync() {
+  if (!currentUser || !allEntries.length) return setTimeout(weeklySync, 15000);
+  if (Date.now() - Number(localStorage.getItem(SYNC_STAMP) || 0) > 7 * 864e5) syncFromAniList();
+}, 8000);
