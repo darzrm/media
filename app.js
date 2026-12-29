@@ -8911,18 +8911,25 @@ const card = (title, body) => `<div class="stats-card x-card"><div class="stats-
 const seg = (items, current, fn) => `<div class="sub-tabs-bar x-seg">${items.map(([k, l]) => `<button type="button" class="sub-tab-btn ${k === current ? 'active' : ''}" onclick="${fn}('${k}')">${l}</button>`).join('')}</div>`;
 
 function buildDetailStats(item) {
-  const done = item.tracks.reduce((s, t) => s + (Number(t.progress) || 0), 0);
-  const total = getEntryTotalUnits(item);
-  const units = unitsOf(item);
-  const best = [...units].sort((a, b) => b.score - a.score)[0];
+  let done = 0, total = 0, doneMin = 0, totalMin = 0, unknown = false;
+  (item.tracks || []).forEach(t => {
+    const prog = Number(t.progress) || 0;
+    const known = sanitizeTotalUnits(t.total_units);
+    const max = Math.max(known || 0, prog);
+    const mins = userPreferences.formatDurations[t.category] ?? DEFAULT_FORMAT_DURATIONS[t.category] ?? 24;
+    if (!known) unknown = true;
+    done += prog; total += max;
+    doneMin += prog * mins; totalMin += max * mins;
+  });
+  const hours = m => `${Math.round(m / 6) / 10}h`;
+  const more = unknown ? '+' : '';
   const rating = sanitizeOverallRating(item.rating);
-  return `<div class="x-tiles">
-    ${tile('Rating', rating === null ? '—' : fmtScore(rating), rating === null ? 'Unrated' : getRatingMeta(rating).label)}
-    ${tile('Completed', `${done}/${total || '?'}`, total ? `${Math.min(100, Math.round(done / total * 100))}%` : '')}
-    ${tile('Time spent', `${hoursOf(item).toFixed(1)}h`)}
-    ${tile('Unit average', units.length ? average(units.map(u => u.score)).toFixed(2) : '—', `${units.length} rated`)}
-    ${tile('Best unit', best ? fmtScore(best.score) : '—', best ? `${best.group} #${best.num}` : '')}
-    ${tile('Rewatch', item.rewatch || 0)}
+  const badge = (icon, text, title) => `<span class="detail-meta-chip" title="${title}"><i data-lucide="${icon}"></i>${text}</span>`;
+  return `<div class="detail-meta-pills x-badges">
+    ${badge('star', rating === null ? '—' : fmtScore(rating), 'Rating')}
+    ${badge('clock', `${hours(doneMin)}/${hours(totalMin)}${more}`, 'Time completed / total')}
+    ${badge('circle-check', `${done}/${total}${more}`, 'Units completed / total')}
+    ${item.rewatch > 0 ? badge('repeat', `×${item.rewatch}`, 'Rewatch') : ''}
   </div>`;
 }
 

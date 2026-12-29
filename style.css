@@ -9341,7 +9341,8 @@ html.kb-open #page-ai.active { top: var(--vv-top); bottom: auto; height: var(--v
 .tier-preview span { padding: 10px 0; text-align: center; border-radius: 8px; font-weight: 700; font-size: 13px; }
 
 /* Detail tiles + stats */
-.x-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 10px 0; }
+.x-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.x-badges svg { width: 13px; height: 13px; }
 .x-card { display: block; margin-bottom: 12px; }
 .x-card .stats-card-head { margin-bottom: 4px; }
 .x-card summary { cursor: pointer; font-weight: 700; }
@@ -9355,5 +9356,4 @@ html.kb-open #page-ai.active { top: var(--vv-top); bottom: auto; height: var(--v
 .x-score { flex: none; min-width: 30px; padding: 3px 4px; border-radius: 6px; text-align: center; font-size: 11px; font-weight: 700; }
 .x-seg { margin-bottom: 12px; }
 
-.x-tiles .stat-mini-val { font-size: 16px; }
 .x-row:first-of-type { border-top: 0; }
