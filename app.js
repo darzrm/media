@@ -23,7 +23,7 @@ const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
    1. RATING SCALE (INTEGER 1–10) & DEFINITIONS
    ============================================================================ */
 const OVERALL_RATING_DEFINITIONS = {
-  0: { score: 0, label: 'Abysmal', description: 'Nothing redeeming.' },
+  0: { score: 0, label: 'Very Slop', description: 'Nothing redeeming.' },
   1: { score: 1, label: 'Slop', description: 'Truly terrible. Completely broken, unwatchable/unreadable, and devoid of redeeming qualities.' },
   2: { score: 2, label: 'Horrible', description: 'Painful to experience. Massive flaws in almost every aspect with very little value.' },
   3: { score: 3, label: 'Very Bad', description: 'Severely lacking. Noticeable structural, writing, or execution problems that ruin the experience.' },
@@ -2254,6 +2254,7 @@ async function loadMedia() {
   }
 
   allEntries = (data || []).map(normalizeEntry);
+  trackActivity();
   updateSidebarSummary();
 
   if (activePage === 'home') renderHome();
@@ -2456,7 +2457,7 @@ function renderHome() {
           <span class="shortcut-icon-box"><i data-lucide="star"></i></span>
           <span>9–10 Masterpieces</span>
         </button>
-        <button type="button" class="shortcut-tile" onclick="switchPage('stats'); switchStatsTab('peaks');">
+        <button type="button" class="shortcut-tile" onclick="switchPage('stats'); switchStatsTab('graph');">
           <span class="shortcut-icon-box"><i data-lucide="flame"></i></span>
           <span>Peaks &amp; Streaks</span>
         </button>
@@ -2626,7 +2627,7 @@ function renderHome() {
       <section class="home-block">
         <div class="section-header-row">
           <h3 class="section-title">Highest Rated Entries</h3>
-          <button type="button" class="link-action-btn" onclick="switchPage('stats'); switchStatsTab('rankings');">
+          <button type="button" class="link-action-btn" onclick="switchPage('stats'); switchStatsTab('entry');">
             <span>Rankings</span>
             <i data-lucide="arrow-right"></i>
           </button>
@@ -4287,11 +4288,7 @@ function openDetailModal(id, initialTab = 'overview', preserveGraphState = false
         <div class="detail-title">${escapeHtml(item.title)}</div>
         ${altTitlesText ? `<div class="detail-alt-titles">${escapeHtml(altTitlesText)}</div>` : ''}
 
-        <div class="detail-meta-pills">
-          <span class="detail-meta-chip">${ratingMeta ? `${ratingMeta.score}/10 · ${escapeHtml(ratingMeta.label)}` : 'Unrated'}</span>
-          <span class="detail-meta-chip">${getEntryTotalUnits(item)} Total Units</span>
-          ${item.rewatch > 0 ? `<span class="detail-meta-chip">↻ Rewatched ×${item.rewatch}</span>` : ''}
-        </div>
+        ${buildDetailStats(item)}
 
         ${hasGenresOrTags ? `
           <div class="detail-tags-wrap">
@@ -6497,14 +6494,12 @@ function entryMatchesWrappedPeriod(entry, period) {
 }
 
 function renderStats() {
-  const container = document.getElementById('stats-container');
-  if (!container) return;
-
-  if (activeStatsTab === 'overview') renderStatsOverviewTab(container);
-  else if (activeStatsTab === 'peaks') renderStatsPeaksExplorerTab(container);
-  else if (activeStatsTab === 'units') renderStatsUnitsExplorerTab(container);
-  else if (activeStatsTab === 'rankings') renderStatsRankingsTab(container);
-  else if (activeStatsTab === 'activity') renderStatsActivityAndWrappedTab(container);
+  const box = document.getElementById('stats-container');
+  if (!box) return;
+  if (activeStatsTab === 'entry') renderEntryTab(box);
+  else if (activeStatsTab === 'graph') renderGraphTab(box);
+  else if (activeStatsTab === 'activity') renderActivityTab(box);
+  else renderStatsOverviewTab(box);
   refreshIcons();
 }
 
@@ -8904,3 +8899,144 @@ async function applyAiProposal(msgIdx) {
     vv.addEventListener('resize', place);
     vv.addEventListener('scroll', place);
 })();
+
+/* ===== Detail tiles, Stats tabs, activity log ===== */
+const unitsOf = e => (e.rating_groups || []).flatMap(g => (g.units || []).map(u => ({ entry: e, group: g.name, num: u.num, score: Number(u.score) })));
+const average = list => list.length ? list.reduce((s, v) => s + v, 0) / list.length : null;
+const hoursOf = e => (e.tracks || []).reduce((s, t) => s + (Number(t.progress) || 0) * (userPreferences.formatDurations[t.category] ?? DEFAULT_FORMAT_DURATIONS[t.category] ?? 24), 0) / 60;
+const tile = (label, value, sub = '') => `<div class="x-tile"><small>${label}</small><b>${value}</b>${sub ? `<em>${escapeHtml(sub)}</em>` : ''}</div>`;
+const scorePill = s => { const c = getScoreColorStyle(s); return `<span class="x-score" style="background:${escapeHtml(c.bg)};color:${escapeHtml(c.text)}">${fmtScore(s)}</span>`; };
+const entryRow = (e, sub, right, extra = '') => `<button type="button" class="x-row" onclick="openDetailModal(allEntries.find(x => String(x.id) === this.dataset.id).id, '${extra ? 'graph' : 'overview'}')" data-id="${escapeHtml(String(e.id))}"><span><b>${escapeHtml(e.title)}</b><small>${sub}</small>${extra}</span>${right}</button>`;
+const card = (title, body) => `<div class="x-card"><h4>${title}</h4>${body || '<div class="muted">No data yet.</div>'}</div>`;
+const seg = (items, current, fn) => `<div class="x-seg">${items.map(([k, l]) => `<button type="button" class="${k === current ? 'on' : ''}" onclick="${fn}('${k}')">${l}</button>`).join('')}</div>`;
+
+function buildDetailStats(item) {
+  const done = item.tracks.reduce((s, t) => s + (Number(t.progress) || 0), 0);
+  const total = getEntryTotalUnits(item);
+  const units = unitsOf(item);
+  const best = [...units].sort((a, b) => b.score - a.score)[0];
+  const rating = sanitizeOverallRating(item.rating);
+  return `<div class="x-tiles">
+    ${tile('Rating', rating === null ? '—' : fmtScore(rating), rating === null ? 'Unrated' : getRatingMeta(rating).label)}
+    ${tile('Completed', `${done}/${total || '?'}`, total ? `${Math.min(100, Math.round(done / total * 100))}%` : '')}
+    ${tile('Time spent', `${hoursOf(item).toFixed(1)}h`)}
+    ${tile('Unit average', units.length ? average(units.map(u => u.score)).toFixed(2) : '—', `${units.length} rated`)}
+    ${tile('Best unit', best ? fmtScore(best.score) : '—', best ? `${best.group} #${best.num}` : '')}
+    ${tile('Rewatch', item.rewatch || 0)}
+  </div>`;
+}
+
+function renderEntryTab(box) {
+  const group = keysOf => {
+    const map = new Map();
+    allEntries.forEach(e => keysOf(e).forEach(k => {
+      const g = map.get(k) || { n: 0, units: 0, r: [] };
+      g.n++;
+      g.units += (e.tracks || []).reduce((s, t) => s + (Number(t.progress) || 0), 0);
+      const rating = sanitizeOverallRating(e.rating);
+      if (rating !== null) g.r.push(rating);
+      map.set(k, g);
+    }));
+    return [...map].sort((a, b) => b[1].n - a[1].n).map(([k, g]) => `<div class="x-row"><span><b>${escapeHtml(k)}</b><small>${g.n} entries · ${g.units} units</small></span><span>${g.r.length ? average(g.r).toFixed(2) : '—'}</span></div>`).join('');
+  };
+  box.innerHTML = card('By format', group(e => [...new Set((e.tracks || []).map(t => t.category))]))
+    + card('By genre', group(e => e.genres || []))
+    + '<div id="x-sub"></div>';
+  renderStatsRankingsTab(document.getElementById('x-sub'));
+}
+
+let graphView = 'best', activityView = 'log', activityPeriod = 'day', activityLimit = 30;
+function setGraphView(v) { graphView = v; renderStats(); }
+function setActivityView(v) { activityView = v; renderStats(); }
+function setActivityPeriod(v) { activityPeriod = v; activityLimit = 30; renderStats(); }
+function moreActivity() { activityLimit += 30; renderStats(); }
+
+function renderGraphTab(box) {
+  box.innerHTML = seg([['best', 'Best graphs'], ['units', 'Units'], ['streak', '9+ streaks']], graphView, 'setGraphView') + '<div id="x-sub"></div>';
+  const sub = document.getElementById('x-sub');
+  if (graphView === 'units') return renderStatsUnitsExplorerTab(sub);
+  if (graphView === 'streak') return renderStatsPeaksExplorerTab(sub);
+  const ranked = allEntries.map(e => ({ e, u: unitsOf(e) })).filter(x => x.u.length >= 3)
+    .map(x => ({ ...x, avg: average(x.u.map(u => u.score)) })).sort((a, b) => b.avg - a.avg).slice(0, 20);
+  sub.innerHTML = card('Top graphs (min. 3 rated units)', ranked.map((x, i) => entryRow(x.e,
+    `${x.u.length} units · ${x.u.filter(u => u.score >= 9).length}× 9+`,
+    `<span>${x.avg.toFixed(2)}</span>`,
+    `<span class="x-strip">${x.u.map(u => scorePill(u.score)).join('')}</span>`).replace('<b>', `<b>${i + 1}. `)).join(''));
+}
+
+/* Activity log: compare the library with the last saved snapshot */
+let activityData = null, activityBusy = false, activityAgain = false;
+function snapshotLibrary() {
+  const snap = {};
+  allEntries.forEach(e => {
+    const tr = {}, u = {};
+    (e.tracks || []).forEach(t => { tr[t.category] = [t.status, Number(t.progress) || 0]; });
+    unitsOf(e).forEach(x => { u[`${x.group} #${x.num}`] = x.score; });
+    snap[e.id] = { t: e.title, r: sanitizeOverallRating(e.rating), w: e.rewatch || 0, tr, u };
+  });
+  return snap;
+}
+
+function diffSnapshots(before, after) {
+  const out = [], at = new Date().toISOString();
+  const add = (t, text) => out.push({ at, t, text });
+  Object.keys(before).forEach(id => { if (!after[id]) add(before[id].t, 'Removed from library'); });
+  Object.entries(after).forEach(([id, n]) => {
+    const o = before[id];
+    if (!o) return add(n.t, 'Added to library');
+    if (o.r !== n.r) add(n.t, o.r === null ? `Rated ${fmtScore(n.r)}` : n.r === null ? `Removed rating ${fmtScore(o.r)}` : `Rating ${fmtScore(o.r)} → ${fmtScore(n.r)}`);
+    Object.entries(n.tr).forEach(([cat, [status, prog]]) => {
+      const [oldStatus, oldProg] = o.tr[cat] || ['', 0];
+      if (prog > oldProg) add(n.t, `${cat}: finished ${prog - oldProg} unit(s), now at ${prog}`);
+      if (status !== oldStatus) add(n.t, `${cat}: ${status === 'completed' ? 'completed' : `status ${STATUS_LABELS[status] || status}`}`);
+    });
+    const parts = new Set();
+    new Set([...Object.keys(o.u), ...Object.keys(n.u)]).forEach(k => {
+      if (o.u[k] === n.u[k]) return;
+      parts.add(k.split(' #')[0]);
+      add(n.t, o.u[k] === undefined ? `${k} rated ${fmtScore(n.u[k])}` : n.u[k] === undefined ? `${k} rating removed` : `${k}: ${fmtScore(o.u[k])} → ${fmtScore(n.u[k])}`);
+    });
+    if (n.w > o.w) add(n.t, `Rewatch ×${n.w}`);
+  });
+  return out;
+}
+
+async function trackActivity() {
+  if (!currentUser || !allEntries.length) return;
+  if (activityBusy) { activityAgain = true; return; }
+  activityBusy = true;
+  try {
+    const { data, error } = await db.from('app_settings').select('data').eq('id', 'activity_log').maybeSingle();
+    if (error) return;
+    const saved = data?.data || {};
+    const snap = snapshotLibrary();
+    const fresh = saved.snap ? diffSnapshots(saved.snap, snap) : [];
+    activityData = [...fresh.reverse(), ...(saved.events || [])].slice(0, 2000);
+    if (!saved.snap || fresh.length) await db.from('app_settings').upsert({ id: 'activity_log', data: { snap, events: activityData }, updated_at: new Date().toISOString() });
+    if (activePage === 'stats' && activeStatsTab === 'activity') renderStats();
+  } finally {
+    activityBusy = false;
+    if (activityAgain) { activityAgain = false; trackActivity(); }
+  }
+}
+
+function renderActivityTab(box) {
+  box.innerHTML = seg([['log', 'Log'], ['recap', 'Calendar & recap']], activityView, 'setActivityView') + '<div id="x-sub"></div>';
+  const sub = document.getElementById('x-sub');
+  if (activityView === 'recap') return renderStatsActivityAndWrappedTab(sub);
+  if (!activityData) trackActivity();
+  const history = allEntries.flatMap(e => (e.tracks || []).flatMap(t => [
+    t.start_date && { at: t.start_date, t: e.title, text: `${t.category}: started` },
+    t.finish_date && { at: t.finish_date, t: e.title, text: `${t.category}: finished` }
+  ].filter(Boolean)));
+  const events = [...(activityData || []), ...history].sort((a, b) => new Date(b.at) - new Date(a.at));
+  const groups = new Map();
+  const fmt = { day: { day: 'numeric', month: 'short', year: 'numeric' }, month: { month: 'long', year: 'numeric' }, year: { year: 'numeric' } }[activityPeriod];
+  events.forEach(ev => {
+    const key = new Date(ev.at).toLocaleDateString('en-US', fmt);
+    groups.set(key, [...(groups.get(key) || []), ev]);
+  });
+  sub.innerHTML = seg([['day', 'Daily'], ['month', 'Monthly'], ['year', 'Yearly']], activityPeriod, 'setActivityPeriod')
+    + ([...groups].slice(0, activityLimit).map(([k, list], i) => `<details class="x-card" ${i ? '' : 'open'}><summary>${k} <small>${list.length} activities</small></summary>${list.map(ev => `<div class="x-row"><span><b>${escapeHtml(ev.t)}</b><small>${escapeHtml(ev.text)}</small></span></div>`).join('')}</details>`).join('') || card('Activity', ''))
+    + (groups.size > activityLimit ? '<button type="button" class="btn btn-ghost" onclick="moreActivity()">Show more</button>' : '');
+}

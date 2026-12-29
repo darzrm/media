@@ -297,26 +297,10 @@
 
         <!-- Analytics Sub-Navigation -->
         <div class="analytics-subnav" role="tablist">
-          <button type="button" class="analytics-tab-btn active" data-statstab="overview" onclick="switchStatsTab('overview')">
-            <i data-lucide="pie-chart"></i>
-            <span>Overview &amp; Ratings</span>
-          </button>
-          <button type="button" class="analytics-tab-btn" data-statstab="peaks" onclick="switchStatsTab('peaks')">
-            <i data-lucide="flame"></i>
-            <span>Peaks &amp; Streaks</span>
-          </button>
-          <button type="button" class="analytics-tab-btn" data-statstab="units" onclick="switchStatsTab('units')">
-            <i data-lucide="award"></i>
-            <span>Top Units Explorer</span>
-          </button>
-          <button type="button" class="analytics-tab-btn" data-statstab="rankings" onclick="switchStatsTab('rankings')">
-            <i data-lucide="trophy"></i>
-            <span>Rankings</span>
-          </button>
-          <button type="button" class="analytics-tab-btn" data-statstab="activity" onclick="switchStatsTab('activity')">
-            <i data-lucide="calendar-days"></i>
-            <span>Activity &amp; Wrapped</span>
-          </button>
+          <button type="button" class="analytics-tab-btn active" data-statstab="overview" onclick="switchStatsTab('overview')"><i data-lucide="layout-grid"></i><span>Overview</span></button>
+          <button type="button" class="analytics-tab-btn" data-statstab="entry" onclick="switchStatsTab('entry')"><i data-lucide="library"></i><span>Entry</span></button>
+          <button type="button" class="analytics-tab-btn" data-statstab="graph" onclick="switchStatsTab('graph')"><i data-lucide="grid"></i><span>Graph</span></button>
+          <button type="button" class="analytics-tab-btn" data-statstab="activity" onclick="switchStatsTab('activity')"><i data-lucide="history"></i><span>Activity</span></button>
         </div>
 
         <div id="stats-container" class="stats-layout"></div>

@@ -9339,3 +9339,20 @@ html.kb-open #page-ai.active { top: var(--vv-top); bottom: auto; height: var(--v
 .tier-edit input[type=color] { padding: 2px; border: 1px solid var(--border); border-radius: 8px; background: none; }
 .tier-preview { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 4px; }
 .tier-preview span { padding: 10px 0; text-align: center; border-radius: 8px; font-weight: 700; font-size: 13px; }
+
+/* Detail tiles + stats */
+.x-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 10px 0; }
+.x-tile, .x-card { background: var(--surface-3); border: 1px solid var(--border); border-radius: 14px; padding: 12px; min-width: 0; }
+.x-tile small, .x-tile em { display: block; font-size: 11px; font-style: normal; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.x-tile b { font-size: 18px; }
+.x-card { margin-bottom: 12px; }
+.x-card summary { cursor: pointer; font-weight: 700; }
+.x-row { display: flex; justify-content: space-between; gap: 10px; align-items: center; width: 100%; padding: 10px 0; border: 0; border-top: 1px solid var(--border); background: none; color: var(--text); text-align: left; font: inherit; }
+.x-row > span:first-child { min-width: 0; flex: 1; }
+.x-row b, .x-row small { display: block; }
+.x-row small { color: var(--text-secondary); font-size: 12px; }
+.x-strip { display: flex; gap: 3px; overflow-x: auto; margin-top: 6px; }
+.x-score { flex: none; min-width: 30px; padding: 3px 4px; border-radius: 6px; text-align: center; font-size: 11px; font-weight: 700; }
+.x-seg { display: flex; gap: 4px; padding: 4px; margin-bottom: 12px; background: var(--surface-3); border-radius: 12px; }
+.x-seg button { flex: 1; padding: 8px; border: 0; border-radius: 9px; background: none; color: var(--text-secondary); font: inherit; font-size: 13px; font-weight: 600; }
+.x-seg button.on { background: var(--accent); color: var(--accent-text); }
