@@ -2546,67 +2546,11 @@ function renderHome() {
       .sort((a, b) => new Date(b.updated_at || 0) - new Date(a.updated_at || 0))
       .slice(0, 5);
 
-    sections.push(`
-      <section class="home-dual-columns">
-        <div class="home-panel-box">
-          <div class="section-header-row">
-            <h3 class="section-title">Recently Updated</h3>
-            <button type="button" class="link-action-btn" onclick="switchPage('list')">
-              <span>Library</span>
-              <i data-lucide="arrow-right"></i>
-            </button>
-          </div>
-          ${recentUpdated.length ? `
-            <div class="home-queue-list">
-              ${recentUpdated.map(e => {
-                const cats = [...new Set(e.tracks.map(t => t.category))].join(' / ');
-                return `
-                  <article class="home-media-card" onclick="openDetailModal('${e.id}')">
-                    <img class="home-media-thumb" src="${escapeHtml(e.cover_url || fallbackCover)}" alt="" onerror="this.src='${fallbackCover}'">
-                    <div class="home-media-info">
-                      <div class="home-media-top">
-                        <span class="home-media-title">${escapeHtml(e.title)}</span>
-                        <span class="unit-pill">${e.rating != null ? `${fmtScore(e.rating)}/10` : `${getEntryTotalUnits(e)}u`}</span>
-                      </div>
-                      <div class="home-media-sub">${escapeHtml(cats)} · ${escapeHtml(STATUS_LABELS[getEntryPrimaryStatus(e)] || '')}</div>
-                    </div>
-                  </article>
-                `;
-              }).join('')}
-            </div>
-          ` : `<div class="stats-empty-box">No entries logged yet.</div>`}
-        </div>
-
-        <div class="home-panel-box">
-          <div class="section-header-row">
-            <h3 class="section-title">Recently Completed</h3>
-            <button type="button" class="link-action-btn" onclick="applyQuickFilterAndGo('completed')">
-              <span>Completed (${completedEntries.length})</span>
-              <i data-lucide="arrow-right"></i>
-            </button>
-          </div>
-          ${recentCompleted.length ? `
-            <div class="home-queue-list">
-              ${recentCompleted.map(e => {
-                const cats = [...new Set(e.tracks.map(t => t.category))].join(' / ');
-                return `
-                  <article class="home-media-card" onclick="openDetailModal('${e.id}')">
-                    <img class="home-media-thumb" src="${escapeHtml(e.cover_url || fallbackCover)}" alt="" onerror="this.src='${fallbackCover}'">
-                    <div class="home-media-info">
-                      <div class="home-media-top">
-                        <span class="home-media-title">${escapeHtml(e.title)}</span>
-                        <span class="unit-pill">${e.rating != null ? `${fmtScore(e.rating)}/10` : 'Done'}</span>
-                      </div>
-                      <div class="home-media-sub">${escapeHtml(cats)} · ${getEntryTotalUnits(e)} units</div>
-                    </div>
-                  </article>
-                `;
-              }).join('')}
-            </div>
-          ` : `<div class="stats-empty-box">No completed entries yet.</div>`}
-        </div>
-      </section>
-    `);
+    const top = allEntries.filter(e => sanitizeOverallRating(e.rating) !== null)
+      .sort((x, y) => Number(y.rating) - Number(x.rating)).slice(0, 15);
+    sections.push(posterRail('Recently updated', allEntries.slice(0, 15))
+      + posterRail('Your top rated', top)
+      + posterRail('Recently completed', recentCompleted.concat()));
   }
 
   if (w.topRated !== false) {
@@ -9177,4 +9121,17 @@ async function loadArtwork(entries) {
     await new Promise(r => setTimeout(r, 2200));
   }
   artBusy = false;
+}
+
+function posterRail(title, list) {
+  if (!list.length) return '';
+  const blank = 'https://placehold.co/300x450/1d1d21/55555c?text=No+Cover';
+  return `<section class="rail"><h3 class="rail-title">${title}</h3><div class="shelf">${list.map(e => `
+    <article class="shelf-item" onclick="openDetailModal('${e.id}')">
+      <div class="shelf-cover">
+        <img src="${escapeHtml(e.cover_url || blank)}" alt="" loading="lazy" onerror="this.src='${blank}'">
+        ${e.rating != null ? `<span class="score">★ ${fmtScore(e.rating)}</span>` : ''}
+      </div>
+      <div class="shelf-title">${escapeHtml(e.title)}</div>
+    </article>`).join('')}</div></section>`;
 }
