@@ -282,7 +282,7 @@ const CLOUD_ROW_CHAT = 'chat_history';
 const BOOT_CACHE_KEY = 'ml_boot_cache_v1';
 
 const THEMES = [
-  { id: 'lentera', label: 'Lentera', bg: '#14121f', surface: '#242036', text: '#eeeaf7' },
+  { id: 'lentera', label: 'Sinema', bg: '#0f0f11', surface: '#1d1d21', text: '#f5f5f6' },
   { id: 'paper', label: 'Paper', bg: '#ffffff', surface: '#f1f1f3', text: '#0b0b0d' },
   { id: 'cloud', label: 'Cloud', bg: '#f0f0f2', surface: '#e2e2e6', text: '#0b0b0d' },
   { id: 'fog', label: 'Fog', bg: '#d6d6db', surface: '#c2c2c9', text: '#0e0e10' },
@@ -2479,25 +2479,44 @@ function renderHome() {
       const queueList = activeEntries.slice(1, 5);
 
       const poster = e => `<img src="${escapeHtml(e.cover_url || fallbackCover)}" alt="${escapeHtml(e.title)}" loading="lazy" onerror="this.src='${fallbackCover}'">`;
+      const slides = activeEntries.slice(0, 5);
+      const genres = [...new Set(allEntries.flatMap(e => e.genres || []))].slice(0, 12);
       activeHtml = `
-        <article class="hero" onclick="openDetailModal('${lead.id}')">
-          ${poster(lead)}
-          <div class="hero-info">
-            <div class="hero-title">${escapeHtml(lead.title)}</div>
-            <div class="hero-meta">${escapeHtml(leadCats)} · ${escapeHtml(formatCombinedProgressCompact(getCombinedProgress(lead.tracks)))}</div>
-            ${buildCombinedProgressHtml(lead.tracks)}
-            ${plusButton(lead, 'Mark next one done')}
-          </div>
-        </article>
+        <div class="billboard" onscroll="markSlide(this)">
+          ${slides.map(e => `
+            <article class="slide" data-id="${e.id}">
+              ${poster(e)}
+              <div class="slide-info">
+                <div class="slide-title">${escapeHtml(e.title)}</div>
+                <div class="slide-meta">
+                  <span class="tag">${escapeHtml(e.tracks[0].category)}</span>
+                  ${e.rating != null ? `<span class="star">★ ${fmtScore(e.rating)}</span>` : ''}
+                  <span>${escapeHtml(formatCombinedProgressCompact(getCombinedProgress(e.tracks)))}</span>
+                </div>
+                <p class="slide-desc">${escapeHtml(e.review || (e.genres || []).join(', '))}</p>
+                <div class="slide-actions">
+                  ${plusButton(e, '+1 done')}
+                  <button type="button" class="ghost-btn" onclick="openDetailModal('${e.id}')">More details</button>
+                </div>
+              </div>
+            </article>`).join('')}
+        </div>
+        <div class="dots">${slides.map((_, n) => `<i class="${n ? '' : 'on'}"></i>`).join('')}</div>
+        ${genreChips(genres, 'all')}
+        <h3 class="section-title rail-title">Continue watching</h3>
         <div class="shelf">
-          ${activeEntries.slice(1, 13).map(e => `
-            <article class="shelf-item" onclick="openDetailModal('${e.id}')">
-              <div class="shelf-cover">${poster(e)}${plusButton(e, '+1')}</div>
-              <div class="shelf-title">${escapeHtml(e.title)}</div>
-              <div class="shelf-sub">${escapeHtml(formatCombinedProgressCompact(getCombinedProgress(e.tracks)))}</div>
+          ${activeEntries.slice(0, 12).map(e => `
+            <article class="wide-card" data-id="${e.id}" onclick="openDetailModal('${e.id}')">
+              ${poster(e)}
+              <div class="wide-info">
+                <div class="shelf-title">${escapeHtml(e.title)}</div>
+                <div class="shelf-sub">${escapeHtml(formatCombinedProgressCompact(getCombinedProgress(e.tracks)))}</div>
+              </div>
+              ${plusButton(e, '+1')}
             </article>`).join('')}
         </div>
       `;
+      setTimeout(() => loadArtwork(activeEntries.slice(0, 12)), 0);
     } else {
       activeHtml = `
         <div class="empty-state">
@@ -2510,7 +2529,7 @@ function renderHome() {
     sections.unshift(`
       <section class="home-block">
         <div class="section-header-row">
-          <h3 class="section-title">Currently Watching &amp; Reading</h3>
+          <h3 class="section-title sr-rail">Now</h3>
           <button type="button" class="link-action-btn" onclick="applyQuickFilterAndGo('ongoing')">
             <span>View All (${activeEntries.length})</span>
             <i data-lucide="arrow-right"></i>
@@ -3369,6 +3388,8 @@ function renderList() {
   const summaryEl = document.getElementById('library-result-summary');
   if (!container) return;
 
+  const chips = document.getElementById('genre-chips');
+  if (chips) chips.innerHTML = genreChips([...new Set(allEntries.flatMap(e => e.genres || []))].sort(), filterState.genre);
   const filtered = getFilteredEntries();
   if (summaryEl) summaryEl.textContent = `Showing ${filtered.length} of ${allEntries.length} entries`;
 
@@ -9099,4 +9120,61 @@ async function plusOne(id, btn) {
   renderList();
   refreshIcons();
   showToast(`${e.title}: ${tracks[i].progress}${tracks[i].total_units ? ' / ' + tracks[i].total_units : ''}`);
+}
+
+/* Genre chips and wide artwork */
+function genreChips(list, active) {
+  if (!list.length) return '';
+  return `<div class="genre-row">${['all', ...list].map(g =>
+    `<button type="button" class="genre-chip ${g === active ? 'on' : ''}" data-g="${escapeHtml(g)}" onclick="pickGenre(this.dataset.g)">${g === 'all' ? 'All' : escapeHtml(g)}</button>`).join('')}</div>`;
+}
+function pickGenre(g) {
+  filterState.genre = g;
+  switchPage('list');
+  renderList();
+  updateFilterActiveIndicator();
+}
+function markSlide(el) {
+  const n = Math.round(el.scrollLeft / el.clientWidth);
+  [...el.nextElementSibling.children].forEach((d, i) => d.classList.toggle('on', i === n));
+}
+const ART_KEY = 'ml_art_v1';
+let artBusy = false;
+function paintArtwork(cache) {
+  document.querySelectorAll('.slide[data-id], .wide-card[data-id]').forEach(el => {
+    const art = cache[el.dataset.id];
+    if (!art) return;
+    const img = el.querySelector('img');
+    if (art.banner && img.getAttribute('src') !== art.banner) img.src = art.banner;
+    const desc = el.querySelector('.slide-desc');
+    if (desc && art.desc) desc.textContent = art.desc;
+  });
+}
+async function loadArtwork(entries) {
+  let cache = {};
+  try { cache = JSON.parse(localStorage.getItem(ART_KEY)) || {}; } catch {}
+  paintArtwork(cache);
+  if (artBusy) return;
+  artBusy = true;
+  for (const e of entries.filter(x => !cache[x.id])) {
+    const type = ['Anime', 'Movie'].includes(e.tracks[0].category) ? 'ANIME' : 'MANGA';
+    try {
+      const json = await metaFetch('https://graphql.anilist.co', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: 'query($s:String,$t:MediaType){Media(search:$s,type:$t){bannerImage description(asHtml:false) title{romaji english native} synonyms}}',
+          variables: { s: e.title, t: type }
+        })
+      });
+      const m = json.data?.Media;
+      const norm = v => String(v || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+      const same = m && [m.title.romaji, m.title.english, m.title.native, ...(m.synonyms || [])].some(t => norm(t) && norm(t) === norm(e.title));
+      cache[e.id] = same ? { banner: m.bannerImage || '', desc: String(m.description || '').replace(/<[^>]*>/g, '').slice(0, 220) } : {};
+      localStorage.setItem(ART_KEY, JSON.stringify(cache));
+      paintArtwork(cache);
+    } catch {}
+    await new Promise(r => setTimeout(r, 2200));
+  }
+  artBusy = false;
 }
