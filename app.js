@@ -282,7 +282,6 @@ const CLOUD_ROW_CHAT = 'chat_history';
 const BOOT_CACHE_KEY = 'ml_boot_cache_v1';
 
 const THEMES = [
-  { id: 'lentera', label: 'Sinema', bg: '#0f0f11', surface: '#1d1d21', text: '#f5f5f6' },
   { id: 'paper', label: 'Paper', bg: '#ffffff', surface: '#f1f1f3', text: '#0b0b0d' },
   { id: 'cloud', label: 'Cloud', bg: '#f0f0f2', surface: '#e2e2e6', text: '#0b0b0d' },
   { id: 'fog', label: 'Fog', bg: '#d6d6db', surface: '#c2c2c9', text: '#0e0e10' },
@@ -2238,13 +2237,15 @@ function formatRelativeTime(isoStr) {
 }
 
 async function loadMedia() {
-  let data = [], error = null;
-  for (let from = 0; ; from += 1000) {
-    const res = await db.from('media_logs').select('*')
-      .order('updated_at', { ascending: false }).order('id').range(from, from + 999);
-    if (res.error) { error = res.error; break; }
-    data = data.concat(res.data);
-    if (res.data.length < 1000) break;
+  let { data, error } = await db
+    .from('media_logs')
+    .select('*')
+    .order('updated_at', { ascending: false });
+
+  if (error) {
+    const retry = await db.from('media_logs').select('*');
+    data = retry.data;
+    error = retry.error;
   }
 
   if (error) {
@@ -2478,45 +2479,53 @@ function renderHome() {
       const leadCats = [...new Set(lead.tracks.map(t => t.category))].join(' / ');
       const queueList = activeEntries.slice(1, 5);
 
-      const poster = e => `<img src="${escapeHtml(e.cover_url || fallbackCover)}" alt="${escapeHtml(e.title)}" loading="lazy" onerror="this.src='${fallbackCover}'">`;
-      const slides = activeEntries.slice(0, 5);
-      const genres = [...new Set(allEntries.flatMap(e => e.genres || []))].slice(0, 12);
       activeHtml = `
-        <div class="billboard" onscroll="markSlide(this)">
-          ${slides.map(e => `
-            <article class="slide" data-id="${e.id}">
-              ${poster(e)}
-              <div class="slide-info">
-                <div class="slide-title">${escapeHtml(e.title)}</div>
-                <div class="slide-meta">
-                  <span class="tag">${escapeHtml(e.tracks[0].category)}</span>
-                  ${e.rating != null ? `<span class="star">★ ${fmtScore(e.rating)}</span>` : ''}
-                  <span>${escapeHtml(formatCombinedProgressCompact(getCombinedProgress(e.tracks)))}</span>
-                </div>
-                <p class="slide-desc">${escapeHtml(e.review || (e.genres || []).join(', '))}</p>
-                <div class="slide-actions">
-                  ${plusButton(e, '+1 done')}
-                  <button type="button" class="ghost-btn" onclick="openDetailModal('${e.id}')">More details</button>
-                </div>
+        <div class="home-bento-grid">
+          <article class="home-spotlight-card" onclick="openDetailModal('${lead.id}')">
+            <img class="home-spotlight-cover" src="${escapeHtml(leadCover)}" alt="${escapeHtml(lead.title)}" onerror="this.src='${fallbackCover}'">
+            <div class="home-spotlight-info">
+              <div class="home-spotlight-tag">
+                <i data-lucide="play"></i>
+                <span>Active Spotlight${lead.tracks.length > 1 ? ` · ${lead.tracks.length} Parts` : ''}</span>
               </div>
-            </article>`).join('')}
-        </div>
-        <div class="dots">${slides.map((_, n) => `<i class="${n ? '' : 'on'}"></i>`).join('')}</div>
-        ${genreChips(genres, 'all')}
-        <h3 class="section-title rail-title">Continue watching</h3>
-        <div class="shelf">
-          ${activeEntries.slice(0, 12).map(e => `
-            <article class="wide-card" data-id="${e.id}" onclick="openDetailModal('${e.id}')">
-              ${poster(e)}
-              <div class="wide-info">
-                <div class="shelf-title">${escapeHtml(e.title)}</div>
-                <div class="shelf-sub">${escapeHtml(formatCombinedProgressCompact(getCombinedProgress(e.tracks)))}</div>
+              <div class="home-spotlight-title">${escapeHtml(lead.title)}</div>
+              <div class="home-spotlight-meta">${escapeHtml(leadCats)}${lead.rating != null ? ` · ${formatOverallRatingFull(lead.rating)}` : ''}</div>
+              ${buildCombinedProgressHtml(lead.tracks)}
+            </div>
+          </article>
+
+          <div class="home-queue-list">
+            ${queueList.length > 0 ? queueList.map(item => {
+              const comb = getCombinedProgress(item.tracks);
+              const badgeStr = formatCombinedProgressCompact(comb);
+              const miniBars = `
+                <div class="progress-track-bar" title="${escapeHtml(formatCombinedProgressText(comb))}">
+                  <div class="progress-track-fill ${!comb.allMax ? 'unknown-total' : ''}" style="width:${comb.pct}%;"></div>
+                </div>
+              `;
+
+              return `
+                <article class="home-media-card" onclick="openDetailModal('${item.id}')">
+                  <img class="home-media-thumb" src="${escapeHtml(item.cover_url || fallbackCover)}" alt="${escapeHtml(item.title)}" onerror="this.src='${fallbackCover}'">
+                  <div class="home-media-info">
+                    <div class="home-media-top">
+                      <span class="home-media-title">${escapeHtml(item.title)}</span>
+                      <span class="unit-pill">${escapeHtml(badgeStr)}</span>
+                    </div>
+                    <div style="display:flex; flex-direction:column; gap:4px;">
+                      ${miniBars}
+                    </div>
+                  </div>
+                </article>
+              `;
+            }).join('') : `
+              <div class="stats-empty-box">
+                <span>No additional active items in rotation.</span>
               </div>
-              ${plusButton(e, '+1')}
-            </article>`).join('')}
+            `}
+          </div>
         </div>
       `;
-      setTimeout(() => loadArtwork(activeEntries.slice(0, 12)), 0);
     } else {
       activeHtml = `
         <div class="empty-state">
@@ -2526,10 +2535,10 @@ function renderHome() {
       `;
     }
 
-    sections.unshift(`
+    sections.push(`
       <section class="home-block">
         <div class="section-header-row">
-          <h3 class="section-title sr-rail">Now</h3>
+          <h3 class="section-title">Currently Watching &amp; Reading</h3>
           <button type="button" class="link-action-btn" onclick="applyQuickFilterAndGo('ongoing')">
             <span>View All (${activeEntries.length})</span>
             <i data-lucide="arrow-right"></i>
@@ -2546,11 +2555,67 @@ function renderHome() {
       .sort((a, b) => new Date(b.updated_at || 0) - new Date(a.updated_at || 0))
       .slice(0, 5);
 
-    const top = allEntries.filter(e => sanitizeOverallRating(e.rating) !== null)
-      .sort((x, y) => Number(y.rating) - Number(x.rating)).slice(0, 15);
-    sections.push(posterRail('Recently updated', allEntries.slice(0, 15))
-      + posterRail('Your top rated', top)
-      + posterRail('Recently completed', recentCompleted.concat()));
+    sections.push(`
+      <section class="home-dual-columns">
+        <div class="home-panel-box">
+          <div class="section-header-row">
+            <h3 class="section-title">Recently Updated</h3>
+            <button type="button" class="link-action-btn" onclick="switchPage('list')">
+              <span>Library</span>
+              <i data-lucide="arrow-right"></i>
+            </button>
+          </div>
+          ${recentUpdated.length ? `
+            <div class="home-queue-list">
+              ${recentUpdated.map(e => {
+                const cats = [...new Set(e.tracks.map(t => t.category))].join(' / ');
+                return `
+                  <article class="home-media-card" onclick="openDetailModal('${e.id}')">
+                    <img class="home-media-thumb" src="${escapeHtml(e.cover_url || fallbackCover)}" alt="" onerror="this.src='${fallbackCover}'">
+                    <div class="home-media-info">
+                      <div class="home-media-top">
+                        <span class="home-media-title">${escapeHtml(e.title)}</span>
+                        <span class="unit-pill">${e.rating != null ? `${fmtScore(e.rating)}/10` : `${getEntryTotalUnits(e)}u`}</span>
+                      </div>
+                      <div class="home-media-sub">${escapeHtml(cats)} · ${escapeHtml(STATUS_LABELS[getEntryPrimaryStatus(e)] || '')}</div>
+                    </div>
+                  </article>
+                `;
+              }).join('')}
+            </div>
+          ` : `<div class="stats-empty-box">No entries logged yet.</div>`}
+        </div>
+
+        <div class="home-panel-box">
+          <div class="section-header-row">
+            <h3 class="section-title">Recently Completed</h3>
+            <button type="button" class="link-action-btn" onclick="applyQuickFilterAndGo('completed')">
+              <span>Completed (${completedEntries.length})</span>
+              <i data-lucide="arrow-right"></i>
+            </button>
+          </div>
+          ${recentCompleted.length ? `
+            <div class="home-queue-list">
+              ${recentCompleted.map(e => {
+                const cats = [...new Set(e.tracks.map(t => t.category))].join(' / ');
+                return `
+                  <article class="home-media-card" onclick="openDetailModal('${e.id}')">
+                    <img class="home-media-thumb" src="${escapeHtml(e.cover_url || fallbackCover)}" alt="" onerror="this.src='${fallbackCover}'">
+                    <div class="home-media-info">
+                      <div class="home-media-top">
+                        <span class="home-media-title">${escapeHtml(e.title)}</span>
+                        <span class="unit-pill">${e.rating != null ? `${fmtScore(e.rating)}/10` : 'Done'}</span>
+                      </div>
+                      <div class="home-media-sub">${escapeHtml(cats)} · ${getEntryTotalUnits(e)} units</div>
+                    </div>
+                  </article>
+                `;
+              }).join('')}
+            </div>
+          ` : `<div class="stats-empty-box">No completed entries yet.</div>`}
+        </div>
+      </section>
+    `);
   }
 
   if (w.topRated !== false) {
@@ -3332,8 +3397,6 @@ function renderList() {
   const summaryEl = document.getElementById('library-result-summary');
   if (!container) return;
 
-  const chips = document.getElementById('genre-chips');
-  if (chips) chips.innerHTML = genreChips([...new Set(allEntries.flatMap(e => e.genres || []))].sort(), filterState.genre);
   const filtered = getFilteredEntries();
   if (summaryEl) summaryEl.textContent = `Showing ${filtered.length} of ${allEntries.length} entries`;
 
@@ -3371,10 +3434,6 @@ function renderList() {
           </div>
           <div class="grid-body">
             <div class="grid-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</div>
-            <div class="grid-progress">
-              <span>${escapeHtml(formatCombinedProgressCompact(getCombinedProgress(item.tracks)))}</span>
-              ${batchMode ? '' : plusButton(item, '+1')}
-            </div>
           </div>
         </article>
       `;
@@ -7773,7 +7832,7 @@ async function importBackup(fileInput) {
     const text = await file.text();
     const parsed = JSON.parse(text);
     const items = Array.isArray(parsed) ? parsed : (parsed.entries || []);
-    if (!items.length && !parsed.notes?.length) return showToast('No entries found in JSON.');
+    if (!items.length) return showToast('No entries found in JSON.');
 
     const cleanRows = items.map(e => {
       const normalized = normalizeEntry(e);
@@ -7799,31 +7858,20 @@ async function importBackup(fileInput) {
       };
     });
 
-    const key = r => `${String(r.title).trim().toLowerCase()}|${r.category}`;
-    const have = new Set(allEntries.map(key));
-    const fresh = cleanRows.filter(r => !have.has(key(r)));
-    const haveNotes = new Set((allNotes || []).map(n => n.content));
-    const newNotes = (parsed.notes || []).filter(n => n.content && !haveNotes.has(n.content))
-      .map(n => ({ content: n.content, created_at: n.created_at }));
-
-    if (!fresh.length && !newNotes.length) return showToast('Everything in this backup is already here.');
-
     const okImport = await askConfirm({
-      title: `Import ${fresh.length} entries and ${newNotes.length} notes?`,
-      message: 'Items you already have are skipped.',
+      title: `Import ${cleanRows.length} ${cleanRows.length === 1 ? 'entry' : 'entries'}?`,
+      message: 'They will be added to your library.',
       confirmLabel: 'Import',
       icon: 'download'
     });
     if (!okImport) return;
 
-    let { error } = fresh.length ? await db.from('media_logs').insert(fresh) : { error: null };
-    if (!error && newNotes.length) ({ error } = await db.from('notes').insert(newNotes));
+    const { error } = await db.from('media_logs').insert(cleanRows);
     if (error) {
       showToast(`Import failed: ${error.message}`);
     } else {
       await loadMedia();
-      await loadNotes();
-      showToast(`Imported ${fresh.length} entries and ${newNotes.length} notes.`);
+      showToast(`Imported ${cleanRows.length} entries.`);
     }
   } catch {
     showToast('Invalid JSON file.');
@@ -8998,140 +9046,4 @@ function renderActivityTab(box) {
   sub.innerHTML = seg([['day', 'Daily'], ['month', 'Monthly'], ['year', 'Yearly']], activityPeriod, 'setActivityPeriod')
     + ([...groups].slice(0, activityLimit).map(([k, list], i) => `<details class="stats-card x-card" ${i ? '' : 'open'}><summary>${k} <small>${list.length} activities</small></summary>${list.map(ev => `<div class="x-row"><span><b>${escapeHtml(ev.t)}</b><small>${escapeHtml(ev.text)}</small></span></div>`).join('')}</details>`).join('') || card('Activity', ''))
     + (groups.size > activityLimit ? '<button type="button" class="btn btn-ghost" onclick="moreActivity()">Show more</button>' : '');
-}
-
-/* Auto update from AniList: fills totals and empty covers for ongoing or planned titles.
-   Never changes progress, status or rating. */
-const SYNC_STAMP = 'ml_anilist_sync_v1';
-let syncRunning = false;
-async function syncFromAniList(manual = false) {
-  if (syncRunning || !currentUser) return;
-  syncRunning = true;
-  const norm = v => String(v || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-  const targets = allEntries.filter(e => e.tracks.length === 1
-    && ['ongoing', 'planned'].includes(e.tracks[0].status)
-    && ['Anime', 'Movie', 'Manga', 'Manhwa', 'Manhua', 'Light Novel'].includes(e.tracks[0].category));
-  let changed = 0, failed = 0;
-  if (manual) showToast(`Checking ${targets.length} titles. Keep this page open.`);
-  for (const e of targets) {
-    try {
-      const track = e.tracks[0];
-      const hit = (await payload.anilist(e.title)).find(r => r.category === track.category
-        && [r.title, ...String(r.alt_titles).split(',')].some(t => norm(t) && norm(t) === norm(e.title)));
-      const patch = {};
-      if (hit?.total && hit.total > (track.total_units || 0)) {
-        patch.total_units = hit.total;
-        patch.metadata_json = { ...e.metadata_json, tracks: [{ ...track, total_units: hit.total }] };
-      }
-      if (hit?.cover && !e.cover_url) patch.cover_url = hit.cover;
-      if (Object.keys(patch).length) {
-        const { error } = await db.from('media_logs').update(patch).eq('id', e.id);
-        if (error) failed++; else changed++;
-      }
-    } catch { failed++; }
-    await new Promise(r => setTimeout(r, 2200));
-  }
-  if (failed < targets.length || !targets.length) localStorage.setItem(SYNC_STAMP, Date.now());
-  if (changed) await loadMedia();
-  if (manual || changed) showToast(`AniList: ${changed} updated, ${failed} failed.`);
-  syncRunning = false;
-}
-setTimeout(function weeklySync() {
-  if (!currentUser || !allEntries.length) return setTimeout(weeklySync, 15000);
-  if (Date.now() - Number(localStorage.getItem(SYNC_STAMP) || 0) > 7 * 864e5) syncFromAniList();
-}, 8000);
-
-/* One tap progress */
-function plusTrackIndex(e) {
-  return e.tracks.findIndex(t => t.status === 'ongoing' && (!t.total_units || t.progress < t.total_units));
-}
-function plusButton(e, label) {
-  if (!currentUser || plusTrackIndex(e) < 0) return '';
-  return `<button type="button" class="plus-btn" aria-label="Add one to ${escapeHtml(e.title)}" onclick="event.stopPropagation(); plusOne('${e.id}', this)">${label}</button>`;
-}
-async function plusOne(id, btn) {
-  const e = allEntries.find(x => String(x.id) === String(id));
-  const i = e ? plusTrackIndex(e) : -1;
-  if (i < 0) return;
-  btn.disabled = true;
-  const tracks = e.tracks.map((t, n) => n === i ? { ...t, progress: t.progress + 1 } : t);
-  const patch = { metadata_json: { ...e.metadata_json, tracks }, updated_at: new Date().toISOString() };
-  if (i === 0) patch.progress = tracks[0].progress;
-  const { error } = await db.from('media_logs').update(patch).eq('id', e.id);
-  if (error) { btn.disabled = false; return showToast(`Not saved: ${error.message}`); }
-  Object.assign(e, patch, { tracks });
-  renderHome();
-  renderList();
-  refreshIcons();
-  showToast(`${e.title}: ${tracks[i].progress}${tracks[i].total_units ? ' / ' + tracks[i].total_units : ''}`);
-}
-
-/* Genre chips and wide artwork */
-function genreChips(list, active) {
-  if (!list.length) return '';
-  return `<div class="genre-row">${['all', ...list].map(g =>
-    `<button type="button" class="genre-chip ${g === active ? 'on' : ''}" data-g="${escapeHtml(g)}" onclick="pickGenre(this.dataset.g)">${g === 'all' ? 'All' : escapeHtml(g)}</button>`).join('')}</div>`;
-}
-function pickGenre(g) {
-  filterState.genre = g;
-  switchPage('list');
-  renderList();
-  updateFilterActiveIndicator();
-}
-function markSlide(el) {
-  const n = Math.round(el.scrollLeft / el.clientWidth);
-  [...el.nextElementSibling.children].forEach((d, i) => d.classList.toggle('on', i === n));
-}
-const ART_KEY = 'ml_art_v1';
-let artBusy = false;
-function paintArtwork(cache) {
-  document.querySelectorAll('.slide[data-id], .wide-card[data-id]').forEach(el => {
-    const art = cache[el.dataset.id];
-    if (!art) return;
-    const img = el.querySelector('img');
-    if (art.banner && img.getAttribute('src') !== art.banner) img.src = art.banner;
-    const desc = el.querySelector('.slide-desc');
-    if (desc && art.desc) desc.textContent = art.desc;
-  });
-}
-async function loadArtwork(entries) {
-  let cache = {};
-  try { cache = JSON.parse(localStorage.getItem(ART_KEY)) || {}; } catch {}
-  paintArtwork(cache);
-  if (artBusy) return;
-  artBusy = true;
-  for (const e of entries.filter(x => !cache[x.id])) {
-    const type = ['Anime', 'Movie'].includes(e.tracks[0].category) ? 'ANIME' : 'MANGA';
-    try {
-      const json = await metaFetch('https://graphql.anilist.co', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          query: 'query($s:String,$t:MediaType){Media(search:$s,type:$t){bannerImage description(asHtml:false) title{romaji english native} synonyms}}',
-          variables: { s: e.title, t: type }
-        })
-      });
-      const m = json.data?.Media;
-      const norm = v => String(v || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-      const same = m && [m.title.romaji, m.title.english, m.title.native, ...(m.synonyms || [])].some(t => norm(t) && norm(t) === norm(e.title));
-      cache[e.id] = same ? { banner: m.bannerImage || '', desc: String(m.description || '').replace(/<[^>]*>/g, '').slice(0, 220) } : {};
-      localStorage.setItem(ART_KEY, JSON.stringify(cache));
-      paintArtwork(cache);
-    } catch {}
-    await new Promise(r => setTimeout(r, 2200));
-  }
-  artBusy = false;
-}
-
-function posterRail(title, list) {
-  if (!list.length) return '';
-  const blank = 'https://placehold.co/300x450/1d1d21/55555c?text=No+Cover';
-  return `<section class="rail"><h3 class="rail-title">${title}</h3><div class="shelf">${list.map(e => `
-    <article class="shelf-item" onclick="openDetailModal('${e.id}')">
-      <div class="shelf-cover">
-        <img src="${escapeHtml(e.cover_url || blank)}" alt="" loading="lazy" onerror="this.src='${blank}'">
-        ${e.rating != null ? `<span class="score">★ ${fmtScore(e.rating)}</span>` : ''}
-      </div>
-      <div class="shelf-title">${escapeHtml(e.title)}</div>
-    </article>`).join('')}</div></section>`;
 }
