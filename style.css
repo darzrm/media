@@ -9370,3 +9370,27 @@ html.kb-open #page-ai.active { top: var(--vv-top); bottom: auto; height: var(--v
   color:var(--accent); background:color-mix(in srgb,var(--accent) 13%,var(--surface)); box-shadow:none;
 }
 .theme-lentera .btn:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+
+/* Poster-first layout */
+.hero { display:flex; gap:14px; padding:14px; background:var(--surface-2); border-radius:var(--radius-xl); cursor:pointer; }
+.hero > img { width:36%; max-width:170px; aspect-ratio:2/3; object-fit:cover; border-radius:var(--radius-lg); align-self:flex-start; }
+.hero-info { flex:1; min-width:0; display:flex; flex-direction:column; justify-content:flex-end; gap:8px; }
+.hero-title { font-family:'Lora',serif; font-size:1.35rem; line-height:1.2; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+.hero-meta, .shelf-sub { color:var(--text-secondary); font-size:.78rem; }
+.plus-btn { border:0; border-radius:999px; background:var(--accent); color:var(--accent-text); font-weight:700; min-height:36px; min-width:44px; padding:0 12px; cursor:pointer; }
+.plus-btn:disabled { opacity:.5; }
+.shelf { display:flex; gap:12px; overflow-x:auto; scroll-snap-type:x mandatory; padding:14px 0 4px; }
+.shelf-item { flex:0 0 118px; scroll-snap-align:start; cursor:pointer; }
+.shelf-cover { position:relative; }
+.shelf-cover img { width:100%; aspect-ratio:2/3; object-fit:cover; border-radius:var(--radius-lg); display:block; }
+.shelf-cover .plus-btn { position:absolute; right:6px; bottom:6px; }
+.shelf-title { margin-top:6px; font-size:.84rem; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#media-container.media-grid .grid-card { background:none; border:0; box-shadow:none; }
+#media-container.media-grid .grid-cover { aspect-ratio:2/3; border-radius:var(--radius-lg); overflow:hidden; }
+#media-container.media-grid .grid-cover img { width:100%; height:100%; object-fit:cover; }
+#media-container.media-grid .grid-body { padding:8px 2px 0; }
+#media-container .grid-progress { display:flex; align-items:center; justify-content:space-between; gap:6px; min-height:36px; font-size:.76rem; color:var(--text-secondary); }
+@media (max-width:640px) {
+  #media-container.media-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px 12px; }
+  #media-container .grid-badge { display:none; }
+}

@@ -2478,51 +2478,24 @@ function renderHome() {
       const leadCats = [...new Set(lead.tracks.map(t => t.category))].join(' / ');
       const queueList = activeEntries.slice(1, 5);
 
+      const poster = e => `<img src="${escapeHtml(e.cover_url || fallbackCover)}" alt="${escapeHtml(e.title)}" loading="lazy" onerror="this.src='${fallbackCover}'">`;
       activeHtml = `
-        <div class="home-bento-grid">
-          <article class="home-spotlight-card" onclick="openDetailModal('${lead.id}')">
-            <img class="home-spotlight-cover" src="${escapeHtml(leadCover)}" alt="${escapeHtml(lead.title)}" onerror="this.src='${fallbackCover}'">
-            <div class="home-spotlight-info">
-              <div class="home-spotlight-tag">
-                <i data-lucide="play"></i>
-                <span>Active Spotlight${lead.tracks.length > 1 ? ` · ${lead.tracks.length} Parts` : ''}</span>
-              </div>
-              <div class="home-spotlight-title">${escapeHtml(lead.title)}</div>
-              <div class="home-spotlight-meta">${escapeHtml(leadCats)}${lead.rating != null ? ` · ${formatOverallRatingFull(lead.rating)}` : ''}</div>
-              ${buildCombinedProgressHtml(lead.tracks)}
-            </div>
-          </article>
-
-          <div class="home-queue-list">
-            ${queueList.length > 0 ? queueList.map(item => {
-              const comb = getCombinedProgress(item.tracks);
-              const badgeStr = formatCombinedProgressCompact(comb);
-              const miniBars = `
-                <div class="progress-track-bar" title="${escapeHtml(formatCombinedProgressText(comb))}">
-                  <div class="progress-track-fill ${!comb.allMax ? 'unknown-total' : ''}" style="width:${comb.pct}%;"></div>
-                </div>
-              `;
-
-              return `
-                <article class="home-media-card" onclick="openDetailModal('${item.id}')">
-                  <img class="home-media-thumb" src="${escapeHtml(item.cover_url || fallbackCover)}" alt="${escapeHtml(item.title)}" onerror="this.src='${fallbackCover}'">
-                  <div class="home-media-info">
-                    <div class="home-media-top">
-                      <span class="home-media-title">${escapeHtml(item.title)}</span>
-                      <span class="unit-pill">${escapeHtml(badgeStr)}</span>
-                    </div>
-                    <div style="display:flex; flex-direction:column; gap:4px;">
-                      ${miniBars}
-                    </div>
-                  </div>
-                </article>
-              `;
-            }).join('') : `
-              <div class="stats-empty-box">
-                <span>No additional active items in rotation.</span>
-              </div>
-            `}
+        <article class="hero" onclick="openDetailModal('${lead.id}')">
+          ${poster(lead)}
+          <div class="hero-info">
+            <div class="hero-title">${escapeHtml(lead.title)}</div>
+            <div class="hero-meta">${escapeHtml(leadCats)} · ${escapeHtml(formatCombinedProgressCompact(getCombinedProgress(lead.tracks)))}</div>
+            ${buildCombinedProgressHtml(lead.tracks)}
+            ${plusButton(lead, 'Mark next one done')}
           </div>
+        </article>
+        <div class="shelf">
+          ${activeEntries.slice(1, 13).map(e => `
+            <article class="shelf-item" onclick="openDetailModal('${e.id}')">
+              <div class="shelf-cover">${poster(e)}${plusButton(e, '+1')}</div>
+              <div class="shelf-title">${escapeHtml(e.title)}</div>
+              <div class="shelf-sub">${escapeHtml(formatCombinedProgressCompact(getCombinedProgress(e.tracks)))}</div>
+            </article>`).join('')}
         </div>
       `;
     } else {
@@ -2534,7 +2507,7 @@ function renderHome() {
       `;
     }
 
-    sections.push(`
+    sections.unshift(`
       <section class="home-block">
         <div class="section-header-row">
           <h3 class="section-title">Currently Watching &amp; Reading</h3>
@@ -3433,6 +3406,10 @@ function renderList() {
           </div>
           <div class="grid-body">
             <div class="grid-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</div>
+            <div class="grid-progress">
+              <span>${escapeHtml(formatCombinedProgressCompact(getCombinedProgress(item.tracks)))}</span>
+              ${batchMode ? '' : plusButton(item, '+1')}
+            </div>
           </div>
         </article>
       `;
@@ -9098,3 +9075,28 @@ setTimeout(function weeklySync() {
   if (!currentUser || !allEntries.length) return setTimeout(weeklySync, 15000);
   if (Date.now() - Number(localStorage.getItem(SYNC_STAMP) || 0) > 7 * 864e5) syncFromAniList();
 }, 8000);
+
+/* One tap progress */
+function plusTrackIndex(e) {
+  return e.tracks.findIndex(t => t.status === 'ongoing' && (!t.total_units || t.progress < t.total_units));
+}
+function plusButton(e, label) {
+  if (!currentUser || plusTrackIndex(e) < 0) return '';
+  return `<button type="button" class="plus-btn" aria-label="Add one to ${escapeHtml(e.title)}" onclick="event.stopPropagation(); plusOne('${e.id}', this)">${label}</button>`;
+}
+async function plusOne(id, btn) {
+  const e = allEntries.find(x => String(x.id) === String(id));
+  const i = e ? plusTrackIndex(e) : -1;
+  if (i < 0) return;
+  btn.disabled = true;
+  const tracks = e.tracks.map((t, n) => n === i ? { ...t, progress: t.progress + 1 } : t);
+  const patch = { metadata_json: { ...e.metadata_json, tracks }, updated_at: new Date().toISOString() };
+  if (i === 0) patch.progress = tracks[0].progress;
+  const { error } = await db.from('media_logs').update(patch).eq('id', e.id);
+  if (error) { btn.disabled = false; return showToast(`Not saved: ${error.message}`); }
+  Object.assign(e, patch, { tracks });
+  renderHome();
+  renderList();
+  refreshIcons();
+  showToast(`${e.title}: ${tracks[i].progress}${tracks[i].total_units ? ' / ' + tracks[i].total_units : ''}`);
+}
