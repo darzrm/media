@@ -1046,6 +1046,7 @@ function syncDrawerAuth() {
 
 function switchPage(page) {
   activePage = page;
+  if (page === 'settings' && currentUser) { loadProfile(); populateIdentityInputs(); renderThemePicker(); }
   document.querySelectorAll('.page').forEach(el => el.classList.remove('active'));
   document.querySelectorAll('.nav-item').forEach(el => el.classList.toggle('active', el.dataset.page === page));
   document.querySelectorAll('.drawer-item').forEach(el => el.classList.toggle('active', el.dataset.page === page));
@@ -8393,6 +8394,13 @@ function renderAiMarkdown(raw) {
   let out = '';
   let list = null;
   const closeList = () => { if (list) { out += `</${list}>`; list = null; } };
+  const cells = l => l.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+  s = s.replace(/(^[ \t]*\|.*\|[ \t]*\n)[ \t]*\|[ \t:|-]+\|[ \t]*((?:\n[ \t]*\|.*\|[ \t]*)*)/gm, (m, head, body) => {
+    const h = cells(head);
+    const rows = body.trim() ? body.trim().split('\n').map(cells) : [];
+    blocks.push(`<div class="ai-table">${rows.map(r => `<div class="ai-row">${r.map((c, i) => `<p><small>${h[i] || ''}</small><span>${c}</span></p>`).join('')}</div>`).join('')}</div>`);
+    return `\u0000B${blocks.length - 1}\u0000`;
+  });
   s.split('\n').forEach(line => {
     let m;
     if (/^\u0000B\d+\u0000$/.test(line.trim())) { closeList(); out += line.trim(); }
