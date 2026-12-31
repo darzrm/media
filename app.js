@@ -8398,7 +8398,8 @@ function renderAiMarkdown(raw) {
   s = s.replace(/(^[ \t]*\|.*\|[ \t]*\n)[ \t]*\|[ \t:|-]+\|[ \t]*((?:\n[ \t]*\|.*\|[ \t]*)*)/gm, (m, head, body) => {
     const h = cells(head);
     const rows = body.trim() ? body.trim().split('\n').map(cells) : [];
-    blocks.push(`<div class="ai-table">${rows.map(r => `<div class="ai-row">${r.map((c, i) => `<p><small>${h[i] || ''}</small><span>${c}</span></p>`).join('')}</div>`).join('')}</div>`);
+    const row = (r, tag) => `<tr>${h.map((t, i) => `<${tag}${t.length + Math.max(0, ...rows.map(x => (x[i] || '').length)) > 60 ? ' class="ai-long"' : ''}>${r[i] || ''}</${tag}>`).join('')}</tr>`;
+    blocks.push(`<div class="ai-table"><table><thead>${row(h, 'th')}</thead><tbody>${rows.map(r => row(r, 'td')).join('')}</tbody></table></div>`);
     return `\u0000B${blocks.length - 1}\u0000`;
   });
   s.split('\n').forEach(line => {
@@ -8816,21 +8817,32 @@ function buildDetailStats(item) {
 }
 
 function renderEntryTab(box) {
-  const group = keysOf => {
+  const colors = ['#8b8cf8', '#4fd1c5', '#f6c177', '#f28bb3', '#7cc4fa', '#a3d977', '#c4a7e7', '#f2946b'];
+  const stats = keysOf => {
     const map = new Map();
     allEntries.forEach(e => keysOf(e).forEach(k => {
-      const g = map.get(k) || { n: 0, units: 0, r: [] };
+      const g = map.get(k) || { n: 0, r: [] };
       g.n++;
-      g.units += (e.tracks || []).reduce((s, t) => s + (Number(t.progress) || 0), 0);
       const rating = sanitizeOverallRating(e.rating);
       if (rating !== null) g.r.push(rating);
       map.set(k, g);
     }));
-    return [...map].sort((a, b) => b[1].n - a[1].n).map(([k, g]) => `<div class="x-row"><span><b>${escapeHtml(k)}</b><small>${g.n} entries · ${g.units} units</small></span><span>${g.r.length ? average(g.r).toFixed(2) : '—'}</span></div>`).join('');
+    return [...map];
   };
-  box.innerHTML = card('By format', group(e => [...new Set((e.tracks || []).map(t => t.category))]))
-    + card('By genre', group(e => e.genres || []))
-    + '<div id="x-sub"></div>';
+  const bars = (rows, max, show = v => v) => rows.length ? rows.map(([k, v], i) => `<div class="sx-bar sx-bar-wide"><span>${escapeHtml(k)}</span><b>${show(v)}</b><div><i style="width:${v / max * 100}%;background:${colors[i % 8]}"></i></div></div>`).join('') : '<p class="muted">No data yet.</p>';
+  const count = list => list.map(([k, g]) => [k, g.n]).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  const mean = list => list.filter(([, g]) => g.r.length).map(([k, g]) => [k, average(g.r)]).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  const panel = (title, body) => `<div class="sx-panel"><h4>${title}</h4>${body}</div>`;
+  const section = (title, body) => `<section class="sx-section"><h3>${title}</h3><div class="sx-grid">${body}</div></section>`;
+  const group = (title, list) => {
+    const c = count(list);
+    return section(title, panel('Entries', bars(c, c[0]?.[1] || 1)) + panel('Mean rating', bars(mean(list), 10, v => v.toFixed(2))));
+  };
+  const longest = allEntries.map(e => [e.title, getEntryTotalUnits(e)]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  box.innerHTML = group('By format', stats(e => [...new Set((e.tracks || []).map(t => t.category))]))
+    + group('By genre', stats(e => e.genres || []))
+    + section('Longest entries', panel('Units', bars(longest, longest[0]?.[1] || 1)))
+    + '<div id="x-sub" class="sx-section"></div>';
   renderStatsRankingsTab(document.getElementById('x-sub'));
 }
 

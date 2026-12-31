@@ -9425,3 +9425,14 @@ input, textarea, select { border-color:transparent; background-color:var(--surfa
 .ai-row { background:var(--surface-2); border-radius:12px; padding:10px 12px; }
 .ai-row p { display:grid; grid-template-columns:78px 1fr; gap:8px; margin:3px 0; }
 .ai-row small { color:var(--muted); }
+
+/* ===== perbaikan 31 Des (2) ===== */
+.analytics-tab-btn { display:flex !important; height:auto !important; min-height:66px; max-height:none !important; line-height:1.2; margin:0; }
+.analytics-tab-btn i, .analytics-tab-btn svg { flex:none; width:18px; height:18px; margin:0; }
+.sx-bar-wide { grid-template-columns:1fr auto; gap:6px; margin-bottom:12px; }
+.sx-bar-wide div { grid-column:1/-1; }
+.ai-table { display:block; overflow-x:auto; max-width:100%; margin:8px 0; border-radius:12px; background:var(--surface-2); white-space:normal; }
+.ai-table table { border-collapse:collapse; width:max-content; min-width:100%; font-size:12px; line-height:1.45; }
+.ai-table th, .ai-table td { padding:9px 10px; text-align:left; vertical-align:top; border-bottom:1px solid var(--border-strong); max-width:150px; }
+.ai-table th { background:var(--surface-3); font-weight:600; }
+.ai-table .ai-long { min-width:220px; max-width:240px; }
