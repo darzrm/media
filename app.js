@@ -1046,6 +1046,7 @@ function syncDrawerAuth() {
 
 function switchPage(page) {
   activePage = page;
+  if (page === 'settings') { const v = document.getElementById('set-library-view'); if (v) v.value = document.getElementById('btn-view-list')?.classList.contains('active') ? 'list' : 'grid'; }
   if (page === 'settings' && currentUser) { loadProfile(); populateIdentityInputs(); renderThemePicker(); }
   document.querySelectorAll('.page').forEach(el => el.classList.remove('active'));
   document.querySelectorAll('.nav-item').forEach(el => el.classList.toggle('active', el.dataset.page === page));
@@ -8940,4 +8941,27 @@ function renderActivityTab(box) {
   sub.innerHTML = seg([['day', 'Daily'], ['month', 'Monthly'], ['year', 'Yearly']], activityPeriod, 'setActivityPeriod')
     + ([...groups].slice(0, activityLimit).map(([k, list], i) => `<details class="stats-card x-card" ${i ? '' : 'open'}><summary>${k} <small>${list.length} activities</small></summary>${list.map(ev => `<div class="x-row"><span><b>${escapeHtml(ev.t)}</b><small>${escapeHtml(ev.text)}</small></span></div>`).join('')}</details>`).join('') || card('Activity', ''))
     + (groups.size > activityLimit ? '<button type="button" class="btn btn-ghost" onclick="moreActivity()">Show more</button>' : '');
+}
+
+function toggleSimpleFilter() {
+  const box = document.getElementById('simple-filter');
+  if (box.style.display !== 'none') { box.style.display = 'none'; return; }
+  const fill = (id, list, current) => {
+    const el = document.getElementById(id);
+    el.innerHTML = [['all', 'All'], ...list].map(([v, l]) => `<option value="${escapeHtml(v)}">${escapeHtml(l)}</option>`).join('');
+    el.value = current;
+  };
+  fill('sf-status', Object.entries(STATUS_LABELS), filterState.status);
+  fill('sf-category', [...new Set(allEntries.flatMap(e => (e.tracks || []).map(t => t.category)))].map(c => [c, c]), filterState.category);
+  document.getElementById('sf-sort').value = sortState.field;
+  box.style.display = 'grid';
+}
+
+function applySimpleFilter() {
+  filterState.status = document.getElementById('sf-status').value;
+  filterState.category = document.getElementById('sf-category').value;
+  sortState.field = document.getElementById('sf-sort').value;
+  sortState.dir = sortState.field === 'title' ? 'asc' : 'desc';
+  updateFilterActiveIndicator();
+  renderList();
 }

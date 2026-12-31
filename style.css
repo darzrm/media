@@ -9436,3 +9436,21 @@ input, textarea, select { border-color:transparent; background-color:var(--surfa
 .ai-table th, .ai-table td { padding:9px 10px; text-align:left; vertical-align:top; border-bottom:1px solid var(--border-strong); max-width:150px; }
 .ai-table th { background:var(--surface-3); font-weight:600; }
 .ai-table .ai-long { min-width:220px; max-width:240px; }
+
+/* ===== 1 Jan: border halus, bentuk lebih sedikit ===== */
+.library-quick-strip, #cascading-filter-wrap, #sort-popover-wrap, .view-toggle { display:none !important; }
+.filter-bar-single { flex-wrap:wrap; }
+#simple-filter { width:100%; grid-template-columns:repeat(3,1fr); gap:8px; }
+#simple-filter label { display:grid; gap:4px; font-size:11px; color:var(--muted); min-width:0; }
+#simple-filter select { width:100%; min-width:0; }
+.stats-card, .sx-panel, .home-media-card, .home-note-card, .settings-card, .stat-mini-card { border:1px solid var(--border) !important; box-shadow:none !important; border-radius:12px !important; }
+input.input, select.input, textarea.input { border:1px solid var(--border) !important; }
+.sx-kpis { grid-template-columns:1fr 1fr !important; gap:0 !important; border:1px solid var(--border); border-radius:12px; overflow:hidden; }
+.sx-kpis div, .sx-kpis div:nth-child(n) { background:none !important; border-radius:0 !important; padding:14px 16px; }
+.sx-kpis div:nth-child(odd) { border-right:1px solid var(--border); }
+.sx-kpis div:nth-child(n+3) { border-top:1px solid var(--border); }
+.sx-kpis b { font-size:24px; }
+.analytics-subnav { gap:0 !important; border-radius:0 !important; border:0 !important; border-bottom:1px solid var(--border) !important; }
+.analytics-tab-btn, .analytics-tab-btn.active { background:none !important; border-radius:0 !important; min-height:44px; flex-direction:row !important; border-bottom:2px solid transparent !important; color:var(--muted) !important; }
+.analytics-tab-btn.active { color:var(--text) !important; border-bottom-color:var(--accent) !important; }
+.analytics-tab-btn i, .analytics-tab-btn svg { display:none; }
