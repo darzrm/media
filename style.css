@@ -9454,3 +9454,20 @@ input.input, select.input, textarea.input { border:1px solid var(--border) !impo
 .analytics-tab-btn, .analytics-tab-btn.active { background:none !important; border-radius:0 !important; min-height:44px; flex-direction:row !important; border-bottom:2px solid transparent !important; color:var(--muted) !important; }
 .analytics-tab-btn.active { color:var(--text) !important; border-bottom-color:var(--accent) !important; }
 .analytics-tab-btn i, .analytics-tab-btn svg { display:none; }
+
+/* ===== 1 Jan (2): toolbar library & chat ===== */
+#active-filter-chips { display:none !important; }
+.filter-bar-single { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.filter-bar-single .search-wrap { flex:1 1 0; min-width:0; }
+.filter-bar-single > button { flex:none; width:40px; height:40px; padding:0; justify-content:center; }
+.filter-bar-single > button span { display:none; }
+#btn-simple-filter.has-filter { background:var(--accent); color:#0e0f13; }
+#simple-filter { grid-template-columns:1fr 1fr !important; }
+#simple-filter input { width:100%; min-width:0; }
+#simple-filter > button { grid-column:1/-1; justify-content:center; }
+.ai-chat-feed { overflow-x:hidden !important; min-width:0; }
+.ai-msg, .ai-msg.assistant .ai-bubble { min-width:0; max-width:100%; box-sizing:border-box; }
+.ai-msg.assistant, .ai-msg.assistant .ai-bubble { width:100%; }
+.ai-bubble { overflow-wrap:anywhere; }
+.ai-table { width:100%; box-sizing:border-box; overscroll-behavior-x:contain; }
+.ai-table th, .ai-table td { overflow-wrap:normal; }

@@ -8943,25 +8943,42 @@ function renderActivityTab(box) {
     + (groups.size > activityLimit ? '<button type="button" class="btn btn-ghost" onclick="moreActivity()">Show more</button>' : '');
 }
 
+const SF_KEYS = ['status', 'category', 'genre', 'year', 'yearBy', 'graph', 'ratingMin', 'ratingMax', 'unitsMin', 'unitsMax'];
+
+function fillSimpleFilter() {
+  const options = (id, list) => {
+    document.getElementById(id).innerHTML = [['all', 'All'], ...list].map(([v, l]) => `<option value="${escapeHtml(String(v))}">${escapeHtml(String(l))}</option>`).join('');
+  };
+  const uniq = list => [...new Set(list.filter(Boolean))].sort().map(v => [v, v]);
+  const tracks = allEntries.flatMap(e => e.tracks || []);
+  options('sf-status', Object.entries(STATUS_LABELS));
+  options('sf-category', uniq(tracks.map(t => t.category)));
+  options('sf-genre', uniq(allEntries.flatMap(e => [...(e.genres || []), ...(e.tags || [])])));
+  options('sf-year', uniq(tracks.flatMap(t => [t.start_date, t.finish_date]).map(d => String(d || '').slice(0, 4))).reverse());
+  SF_KEYS.forEach(k => { document.getElementById(`sf-${k}`).value = filterState[k]; });
+  document.getElementById('sf-sort').value = sortState.field;
+  document.getElementById('sf-dir').value = sortState.dir;
+}
+
 function toggleSimpleFilter() {
   const box = document.getElementById('simple-filter');
   if (box.style.display !== 'none') { box.style.display = 'none'; return; }
-  const fill = (id, list, current) => {
-    const el = document.getElementById(id);
-    el.innerHTML = [['all', 'All'], ...list].map(([v, l]) => `<option value="${escapeHtml(v)}">${escapeHtml(l)}</option>`).join('');
-    el.value = current;
-  };
-  fill('sf-status', Object.entries(STATUS_LABELS), filterState.status);
-  fill('sf-category', [...new Set(allEntries.flatMap(e => (e.tracks || []).map(t => t.category)))].map(c => [c, c]), filterState.category);
-  document.getElementById('sf-sort').value = sortState.field;
+  fillSimpleFilter();
   box.style.display = 'grid';
 }
 
 function applySimpleFilter() {
-  filterState.status = document.getElementById('sf-status').value;
-  filterState.category = document.getElementById('sf-category').value;
+  SF_KEYS.forEach(k => { filterState[k] = document.getElementById(`sf-${k}`).value; });
   sortState.field = document.getElementById('sf-sort').value;
-  sortState.dir = sortState.field === 'title' ? 'asc' : 'desc';
+  sortState.dir = document.getElementById('sf-dir').value;
+  const active = SF_KEYS.some(k => k !== 'yearBy' && !['all', ''].includes(filterState[k]));
+  document.getElementById('btn-simple-filter').classList.toggle('has-filter', active);
   updateFilterActiveIndicator();
   renderList();
+}
+
+function resetSimpleFilter() {
+  resetAllFilters();
+  fillSimpleFilter();
+  applySimpleFilter();
 }

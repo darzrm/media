@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Lora:ital,wght@0,400;0,500;0,600;1,400&family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20270101">
+  <link rel="stylesheet" href="style.css?v=20270101b">
   <script src="https://unpkg.com/lucide@latest"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
@@ -184,14 +184,6 @@
             <p class="page-subheading" id="library-result-summary">Browse, filter, and manage your collection</p>
           </div>
           <div class="page-head-controls">
-            <button type="button" id="btn-batch-toggle" class="btn btn-ghost btn-sm" style="display:none;" onclick="toggleBatchMode(null, this)" title="Batch Edit">
-              <i data-lucide="check-square"></i>
-              <span>Batch Edit</span>
-            </button>
-            <button type="button" id="btn-add-entry" class="btn btn-primary btn-sm" style="display:none;" onclick="openModal()" title="New Entry">
-              <i data-lucide="plus"></i>
-              <span>Add Entry</span>
-            </button>
           </div>
         </div>
 
@@ -217,12 +209,16 @@
           </div>
 
           <!-- CASCADING FILTER POPOVER -->
-          <button type="button" class="btn btn-ghost toolbar-btn" onclick="toggleSimpleFilter()"><i data-lucide="sliders-horizontal"></i><span>Filter</span></button>
-          <div id="simple-filter" style="display:none;">
-            <label>Status<select id="sf-status" class="input" onchange="applySimpleFilter()"></select></label>
-            <label>Format<select id="sf-category" class="input" onchange="applySimpleFilter()"></select></label>
-            <label>Sort by<select id="sf-sort" class="input" onchange="applySimpleFilter()"><option value="rating">Rating</option><option value="updated_at">Last updated</option><option value="title">Title</option><option value="units">Units</option><option value="rewatch">Rewatch</option></select></label>
-          </div>
+          <button type="button" class="btn btn-ghost toolbar-btn" id="btn-simple-filter" onclick="toggleSimpleFilter()" aria-label="Filter"><i data-lucide="sliders-horizontal"></i><span>Filter</span></button>
+                      <button type="button" id="btn-batch-toggle" class="btn btn-ghost btn-sm" style="display:none;" onclick="toggleBatchMode(null, this)" title="Batch Edit">
+              <i data-lucide="check-square"></i>
+              <span>Batch Edit</span>
+            </button>
+            <button type="button" id="btn-add-entry" class="btn btn-primary btn-sm" style="display:none;" onclick="openModal()" title="New Entry">
+              <i data-lucide="plus"></i>
+              <span>Add Entry</span>
+            </button>
+          <div id="simple-filter" style="display:none;"><label>Status<select id="sf-status" class="input" onchange="applySimpleFilter()"></select></label><label>Format<select id="sf-category" class="input" onchange="applySimpleFilter()"></select></label><label>Genre / tag<select id="sf-genre" class="input" onchange="applySimpleFilter()"></select></label><label>Year<select id="sf-year" class="input" onchange="applySimpleFilter()"></select></label><label>Year based on<select id="sf-yearBy" class="input" onchange="applySimpleFilter()"><option value="any">Start or finish</option><option value="start">Start date</option><option value="finish">Finish date</option></select></label><label>Graph<select id="sf-graph" class="input" onchange="applySimpleFilter()"><option value="all">All</option><option value="has_graph">Has graph</option><option value="no_graph">No graph</option><option value="unrated">Unrated</option></select></label><label>Min rating<input id="sf-ratingMin" type="number" inputmode="decimal" class="input" oninput="applySimpleFilter()"></label><label>Max rating<input id="sf-ratingMax" type="number" inputmode="decimal" class="input" oninput="applySimpleFilter()"></label><label>Min units<input id="sf-unitsMin" type="number" inputmode="decimal" class="input" oninput="applySimpleFilter()"></label><label>Max units<input id="sf-unitsMax" type="number" inputmode="decimal" class="input" oninput="applySimpleFilter()"></label><label>Sort by<select id="sf-sort" class="input" onchange="applySimpleFilter()"><option value="rating">Rating</option><option value="updated_at">Last updated</option><option value="title">Title</option><option value="units">Units</option><option value="rewatch">Rewatch</option></select></label><label>Order<select id="sf-dir" class="input" onchange="applySimpleFilter()"><option value="desc">Descending</option><option value="asc">Ascending</option></select></label><button type="button" class="btn btn-ghost" onclick="resetSimpleFilter()">Reset filter</button></div>
 
           <div id="cascading-filter-wrap" class="cascade-wrap">
             <button type="button" id="btn-open-filters" class="btn btn-ghost toolbar-btn" onclick="toggleFilterPopover(event)" title="Advanced Filters">
@@ -1540,6 +1536,6 @@
   <!-- TOAST -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script src="app.js?v=20270101"></script>
+  <script src="app.js?v=20270101b"></script>
 </body>
 </html>
