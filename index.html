@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Lora:ital,wght@0,400;0,500;0,600;1,400&family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=20261231">
   <script src="https://unpkg.com/lucide@latest"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
@@ -158,13 +158,7 @@
         <div class="page-head-bar">
           <div>
             <h2 class="page-heading">Home</h2>
-            <p class="page-subheading">Overview of your active rotation, milestones, and recent activity</p>
-          </div>
-          <div class="page-head-controls">
-            <button type="button" class="btn btn-ghost btn-sm" onclick="toggleDashboardConfigPopover(event)" title="Configure Dashboard">
-              <i data-lucide="sliders-horizontal"></i>
-              <span>Customize</span>
-            </button>
+            <p class="page-subheading">What you are reading and watching, plus your last notes</p>
           </div>
         </div>
 
@@ -478,10 +472,8 @@
 
               <div class="settings-subsection">
                 <div>
-                  <h4>Theme</h4>
-                  <p class="muted">Monochrome ladder from brightest to darkest. Saved to your Supabase account.</p>
+                  <h4>Display</h4>
                 </div>
-                <div id="theme-grid" class="theme-grid"></div>
                 <div class="grid-2">
                   <div class="field">
                     <label>Card &amp; List Density</label>
@@ -1537,6 +1529,6 @@
   <!-- TOAST -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script src="app.js"></script>
+  <script src="app.js?v=20261231"></script>
 </body>
 </html>

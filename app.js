@@ -270,7 +270,7 @@ function applyLocalUiPrefs() {
     meta.name = 'theme-color';
     document.head.appendChild(meta);
   }
-  meta.content = (THEMES.find(t => t.id === id) || THEMES[6]).bg;
+  meta.content = (THEMES.find(t => t.id === id) || THEMES[0]).bg;
 }
 
 /* ============================================================================
@@ -282,14 +282,7 @@ const CLOUD_ROW_CHAT = 'chat_history';
 const BOOT_CACHE_KEY = 'ml_boot_cache_v1';
 
 const THEMES = [
-  { id: 'paper', label: 'Paper', bg: '#ffffff', surface: '#f1f1f3', text: '#0b0b0d' },
-  { id: 'cloud', label: 'Cloud', bg: '#f0f0f2', surface: '#e2e2e6', text: '#0b0b0d' },
-  { id: 'fog', label: 'Fog', bg: '#d6d6db', surface: '#c2c2c9', text: '#0e0e10' },
-  { id: 'slate', label: 'Slate', bg: '#2b2b31', surface: '#3d3d45', text: '#f4f4f5' },
-  { id: 'charcoal', label: 'Charcoal', bg: '#1b1b20', surface: '#2b2b32', text: '#f4f4f5' },
-  { id: 'graphite', label: 'Graphite', bg: '#0c0c0f', surface: '#1c1c22', text: '#f4f4f5' },
-  { id: 'obsidian', label: 'Obsidian', bg: '#070708', surface: '#16161a', text: '#f4f4f5' },
-  { id: 'void', label: 'Void', bg: '#000000', surface: '#0d0d10', text: '#f4f4f5' }
+  { id: 'obsidian', label: 'Midnight', bg: '#0e0f13', surface: '#171920', text: '#eceef4' }
 ];
 
 let webCfg = {
@@ -2414,7 +2407,7 @@ function renderHome() {
     : '—';
   const totalUnitsAll = allEntries.reduce((sum, e) => sum + getEntryTotalUnits(e), 0);
 
-  const w = localUiPrefs.widgets;
+  const w = { favs: false, kpis: false, shortcuts: false, activity: false, topRated: false };
   const sections = [];
 
   if (w.favs !== false) sections.push(renderFavsSection());
@@ -6504,179 +6497,60 @@ function renderStats() {
 }
 
 function renderStatsOverviewTab(container) {
-  const total = allEntries.length;
-  const ratedEntries = allEntries.filter(e => sanitizeOverallRating(e.rating) !== null);
-  const scores = ratedEntries.map(e => Number(e.rating)).sort((a, b) => a - b);
-
-  const meanRating = scores.length
-    ? (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(2)
-    : '—';
-
-  let medianRating = '—';
-  if (scores.length > 0) {
-    const mid = Math.floor(scores.length / 2);
-    medianRating = scores.length % 2 !== 0
-      ? `${scores[mid]}/10`
-      : `${((scores[mid - 1] + scores[mid]) / 2).toFixed(1)}/10`;
-  }
-
-  const totalRewatches = allEntries.reduce((sum, e) => sum + (e.rewatch || 0), 0);
-  let totalMinutes = 0;
-  let totalUnits = 0;
-  const categoryStats = {};
-
+  const colors = ['#8b8cf8', '#4fd1c5', '#f6c177', '#f28bb3', '#7cc4fa', '#a3d977', '#c4a7e7', '#f2946b'];
+  const tally = (map, k, v = 1) => map.set(k, (map.get(k) || 0) + v);
+  const top = map => [...map].sort((a, b) => b[1] - a[1]);
+  const status = new Map(), format = new Map(), hours = new Map(), genre = new Map(), fmtRating = new Map();
+  const scores = Array(10).fill(0), ratings = [];
+  const now = new Date();
+  const months = Array.from({ length: 12 }, (_, i) => {
+    const d = new Date(now.getFullYear(), now.getMonth() - 11 + i, 1);
+    return { key: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`, label: d.toLocaleDateString('en-US', { month: 'short' }), n: 0 };
+  });
+  let units = 0, minutes = 0;
   allEntries.forEach(e => {
+    const r = sanitizeOverallRating(e.rating);
+    if (r !== null) { ratings.push(r); scores[Math.min(9, Math.max(0, Math.round(r) - 1))]++; }
+    tally(status, STATUS_LABELS[getEntryPrimaryStatus(e)] || 'Other');
+    (e.genres || []).forEach(g => tally(genre, g));
+    const cats = new Set();
     (e.tracks || []).forEach(t => {
-      const prog = Number(t.progress) || 0;
-      totalUnits += prog;
-      totalMinutes += prog * getMinutesPerUnit(t.category);
-      if (!categoryStats[t.category]) {
-        categoryStats[t.category] = { count: 0, units: 0, ratedSum: 0, ratedCount: 0 };
-      }
-      categoryStats[t.category].count += 1;
-      categoryStats[t.category].units += prog;
-      if (e.rating != null) {
-        categoryStats[t.category].ratedSum += Number(e.rating);
-        categoryStats[t.category].ratedCount += 1;
-      }
+      const p = Number(t.progress) || 0, m = p * getMinutesPerUnit(t.category);
+      units += p; minutes += m; cats.add(t.category);
+      tally(hours, t.category, m / 60);
+      const month = months.find(x => String(t.finish_date || '').startsWith(x.key));
+      if (month) month.n++;
+    });
+    cats.forEach(c => {
+      tally(format, c);
+      if (r !== null) fmtRating.set(c, [...(fmtRating.get(c) || []), r]);
     });
   });
-
-  const totalHours = Math.round(totalMinutes / 60);
-
-  const distCounts = {};
-  for (let i = 0; i <= 10; i++) distCounts[i] = 0;
-  scores.forEach(sc => {
-    const bucket = Math.floor(sc);
-        if (distCounts[bucket] !== undefined) distCounts[bucket]++;
-  });
-  const maxDist = Math.max(1, ...Object.values(distCounts));
-
-  const statusKeys = ['completed', 'ongoing', 'planned', 'on_hold', 'dropped'];
-  const statusShades = { completed: '#ffffff', ongoing: '#a1a1aa', planned: '#71717a', on_hold: '#3f3f46', dropped: '#27272a' };
-  const statusCounts = {};
-  statusKeys.forEach(k => { statusCounts[k] = 0; });
-  allEntries.forEach(e => {
-    const st = getEntryPrimaryStatus(e);
-    if (statusCounts[st] !== undefined) statusCounts[st]++;
-  });
-
-  const segmentsHtml = total > 0
-    ? statusKeys.map(k => {
-        const pct = (statusCounts[k] / total) * 100;
-        return pct > 0 ? `<div class="segmented-piece" style="width:${pct.toFixed(2)}%; background:${statusShades[k]};"></div>` : '';
-      }).join('')
-    : '';
-
-  const legendHtml = statusKeys.map(k => {
-    const cnt = statusCounts[k];
-    const pct = total > 0 ? Math.round((cnt / total) * 100) : 0;
-    return `
-      <div class="status-legend-row">
-        <div class="status-legend-left">
-          <span class="status-swatch" style="background:${statusShades[k]};"></span>
-          <span>${STATUS_LABELS[k]}</span>
-        </div>
-        <span class="status-legend-right">${cnt} (${pct}%)</span>
-      </div>
-    `;
-  }).join('');
-
-  const catList = Object.entries(categoryStats).sort((a, b) => b[1].count - a[1].count);
-
-  container.innerHTML = `
-    <div class="home-kpi-strip kpi-fill">
-      <div class="stat-mini-card">
-        <div class="stat-mini-val">${total}</div>
-        <div class="stat-mini-label">Total Archive Entries</div>
-      </div>
-      <div class="stat-mini-card">
-        <div class="stat-mini-val">${meanRating}</div>
-        <div class="stat-mini-label">Mean Rating (${ratedEntries.length} rated)</div>
-      </div>
-      <div class="stat-mini-card">
-        <div class="stat-mini-val">${medianRating}</div>
-        <div class="stat-mini-label">Median Rating</div>
-      </div>
-      <div class="stat-mini-card">
-        <div class="stat-mini-val">${totalUnits.toLocaleString()}</div>
-        <div class="stat-mini-label">Units (${totalHours.toLocaleString()} hrs)</div>
-      </div>
-      <div class="stat-mini-card">
-        <div class="stat-mini-val">${totalRewatches}</div>
-        <div class="stat-mini-label">Total Rewatches</div>
-      </div>
-    </div>
-
-    <div class="stats-equal-row">
-      <div class="stats-card">
-        <div class="stats-card-top">
-          <div class="stats-card-head">
-            <h3>Integer Rating Distribution (1–10)</h3>
-            <span class="unit-pill">${ratedEntries.length} Rated</span>
-          </div>
-          <div class="hbar-list">
-            ${[10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0].map(num => {
-              const cnt = distCounts[num];
-              const pct = Math.round((cnt / maxDist) * 100);
-              const def = OVERALL_RATING_DEFINITIONS[num];
-              return `
-                <div class="hbar-row">
-                  <div class="hbar-top">
-                    <span class="hbar-name">${num}/10 · ${escapeHtml(def.label)}</span>
-                    <span class="hbar-val">${cnt}</span>
-                  </div>
-                  <div class="hbar-track"><div class="hbar-fill" style="width:${pct}%;"></div></div>
-                </div>
-              `;
-            }).join('')}
-          </div>
-        </div>
-        <div class="stats-card-foot">
-          <span>Unrated Entries: ${total - ratedEntries.length}</span>
-          <span>0–10 Scale</span>
-        </div>
-      </div>
-
-      <div class="stats-card">
-        <div class="stats-card-top">
-          <div class="stats-card-head">
-            <h3>Status Breakdown</h3>
-            <span class="unit-pill">${total} Total</span>
-          </div>
-          <div class="segmented-bar-wrap">
-            <div class="segmented-track">${segmentsHtml}</div>
-            <div class="status-legend-list">${legendHtml}</div>
-          </div>
-
-          <div class="stats-card-head" style="margin-top:10px;">
-            <h3>Media Type Comparison</h3>
-          </div>
-          ${catList.length ? `
-            <div class="hbar-list">
-              ${catList.map(([cat, st]) => {
-                const catMean = st.ratedCount ? (st.ratedSum / st.ratedCount).toFixed(2) : '—';
-                const pct = total > 0 ? Math.round((st.count / total) * 100) : 0;
-                return `
-                  <div class="hbar-row">
-                    <div class="hbar-top">
-                      <span class="hbar-name">${escapeHtml(cat)}</span>
-                      <span class="hbar-val">${st.count} · Avg ${catMean} · ${st.units}u</span>
-                    </div>
-                    <div class="hbar-track"><div class="hbar-fill" style="width:${pct}%;"></div></div>
-                  </div>
-                `;
-              }).join('')}
-            </div>
-          ` : `<div class="stats-empty-box">No format data recorded yet.</div>`}
-        </div>
-        <div class="stats-card-foot">
-          <span>Active Formats: ${catList.length}</span>
-          <span>Live Database Metrics</span>
-        </div>
-      </div>
-    </div>
-  `;
+  const panel = (title, body, wide) => `<div class="sx-panel${wide ? ' sx-wide' : ''}"><h4>${title}</h4>${body}</div>`;
+  const empty = '<p class="muted">No data yet.</p>';
+  const donut = map => {
+    const rows = top(map), total = rows.reduce((s, x) => s + x[1], 0);
+    if (!total) return empty;
+    let at = 0;
+    const stops = rows.map(([, v], i) => `${colors[i % 8]} ${at / total * 100}% ${(at += v) / total * 100}%`).join(',');
+    return `<div class="sx-donut-row"><div class="sx-donut" style="background:conic-gradient(${stops})"><b>${total}</b></div><ul class="sx-legend">${rows.map(([k, v], i) => `<li><i style="background:${colors[i % 8]}"></i><span>${escapeHtml(k)}</span><b>${v}</b></li>`).join('')}</ul></div>`;
+  };
+  const bars = (rows, max, show) => rows.length ? rows.map(([k, v], i) => `<div class="sx-bar"><span>${escapeHtml(k)}</span><div><i style="width:${v / max * 100}%;background:${colors[i % 8]}"></i></div><b>${show(v)}</b></div>`).join('') : empty;
+  const columns = rows => {
+    const max = Math.max(1, ...rows.map(x => x[1]));
+    return `<div class="sx-cols">${rows.map(([k, v]) => `<div><small>${v || ''}</small><i style="height:${v / max * 100}%"></i><span>${k}</span></div>`).join('')}</div>`;
+  };
+  const section = (title, body) => `<section class="sx-section"><h3>${title}</h3><div class="sx-grid">${body}</div></section>`;
+  const avg = list => list.reduce((a, b) => a + b, 0) / list.length;
+  const hourRows = top(hours).filter(x => x[1] > 0), ratingRows = top(new Map([...fmtRating].map(([k, v]) => [k, avg(v)])));
+  const genreRows = top(genre).slice(0, 8);
+  container.innerHTML = `<div class="sx-kpis">${[
+      ['Entries', allEntries.length], ['Units', units.toLocaleString()],
+      ['Hours', Math.round(minutes / 60).toLocaleString()], ['Mean rating', ratings.length ? avg(ratings).toFixed(2) : '—']
+    ].map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join('')}</div>`
+    + section('Collection', panel('Status', donut(status)) + panel('Format', donut(format)) + panel('Top genres', bars(genreRows, genreRows[0]?.[1] || 1, v => v), true))
+    + section('Rating', panel('Score distribution', columns(scores.map((v, i) => [i + 1, v]))) + panel('Mean by format', bars(ratingRows, 10, v => v.toFixed(2))))
+    + section('Time & activity', panel('Hours by format', bars(hourRows, hourRows[0]?.[1] || 1, v => `${Math.round(v)}h`)) + panel('Finished, last 12 months', columns(months.map(m => [m.label, m.n]))));
 }
 
 function renderStatsPeaksExplorerTab(container) {
