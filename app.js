@@ -2396,296 +2396,21 @@ function buildMultiTrackBarsHtml(tracks, maxVisible = 4) {
 }
 
 function renderHome() {
-  const container = document.getElementById('home-dashboard');
-  if (!container) return;
-
-  const fallbackCover = 'https://placehold.co/300x450/121215/3f3f46?text=No+Cover';
-  const totalCount = allEntries.length;
-  const activeEntries = allEntries.filter(e => getEntryStatusSet(e).has('ongoing'));
-  const completedEntries = allEntries.filter(e => getEntryStatusSet(e).has('completed'));
-  const ratedEntries = allEntries.filter(e => sanitizeOverallRating(e.rating) !== null);
-  const avgScore = ratedEntries.length
-    ? (ratedEntries.reduce((s, e) => s + Number(e.rating), 0) / ratedEntries.length).toFixed(2)
-    : '—';
-  const totalUnitsAll = allEntries.reduce((sum, e) => sum + getEntryTotalUnits(e), 0);
-
-  const w = { favs: false, kpis: false, shortcuts: false, activity: false, topRated: false };
-  const sections = [];
-
-  if (w.favs !== false) sections.push(renderFavsSection());
-
-  if (w.kpis !== false) {
-    sections.push(`
-      <div class="home-kpi-strip kpi-fill">
-        <div class="stat-mini-card">
-          <div class="stat-mini-val">${totalCount}</div>
-          <div class="stat-mini-label">Total Entries</div>
-        </div>
-        <div class="stat-mini-card">
-          <div class="stat-mini-val">${activeEntries.length}</div>
-          <div class="stat-mini-label">In Progress</div>
-        </div>
-        <div class="stat-mini-card">
-          <div class="stat-mini-val">${completedEntries.length}</div>
-          <div class="stat-mini-label">Completed</div>
-        </div>
-        <div class="stat-mini-card">
-          <div class="stat-mini-val">${avgScore}</div>
-          <div class="stat-mini-label">Mean Rating (1–10)</div>
-        </div>
-        <div class="stat-mini-card">
-          <div class="stat-mini-val">${totalUnitsAll.toLocaleString()}</div>
-          <div class="stat-mini-label">Total Units Logged</div>
-        </div>
-      </div>
-    `);
-  }
-
-  if (w.shortcuts !== false) {
-    sections.push(`
-      <div class="shortcuts-strip">
-        <button type="button" class="shortcut-tile" onclick="applyQuickFilterAndGo('ongoing')">
-          <span class="shortcut-icon-box"><i data-lucide="play"></i></span>
-          <span>Active Rotation (${activeEntries.length})</span>
-        </button>
-        <button type="button" class="shortcut-tile" onclick="applyQuickFilterAndGo('top_rated')">
-          <span class="shortcut-icon-box"><i data-lucide="star"></i></span>
-          <span>9–10 Masterpieces</span>
-        </button>
-        <button type="button" class="shortcut-tile" onclick="switchPage('stats'); switchStatsTab('graph');">
-          <span class="shortcut-icon-box"><i data-lucide="flame"></i></span>
-          <span>Peaks &amp; Streaks</span>
-        </button>
-        <button type="button" class="shortcut-tile" onclick="switchPage('notes')">
-          <span class="shortcut-icon-box"><i data-lucide="notebook-pen"></i></span>
-          <span>Notes (${allNotes.length})</span>
-        </button>
-      </div>
-    `);
-  }
-
-  if (w.active !== false) {
-    let activeHtml = '';
-    if (activeEntries.length > 0) {
-      const lead = activeEntries[0];
-      const leadTracks = lead.tracks.filter(t => t.status === 'ongoing');
-      const visibleLeadTracks = leadTracks.length > 0 ? leadTracks : lead.tracks;
-      const leadCover = lead.cover_url || fallbackCover;
-      const leadCats = [...new Set(lead.tracks.map(t => t.category))].join(' / ');
-      const queueList = activeEntries.slice(1, 5);
-
-      activeHtml = `
-        <div class="home-bento-grid">
-          <article class="home-spotlight-card" onclick="openDetailModal('${lead.id}')">
-            <img class="home-spotlight-cover" src="${escapeHtml(leadCover)}" alt="${escapeHtml(lead.title)}" onerror="this.src='${fallbackCover}'">
-            <div class="home-spotlight-info">
-              <div class="home-spotlight-tag">
-                <i data-lucide="play"></i>
-                <span>Active Spotlight${lead.tracks.length > 1 ? ` · ${lead.tracks.length} Parts` : ''}</span>
-              </div>
-              <div class="home-spotlight-title">${escapeHtml(lead.title)}</div>
-              <div class="home-spotlight-meta">${escapeHtml(leadCats)}${lead.rating != null ? ` · ${formatOverallRatingFull(lead.rating)}` : ''}</div>
-              ${buildCombinedProgressHtml(lead.tracks)}
-            </div>
-          </article>
-
-          <div class="home-queue-list">
-            ${queueList.length > 0 ? queueList.map(item => {
-              const comb = getCombinedProgress(item.tracks);
-              const badgeStr = formatCombinedProgressCompact(comb);
-              const miniBars = `
-                <div class="progress-track-bar" title="${escapeHtml(formatCombinedProgressText(comb))}">
-                  <div class="progress-track-fill ${!comb.allMax ? 'unknown-total' : ''}" style="width:${comb.pct}%;"></div>
-                </div>
-              `;
-
-              return `
-                <article class="home-media-card" onclick="openDetailModal('${item.id}')">
-                  <img class="home-media-thumb" src="${escapeHtml(item.cover_url || fallbackCover)}" alt="${escapeHtml(item.title)}" onerror="this.src='${fallbackCover}'">
-                  <div class="home-media-info">
-                    <div class="home-media-top">
-                      <span class="home-media-title">${escapeHtml(item.title)}</span>
-                      <span class="unit-pill">${escapeHtml(badgeStr)}</span>
-                    </div>
-                    <div style="display:flex; flex-direction:column; gap:4px;">
-                      ${miniBars}
-                    </div>
-                  </div>
-                </article>
-              `;
-            }).join('') : `
-              <div class="stats-empty-box">
-                <span>No additional active items in rotation.</span>
-              </div>
-            `}
-          </div>
-        </div>
-      `;
-    } else {
-      activeHtml = `
-        <div class="empty-state">
-          <p>No active entries in progress.</p>
-          ${currentUser ? `<button type="button" class="btn btn-primary btn-sm" onclick="openModal()"><i data-lucide="plus"></i><span>Add Entry</span></button>` : ''}
-        </div>
-      `;
-    }
-
-    sections.push(`
-      <section class="home-block">
-        <div class="section-header-row">
-          <h3 class="section-title">Currently Watching &amp; Reading</h3>
-          <button type="button" class="link-action-btn" onclick="applyQuickFilterAndGo('ongoing')">
-            <span>View All (${activeEntries.length})</span>
-            <i data-lucide="arrow-right"></i>
-          </button>
-        </div>
-        ${activeHtml}
-      </section>
-    `);
-  }
-
-  if (w.activity !== false) {
-    const recentUpdated = allEntries.slice(0, 5);
-    const recentCompleted = [...completedEntries]
-      .sort((a, b) => new Date(b.updated_at || 0) - new Date(a.updated_at || 0))
-      .slice(0, 5);
-
-    sections.push(`
-      <section class="home-dual-columns">
-        <div class="home-panel-box">
-          <div class="section-header-row">
-            <h3 class="section-title">Recently Updated</h3>
-            <button type="button" class="link-action-btn" onclick="switchPage('list')">
-              <span>Library</span>
-              <i data-lucide="arrow-right"></i>
-            </button>
-          </div>
-          ${recentUpdated.length ? `
-            <div class="home-queue-list">
-              ${recentUpdated.map(e => {
-                const cats = [...new Set(e.tracks.map(t => t.category))].join(' / ');
-                return `
-                  <article class="home-media-card" onclick="openDetailModal('${e.id}')">
-                    <img class="home-media-thumb" src="${escapeHtml(e.cover_url || fallbackCover)}" alt="" onerror="this.src='${fallbackCover}'">
-                    <div class="home-media-info">
-                      <div class="home-media-top">
-                        <span class="home-media-title">${escapeHtml(e.title)}</span>
-                        <span class="unit-pill">${e.rating != null ? `${fmtScore(e.rating)}/10` : `${getEntryTotalUnits(e)}u`}</span>
-                      </div>
-                      <div class="home-media-sub">${escapeHtml(cats)} · ${escapeHtml(STATUS_LABELS[getEntryPrimaryStatus(e)] || '')}</div>
-                    </div>
-                  </article>
-                `;
-              }).join('')}
-            </div>
-          ` : `<div class="stats-empty-box">No entries logged yet.</div>`}
-        </div>
-
-        <div class="home-panel-box">
-          <div class="section-header-row">
-            <h3 class="section-title">Recently Completed</h3>
-            <button type="button" class="link-action-btn" onclick="applyQuickFilterAndGo('completed')">
-              <span>Completed (${completedEntries.length})</span>
-              <i data-lucide="arrow-right"></i>
-            </button>
-          </div>
-          ${recentCompleted.length ? `
-            <div class="home-queue-list">
-              ${recentCompleted.map(e => {
-                const cats = [...new Set(e.tracks.map(t => t.category))].join(' / ');
-                return `
-                  <article class="home-media-card" onclick="openDetailModal('${e.id}')">
-                    <img class="home-media-thumb" src="${escapeHtml(e.cover_url || fallbackCover)}" alt="" onerror="this.src='${fallbackCover}'">
-                    <div class="home-media-info">
-                      <div class="home-media-top">
-                        <span class="home-media-title">${escapeHtml(e.title)}</span>
-                        <span class="unit-pill">${e.rating != null ? `${fmtScore(e.rating)}/10` : 'Done'}</span>
-                      </div>
-                      <div class="home-media-sub">${escapeHtml(cats)} · ${getEntryTotalUnits(e)} units</div>
-                    </div>
-                  </article>
-                `;
-              }).join('')}
-            </div>
-          ` : `<div class="stats-empty-box">No completed entries yet.</div>`}
-        </div>
-      </section>
-    `);
-  }
-
-  if (w.topRated !== false) {
-    const topRatedList = [...ratedEntries]
-      .sort((a, b) => (Number(b.rating) - Number(a.rating)) || (getEntryTotalUnits(b) - getEntryTotalUnits(a)))
-      .slice(0, 6);
-
-    sections.push(`
-      <section class="home-block">
-        <div class="section-header-row">
-          <h3 class="section-title">Highest Rated Entries</h3>
-          <button type="button" class="link-action-btn" onclick="switchPage('stats'); switchStatsTab('entry');">
-            <span>Rankings</span>
-            <i data-lucide="arrow-right"></i>
-          </button>
-        </div>
-        ${topRatedList.length ? `
-          <div class="home-poster-rail">
-            ${topRatedList.map(item => {
-              const cat = item.tracks[0]?.category || 'Media';
-              return `
-                <article class="home-rail-card" onclick="openDetailModal('${item.id}')">
-                  <div class="home-rail-cover">
-                    <img src="${escapeHtml(item.cover_url || fallbackCover)}" alt="${escapeHtml(item.title)}" loading="lazy" onerror="this.src='${fallbackCover}'">
-                    <span class="grid-badge">${escapeHtml(cat)}</span>
-                    <span class="grid-rating-tag">${fmtScore(item.rating)}/10</span>
-                  </div>
-                  <div class="home-rail-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</div>
-                </article>
-              `;
-            }).join('')}
-          </div>
-        ` : `<div class="stats-empty-box">Rate entries from 1 to 10 to showcase your top shelf.</div>`}
-      </section>
-    `);
-  }
-
-  if (w.notes !== false) {
-    const recentNotes = allNotes.slice(0, 2);
-    sections.push(`
-      <section class="home-block">
-        <div class="section-header-row">
-          <h3 class="section-title">Latest notes</h3>
-          <button type="button" class="link-action-btn" onclick="switchPage('notes')">
-            <span>All Notes (${allNotes.length})</span>
-            <i data-lucide="arrow-right"></i>
-          </button>
-        </div>
-        ${recentNotes.length ? `
-          <div class="home-notes-grid">
-            ${recentNotes.map(n => {
-              const parsed = parseNotePayload(n.content);
-              const plain = stripHtmlToText(parsed.bodyHtml).trim();
-              const doneN = parsed.items.filter(i => i.d).length;
-              const summary = parsed.type === 'note'
-                ? (plain || 'Note')
-                : `${doneN}/${parsed.items.length} done${plain ? ` · ${plain}` : ''}`;
-              return `
-                <article class="home-note-card" onclick="switchPage('notes')">
-                  <div class="home-note-meta-top">
-                    ${noteTypePillHtml(parsed.type) || '<span></span>'}
-                    <span class="home-note-date">${escapeHtml(webCfg.site_name || siteProfile.name || '')} · ${formatDateTimeLabel(n.created_at)}</span>
-                  </div>
-                  <div class="home-note-text">${escapeHtml(summary)}</div>
-                </article>
-              `;
-            }).join('')}
-          </div>
-        ` : `<div class="stats-empty-box">No notes published yet.</div>`}
-      </section>
-    `);
-  }
-
-  container.innerHTML = sections.join('');
-  refreshIcons();
+  const box = document.getElementById('home-dashboard');
+  if (!box) return;
+  const live = allEntries.filter(e => STATUS_LABELS[getEntryPrimaryStatus(e)] === 'In Progress');
+  const shown = live.length >= 6 ? 6 : live.length >= 3 ? 3 : 0;
+  const media = live.slice(0, shown).map(e => {
+    const t = (e.tracks || []);
+    const done = t.reduce((s, x) => s + (Number(x.progress) || 0), 0);
+    const total = t.reduce((s, x) => s + (Number(x.total_units) || 0), 0);
+    const pct = total ? Math.min(100, Math.round(done / total * 100)) : 0;
+    return `<button type="button" class="mp-card" data-id="${escapeHtml(String(e.id))}" onclick="openDetailModal(allEntries.find(x => String(x.id) === this.dataset.id).id)"><img src="${escapeHtml(e.cover_url || '')}" alt=""><b>${escapeHtml(e.title)}</b><small><span>${done}/${total || '?'}</span><span>${total ? pct + '%' : '—'}</span></small><i><i style="width:${pct}%"></i></i></button>`;
+  }).join('');
+  const notes = [...allNotes].sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, 5)
+    .map(n => `<div class="ln-row" onclick="switchPage('notes')"><p>${escapeHtml(String(n.content || n.body || n.text || '').replace(/<[^>]*>/g, ''))}</p><time>${new Date(n.created_at).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' })}</time></div>`).join('');
+  box.innerHTML = (shown ? `<section class="sx-section"><h3>Media Progress</h3><div class="mp-grid">${media}</div></section>` : '')
+    + `<section class="sx-section"><h3>Last Notes</h3>${notes || '<p class="muted">No notes yet.</p>'}</section>`;
 }
 
 /* ---------- Home: 4 favourite media ---------- */
@@ -7036,16 +6761,21 @@ function renderStatsActivityAndWrappedTab(container) {
   const s = computeWrappedSnapshot(wrappedPeriod);
   const months = [['', 'All months'], ...Array.from({ length: 12 }, (_, i) => [String(i + 1).padStart(2, '0'), new Date(2000, i, 1).toLocaleDateString('en-US', { month: 'long' })])];
   const select = (id, list, current) => `<select id="${id}" class="input" onchange="pickWrapped()">${list.map(([v, l]) => `<option value="${v}"${v === current ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
-  container.innerHTML = `<div class="act-filters">${select('wr-year', years.map(y => [y, y === 'all' ? 'All time' : y]), year)}${year === 'all' ? '' : select('wr-month', months, month)}</div>
-    <div class="sx-kpis">${[['Entries', s.total], ['Completed', s.completed], ['Mean rating', s.mean], ['Units', s.units.toLocaleString()], ['Hours', s.hours.toLocaleString()]]
-      .map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join('')}</div>`;
+  const periods = [['none', 'No comparison'], ...years.filter(y => y !== 'all').flatMap(y => [[y, y], ...months.slice(1).map(([m, l]) => [`${y}-${m}`, `${l} ${y}`])])];
+  const other = wrappedComparePeriod === 'none' ? null : computeWrappedSnapshot(wrappedComparePeriod);
+  const diff = k => { if (!other) return ''; const d = (parseFloat(String(s[k]).replace(/,/g, '')) || 0) - (parseFloat(String(other[k]).replace(/,/g, '')) || 0); return `<em>${d > 0 ? '+' : ''}${+d.toFixed(2)}</em>`; };
+  const inPeriod = allEntries.filter(e => wrappedPeriod === 'all' || (e.tracks || []).some(t => [t.start_date, t.finish_date].some(d => String(d || '').startsWith(wrappedPeriod))));
+  const best = inPeriod.filter(e => e.rating != null).sort((a, b) => b.rating - a.rating).slice(0, 5);
+  container.innerHTML = `<div class="act-filters">${select('wr-year', years.map(y => [y, y === 'all' ? 'All time' : y]), year)}${year === 'all' ? '' : select('wr-month', months, month)}</div><select class="input act-select" onchange="wrappedComparePeriod = this.value; renderStats()">${periods.map(([v, l]) => `<option value="${v}"${v === wrappedComparePeriod ? ' selected' : ''}>${v === 'none' ? l : 'vs ' + l}</option>`).join('')}</select>
+    <div class="sx-kpis">${[['Entries', 'total'], ['Completed', 'completed'], ['Mean rating', 'mean'], ['Units', 'units'], ['Hours', 'hours']]
+      .map(([l, k]) => `<div><b>${s[k].toLocaleString()}</b><span>${l}</span>${diff(k)}</div>`).join('')}</div>
+    <section class="sx-section"><h3>Top of this period</h3>${best.map((e, i) => `<div class="rk"><span>${i + 1}. ${escapeHtml(e.title)}</span><b>${fmtScore(e.rating)}</b></div>`).join('') || '<p class="muted">No data yet.</p>'}</section>`;
 }
 
 function pickWrapped() {
   const y = document.getElementById('wr-year').value;
   const m = document.getElementById('wr-month')?.value;
   wrappedPeriod = y !== 'all' && m ? `${y}-${m}` : y;
-  wrappedComparePeriod = 'none';
   renderStats();
 }
 
@@ -8824,8 +8554,8 @@ function renderEntryTab(box) {
   box.innerHTML = group('By format', stats(e => [...new Set((e.tracks || []).map(t => t.category))]))
     + group('By genre', stats(e => e.genres || []))
     + section('Longest entries', panel('Units', bars(longest, longest[0]?.[1] || 1)))
-    + '<div id="x-sub" class="sx-section"></div>';
-  renderStatsRankingsTab(document.getElementById('x-sub'));
+    + section('Top 5', [['Highest rated', e => e.rating, -1], ['Lowest rated', e => e.rating, 1], ['Most rewatched', e => e.rewatch || null, -1], ['Most hours', e => Math.round(hoursOf(e)) || null, -1]]
+      .map(([t, get, dir]) => panel(t, allEntries.filter(e => get(e) != null).sort((a, b) => (get(a) - get(b)) * dir).slice(0, 5).map((e, i) => `<div class="rk"><span>${i + 1}. ${escapeHtml(e.title)}</span><b>${get(e)}</b></div>`).join('') || '<p class="muted">No data yet.</p>')).join(''));
 }
 
 let graphView = 'best', activityView = 'log', activityPeriod = 'day', activityLimit = 30;
@@ -8839,13 +8569,12 @@ function renderGraphTab(box) {
   const sub = document.getElementById('x-sub');
   if (graphView === 'units') return renderStatsUnitsExplorerTab(sub);
   if (graphView === 'streak') return renderStatsPeaksExplorerTab(sub);
-  const ranked = allEntries.map(e => ({ e, u: unitsOf(e) })).filter(x => x.u.length >= 3)
-    .map(x => ({ ...x, avg: average(x.u.map(u => u.score)) })).sort((a, b) => b.avg - a.avg).slice(0, 20);
-  sub.innerHTML = card('Top graphs (min. 3 rated units)', ranked.map((x, i) => entryRow(x.e,
-    `${x.u.length} units · ${x.u.filter(u => u.score >= 9).length}× 9+`,
-    `<span>${x.avg.toFixed(2)}</span>`,
-    `<span class="x-strip">${x.u.map(u => scorePill(u.score)).join('')}</span>`).replace('<b>', `<b>${i + 1}. `)).join(''));
+  const code = (g, n) => `${(String(g || '').match(/[A-Za-z]+|\d+/g) || []).map(w => /\d/.test(w) ? w : w[0].toUpperCase()).join('')}E${n}`;
+  const ranked = allEntries.map(e => ({ e, u: unitsOf(e).filter(u => u.score > 0) })).filter(x => x.u.length)
+    .map(x => ({ ...x, avg: average(x.u.map(u => u.score)) })).sort((a, b) => b.avg - a.avg);
+  sub.innerHTML = card('All graphs', ranked.map(x => `<div class="gr"><div class="gr-head"><b>${escapeHtml(x.e.title)}</b><span>${x.u.length} units · ${x.avg.toFixed(2)}</span></div><div class="gr-cells">${x.u.map(u => { const c = getScoreColorStyle(u.score); return `<div style="background:${escapeHtml(c.bg)};color:${escapeHtml(c.text)}"><small>${escapeHtml(code(u.group, u.num))}</small>${fmtScore(u.score)}</div>`; }).join('')}</div></div>`).join(''));
 }
+
 
 /* Activity log: compare the library with the last saved snapshot */
 let activityData = null, activityBusy = false, activityAgain = false;
@@ -8921,10 +8650,11 @@ function mergeDaily(list) {
     const key = units ? `u|${day}|${ev.t}|${units[1]}` : part ? `p|${day}|${ev.t}|${part[1]}` : `${day}|${ev.t}|${ev.text}`;
     let m = seen.get(key);
     if (!m) {
-      m = { ...ev, kind: eventKind(ev.text), n: 0, to: 0, nums: new Set() };
+      m = { ...ev, raw: [], kind: eventKind(ev.text), n: 0, to: 0, nums: new Set() };
       seen.set(key, m);
       out.push(m);
     }
+    m.raw.push(ev);
     if (units) {
       m.n += Number(units[2]);
       m.to = Math.max(m.to, Number(units[3]));
@@ -8954,12 +8684,13 @@ function renderActivityTab(box) {
     const key = new Date(ev.at).toLocaleDateString('en-US', fmt);
     groups.set(key, [...(groups.get(key) || []), ev]);
   });
+  window._events = events;
   const names = { entry: 'Entry status', parts: 'Parts & units', rating: 'Entry rating' };
   sub.innerHTML = seg([['day', 'Daily'], ['month', 'Monthly'], ['year', 'Yearly']], activityPeriod, 'setActivityPeriod')
     + seg([['all', 'All activity'], ...Object.entries(names)], activityKind, 'setActivityKind')
     + ([...groups].slice(0, activityLimit).map(([k, list]) => `<section class="sx-section"><h3>${k}</h3>${Object.entries(names).map(([kind, label]) => {
         const rows = list.filter(ev => ev.kind === kind);
-        return rows.length ? `<h5 class="act-kind">${label}</h5>${rows.map(ev => `<div class="act-row"><b>${escapeHtml(ev.t)}</b><span>${escapeHtml(ev.text)}</span></div>`).join('')}` : '';
+        return rows.length ? `<h5 class="act-kind">${label}</h5>${rows.map(ev => `<div class="act-row">${ev.raw.some(r => (activityData || []).includes(r)) ? `<button type="button" class="act-del" aria-label="Delete" onclick="deleteActivity(${events.indexOf(ev)})">✕</button>` : ''}<b>${escapeHtml(ev.t)}</b><span>${escapeHtml(ev.text)}</span></div>`).join('')}` : '';
       }).join('')}</section>`).join('') || '<p class="muted">No activity yet.</p>')
     + (groups.size > activityLimit ? '<button type="button" class="btn btn-ghost" onclick="moreActivity()">Show more</button>' : '');
 }
@@ -9025,6 +8756,11 @@ function openSelectSheet(select) {
     if (b || e.target === sheet) sheet.remove();
   };
   document.body.appendChild(sheet);
+  const r = select.getBoundingClientRect(), menu = sheet.firstElementChild;
+  menu.style.width = `${Math.max(r.width, 160)}px`;
+  menu.style.left = `${Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8))}px`;
+  menu.style.top = `${r.bottom + menu.offsetHeight + 8 < innerHeight ? r.bottom + 4 : Math.max(8, r.top - menu.offsetHeight - 4)}px`;
+  sheet.classList.add('pop');
 }
 ['mousedown', 'keydown'].forEach(type => document.addEventListener(type, e => {
   const s = e.target.closest?.('select');
@@ -9039,3 +8775,19 @@ function openSelectSheet(select) {
   try { el.value = localStorage.getItem(`graph-${k}`) || el.value; } catch (e) {}
   el.onchange = () => { try { localStorage.setItem(`graph-${k}`, el.value); } catch (e) {} };
 });
+
+async function deleteActivity(i) {
+  const ev = window._events?.[i];
+  if (!ev || !(await askConfirm({ title: 'Delete activity?', message: ev.text, confirmLabel: 'Delete', danger: true }))) return;
+  const key = r => `${r.at}|${r.t}|${r.text}`;
+  const gone = new Set(ev.raw.map(key));
+  const { data, error } = await db.from('app_settings').select('data').eq('id', 'activity_log').maybeSingle();
+  if (error || !data) return showToast('Delete failed.');
+  const events = (data.data.events || []).filter(r => !gone.has(key(r)));
+  const res = await db.from('app_settings').upsert({ id: 'activity_log', data: { ...data.data, events }, updated_at: new Date().toISOString() });
+  if (res.error) return showToast('Delete failed.');
+  activityData = events;
+  renderStats();
+}
+
+document.addEventListener('click', e => { if (e.target.closest?.('[data-cselect="apiSource"]') && !e.target.closest('.c-opt')) renderMetaSourceOptions(); }, true);
