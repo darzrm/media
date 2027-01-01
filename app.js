@@ -2672,7 +2672,7 @@ function renderHome() {
                 <article class="home-note-card" onclick="switchPage('notes')">
                   <div class="home-note-meta-top">
                     ${noteTypePillHtml(parsed.type) || '<span></span>'}
-                    <span class="home-note-date">${formatDateTimeLabel(n.created_at)}</span>
+                    <span class="home-note-date">${escapeHtml(webCfg.site_name || siteProfile.name || '')} · ${formatDateTimeLabel(n.created_at)}</span>
                   </div>
                   <div class="home-note-text">${escapeHtml(summary)}</div>
                 </article>
@@ -3446,7 +3446,7 @@ function renderList() {
 
       return `
         <article class="list-item ${batchMode ? 'batch-mode-row' : ''} ${isChecked ? 'batch-selected' : ''}" onclick="${clickHandler}">
-          <div class="item-left">${diaryDate(item)}
+          <div class="item-left">
             ${batchMode ? `<span class="list-batch-check ${isChecked ? 'checked' : ''}"><i data-lucide="check"></i></span>` : ''}
             <img class="item-thumb" src="${escapeHtml(cover)}" alt="${escapeHtml(item.title)}" loading="lazy" onerror="this.src='${fallbackCover}'">
             <div class="item-info">
@@ -6499,7 +6499,7 @@ function renderStats() {
 }
 
 function renderStatsOverviewTab(container) {
-  const colors = ['#2ecc8f', '#4fd1c5', '#f6c177', '#f28bb3', '#7cc4fa', '#a3d977', '#c4a7e7', '#f2946b'];
+  const colors = ['#c9d1d9'];
   const tally = (map, k, v = 1) => map.set(k, (map.get(k) || 0) + v);
   const top = map => [...map].sort((a, b) => b[1] - a[1]);
   const status = new Map(), format = new Map(), hours = new Map(), genre = new Map(), fmtRating = new Map();
@@ -6534,10 +6534,10 @@ function renderStatsOverviewTab(container) {
     const rows = top(map), total = rows.reduce((s, x) => s + x[1], 0);
     if (!total) return empty;
     let at = 0;
-    const stops = rows.map(([, v], i) => `${colors[i % 8]} ${at / total * 100}% ${(at += v) / total * 100}%`).join(',');
-    return `<div class="sx-donut-row"><div class="sx-donut" style="background:conic-gradient(${stops})"><b>${total}</b></div><ul class="sx-legend">${rows.map(([k, v], i) => `<li><i style="background:${colors[i % 8]}"></i><span>${escapeHtml(k)}</span><b>${v}</b></li>`).join('')}</ul></div>`;
+    const stops = rows.map(([, v], i) => `${colors[0]} ${at / total * 100}% ${(at += v) / total * 100}%`).join(',');
+    return `<div class="sx-donut-row"><div class="sx-donut" style="background:conic-gradient(${stops})"><b>${total}</b></div><ul class="sx-legend">${rows.map(([k, v], i) => `<li><i style="background:${colors[0]}"></i><span>${escapeHtml(k)}</span><b>${v}</b></li>`).join('')}</ul></div>`;
   };
-  const bars = (rows, max, show) => rows.length ? rows.map(([k, v], i) => `<div class="sx-bar"><span>${escapeHtml(k)}</span><div><i style="width:${v / max * 100}%;background:${colors[i % 8]}"></i></div><b>${show(v)}</b></div>`).join('') : empty;
+  const bars = (rows, max, show) => rows.length ? rows.map(([k, v], i) => `<div class="sx-bar"><span>${escapeHtml(k)}</span><div><i style="width:${v / max * 100}%;background:${colors[0]}"></i></div><b>${show(v)}</b></div>`).join('') : empty;
   const columns = rows => {
     const max = Math.max(1, ...rows.map(x => x[1]));
     return `<div class="sx-cols">${rows.map(([k, v]) => `<div><small>${v || ''}</small><i style="height:${v / max * 100}%"></i><span>${k}</span></div>`).join('')}</div>`;
@@ -6550,7 +6550,7 @@ function renderStatsOverviewTab(container) {
       ['Entries', allEntries.length], ['Units', units.toLocaleString()],
       ['Hours', Math.round(minutes / 60).toLocaleString()], ['Mean rating', ratings.length ? avg(ratings).toFixed(2) : '—']
     ].map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join('')}</div>`
-    + section('Collection', panel('Status', donut(status)) + panel('Format', donut(format)) + panel('Top genres', bars(genreRows, genreRows[0]?.[1] || 1, v => v), true))
+    + section('Collection', panel('Status', bars(top(status), Math.max(1, ...status.values()), v => v)) + panel('Format', bars(top(format), Math.max(1, ...format.values()), v => v)) + panel('Top genres', bars(genreRows, genreRows[0]?.[1] || 1, v => v), true))
     + section('Rating', panel('Score distribution', columns(scores.map((v, i) => [i + 1, v]))) + panel('Mean by format', bars(ratingRows, 10, v => v.toFixed(2))))
     + section('Time & activity', panel('Hours by format', bars(hourRows, hourRows[0]?.[1] || 1, v => `${Math.round(v)}h`)) + panel('Finished, last 12 months', columns(months.map(m => [m.label, m.n]))));
 }
@@ -6962,113 +6962,23 @@ function computeWrappedSnapshot(period) {
 }
 
 function renderStatsActivityAndWrappedTab(container) {
-  const monthMap = {};
-  allEntries.forEach(e => {
-    (e.tracks || []).forEach(t => {
-      const explicitDate = t.finish_date || t.start_date || '';
-      if (/^\d{4}-\d{2}-\d{2}/.test(explicitDate)) {
-        const ym = explicitDate.slice(0, 7);
-        if (!monthMap[ym]) monthMap[ym] = { entriesSet: new Set(), units: 0 };
-        monthMap[ym].entriesSet.add(e.id);
-        monthMap[ym].units += (Number(t.progress) || 0);
-      }
-    });
-  });
+  const years = getAvailableWrappedPeriods();
+  const year = wrappedPeriod.slice(0, 4) === 'all' ? 'all' : wrappedPeriod.slice(0, 4);
+  const month = wrappedPeriod.slice(5, 7);
+  const s = computeWrappedSnapshot(wrappedPeriod);
+  const months = [['', 'All months'], ...Array.from({ length: 12 }, (_, i) => [String(i + 1).padStart(2, '0'), new Date(2000, i, 1).toLocaleDateString('en-US', { month: 'long' })])];
+  const select = (id, list, current) => `<select id="${id}" class="input" onchange="pickWrapped()">${list.map(([v, l]) => `<option value="${v}"${v === current ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
+  container.innerHTML = `<div class="act-filters">${select('wr-year', years.map(y => [y, y === 'all' ? 'All time' : y]), year)}${year === 'all' ? '' : select('wr-month', months, month)}</div>
+    <div class="sx-kpis">${[['Entries', s.total], ['Completed', s.completed], ['Mean rating', s.mean], ['Units', s.units.toLocaleString()], ['Hours', s.hours.toLocaleString()]]
+      .map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join('')}</div>`;
+}
 
-  const sortedMonths = Object.entries(monthMap)
-    .sort((a, b) => b[0].localeCompare(a[0]));
-
-  const periods = getAvailableWrappedPeriods();
-  if (!periods.includes(wrappedPeriod)) wrappedPeriod = 'all';
-
-  const snapA = computeWrappedSnapshot(wrappedPeriod);
-  const snapB = wrappedComparePeriod !== 'none' ? computeWrappedSnapshot(wrappedComparePeriod) : null;
-
-  const periodOptionsHtml = periods.map(p => {
-    const lbl = p === 'all' ? 'All Time' : `Year ${p}`;
-    return `<div class="c-opt ${wrappedPeriod === p ? 'active' : ''}" data-val="${p}" onclick="pickCSelect('wrappedPeriodSelect','${p}',onWrappedPeriodChange,'${lbl}')">${lbl}</div>`;
-  }).join('');
-
-  const compareOptionsHtml = [
-    `<div class="c-opt ${wrappedComparePeriod === 'none' ? 'active' : ''}" data-val="none" onclick="pickCSelect('wrappedCompareSelect','none',onWrappedCompareChange,'No Comparison')">No Comparison</div>`,
-    ...periods.filter(p => p !== wrappedPeriod).map(p => {
-      const lbl = p === 'all' ? 'vs All Time' : `vs Year ${p}`;
-      return `<div class="c-opt ${wrappedComparePeriod === p ? 'active' : ''}" data-val="${p}" onclick="pickCSelect('wrappedCompareSelect','${p}',onWrappedCompareChange,'${lbl}')">${lbl}</div>`;
-    })
-  ].join('');
-
-  container.innerHTML = `
-    <div class="wrapped-header-bar">
-      <div class="wrapped-title-group">
-        <i data-lucide="calendar-days"></i>
-        <div>
-          <h3>Archive Wrapped &amp; Period Comparison</h3>
-          <p class="wrapped-sub-hint">Yearly filters strictly include entries with explicit Start or Finish dates</p>
-        </div>
-      </div>
-
-      <div class="row-gap-sm">
-        <div class="c-select" style="width:136px;" data-cselect="wrappedPeriodSelect">
-          <input type="hidden" value="${wrappedPeriod}">
-          <button type="button" class="c-trigger" onclick="toggleCSelect('wrappedPeriodSelect', event)">
-            <span>${wrappedPeriod === 'all' ? 'All Time' : `Year ${wrappedPeriod}`}</span>
-            <i data-lucide="chevron-down"></i>
-          </button>
-          <div class="c-menu right-align scrollable" onclick="event.stopPropagation()">${periodOptionsHtml}</div>
-        </div>
-
-        <div class="c-select" style="width:146px;" data-cselect="wrappedCompareSelect">
-          <input type="hidden" value="${wrappedComparePeriod}">
-          <button type="button" class="c-trigger" onclick="toggleCSelect('wrappedCompareSelect', event)">
-            <span>${wrappedComparePeriod === 'none' ? 'No Comparison' : (wrappedComparePeriod === 'all' ? 'vs All Time' : `vs Year ${wrappedComparePeriod}`)}</span>
-            <i data-lucide="chevron-down"></i>
-          </button>
-          <div class="c-menu right-align scrollable" onclick="event.stopPropagation()">${compareOptionsHtml}</div>
-        </div>
-      </div>
-    </div>
-
-    <div class="home-kpi-strip kpi-fill">
-      <div class="stat-mini-card">
-        <div class="stat-mini-val">${snapA.total}${snapB ? ` <span class="muted">/ ${snapB.total}</span>` : ''}</div>
-        <div class="stat-mini-label">Entries Logged</div>
-      </div>
-      <div class="stat-mini-card">
-        <div class="stat-mini-val">${snapA.completed}${snapB ? ` <span class="muted">/ ${snapB.completed}</span>` : ''}</div>
-        <div class="stat-mini-label">Completed</div>
-      </div>
-      <div class="stat-mini-card">
-        <div class="stat-mini-val">${snapA.mean}${snapB ? ` <span class="muted">/ ${snapB.mean}</span>` : ''}</div>
-        <div class="stat-mini-label">Mean Rating</div>
-      </div>
-      <div class="stat-mini-card">
-        <div class="stat-mini-val">${snapA.units.toLocaleString()}${snapB ? ` <span class="muted">/ ${snapB.units.toLocaleString()}</span>` : ''}</div>
-        <div class="stat-mini-label">Total Units</div>
-      </div>
-      <div class="stat-mini-card">
-        <div class="stat-mini-val">${snapA.hours.toLocaleString()}h${snapB ? ` <span class="muted">/ ${snapB.hours.toLocaleString()}h</span>` : ''}</div>
-        <div class="stat-mini-label">Estimated Time</div>
-      </div>
-    </div>
-
-    <div class="stats-card full-span">
-      <div class="stats-card-head">
-        <h3>Monthly Activity Timeline (Dated Entries Only)</h3>
-        <span class="unit-pill">${sortedMonths.length} Dated Months</span>
-      </div>
-      ${sortedMonths.length ? `
-        <div class="activity-calendar-grid">
-          ${sortedMonths.map(([ym, info]) => `
-            <div class="activity-month-cell">
-              <span class="activity-month-label">${escapeHtml(ym)}</span>
-              <span class="activity-month-val">${info.entriesSet.size} <span class="muted" style="font-size:11px;font-weight:500;">entries</span></span>
-              <span class="muted">${info.units.toLocaleString()} units</span>
-            </div>
-          `).join('')}
-        </div>
-      ` : `<div class="stats-empty-box">No entries with explicit Start Date or Finish Date recorded yet.</div>`}
-    </div>
-  `;
+function pickWrapped() {
+  const y = document.getElementById('wr-year').value;
+  const m = document.getElementById('wr-month')?.value;
+  wrappedPeriod = y !== 'all' && m ? `${y}-${m}` : y;
+  wrappedComparePeriod = 'none';
+  renderStats();
 }
 
 function onWrappedPeriodChange(val) {
@@ -7343,8 +7253,8 @@ function renderNotes() {
   }
 
   const fallbackAvatar = 'https://placehold.co/120x120/121215/52525b?text=+';
-  const authorName = siteProfile.name || 'Archive';
-  const avatarUrl = siteProfile.avatar_url || fallbackAvatar;
+  const authorName = (webCfg.site_name || siteProfile.name) || 'Archive';
+  const avatarUrl = (webCfg.icon_url || siteProfile.avatar_url) || fallbackAvatar;
 
   container.innerHTML = filtered.map(({ raw: note, parsed }) => {
     const safeHtml = sanitizeNoteHtml(parsed.bodyHtml);
@@ -8792,7 +8702,10 @@ const tile = (label, value, sub = '') => `<div class="stat-mini-card"><div class
 const scorePill = s => { const c = getScoreColorStyle(s); return `<span class="x-score" style="background:${escapeHtml(c.bg)};color:${escapeHtml(c.text)}">${fmtScore(s)}</span>`; };
 const entryRow = (e, sub, right, extra = '') => `<button type="button" class="x-row" onclick="openDetailModal(allEntries.find(x => String(x.id) === this.dataset.id).id, '${extra ? 'graph' : 'overview'}')" data-id="${escapeHtml(String(e.id))}"><span><b>${escapeHtml(e.title)}</b><small>${sub}</small>${extra}</span>${right}</button>`;
 const card = (title, body) => `<div class="stats-card x-card"><div class="stats-card-head"><h3>${title}</h3></div>${body || '<div class="muted">No data yet.</div>'}</div>`;
-const seg = (items, current, fn) => `<div class="sub-tabs-bar x-seg">${items.map(([k, l]) => `<button type="button" class="sub-tab-btn ${k === current ? 'active' : ''}" onclick="${fn}('${k}')">${l}</button>`).join('')}</div>`;
+function seg(options, current, fn) {
+  return `<select class="input act-select" onchange="${fn}(this.value)">${options.map(([v, l]) => `<option value="${v}"${v === current ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
+}
+
 
 function buildDetailStats(item) {
   let done = 0, total = 0, doneMin = 0, totalMin = 0, unknown = false;
@@ -8818,7 +8731,7 @@ function buildDetailStats(item) {
 }
 
 function renderEntryTab(box) {
-  const colors = ['#2ecc8f', '#4fd1c5', '#f6c177', '#f28bb3', '#7cc4fa', '#a3d977', '#c4a7e7', '#f2946b'];
+  const colors = ['#c9d1d9'];
   const stats = keysOf => {
     const map = new Map();
     allEntries.forEach(e => keysOf(e).forEach(k => {
@@ -8830,7 +8743,7 @@ function renderEntryTab(box) {
     }));
     return [...map];
   };
-  const bars = (rows, max, show = v => v) => rows.length ? rows.map(([k, v], i) => `<div class="sx-bar sx-bar-wide"><span>${escapeHtml(k)}</span><b>${show(v)}</b><div><i style="width:${v / max * 100}%;background:${colors[i % 8]}"></i></div></div>`).join('') : '<p class="muted">No data yet.</p>';
+  const bars = (rows, max, show = v => v) => rows.length ? rows.map(([k, v], i) => `<div class="sx-bar sx-bar-wide"><span>${escapeHtml(k)}</span><b>${show(v)}</b><div><i style="width:${v / max * 100}%;background:${colors[0]}"></i></div></div>`).join('') : '<p class="muted">No data yet.</p>';
   const count = list => list.map(([k, g]) => [k, g.n]).sort((a, b) => b[1] - a[1]).slice(0, 8);
   const mean = list => list.filter(([, g]) => g.r.length).map(([k, g]) => [k, average(g.r)]).sort((a, b) => b[1] - a[1]).slice(0, 8);
   const panel = (title, body) => `<div class="sx-panel"><h4>${title}</h4>${body}</div>`;
@@ -8922,8 +8835,42 @@ async function trackActivity() {
   }
 }
 
+let activityKind = 'all';
+function setActivityKind(v) { activityKind = v; activityLimit = 30; renderStats(); }
+
+function eventKind(text) {
+  if (/finished \d+ unit/.test(text) || / #/.test(text)) return 'parts';
+  if (/^(Rated|Rating|Removed rating)/.test(text)) return 'rating';
+  return 'entry';
+}
+
+function mergeDaily(list) {
+  const out = [], seen = new Map();
+  list.forEach(ev => {
+    const day = new Date(ev.at).toDateString();
+    const units = ev.text.match(/^(.*): finished (\d+) unit\(s\), now at (\d+)$/);
+    const part = ev.text.match(/^(.*) #(\S+?)(?: rated|:| rating)/);
+    const key = units ? `u|${day}|${ev.t}|${units[1]}` : part ? `p|${day}|${ev.t}|${part[1]}` : `${day}|${ev.t}|${ev.text}`;
+    let m = seen.get(key);
+    if (!m) {
+      m = { ...ev, kind: eventKind(ev.text), n: 0, to: 0, nums: new Set() };
+      seen.set(key, m);
+      out.push(m);
+    }
+    if (units) {
+      m.n += Number(units[2]);
+      m.to = Math.max(m.to, Number(units[3]));
+      m.text = `${units[1]}: finished ${m.n} unit(s), now at ${m.to}`;
+    } else if (part) {
+      m.nums.add(part[2]);
+      if (m.nums.size > 1) m.text = `${part[1]}: ${m.nums.size} parts rated or updated`;
+    }
+  });
+  return out;
+}
+
 function renderActivityTab(box) {
-  box.innerHTML = seg([['log', 'Log'], ['recap', 'Calendar & recap']], activityView, 'setActivityView') + '<div id="x-sub"></div>';
+  box.innerHTML = seg([['log', 'Log'], ['recap', 'Wrapped']], activityView, 'setActivityView') + '<div id="x-sub"></div>';
   const sub = document.getElementById('x-sub');
   if (activityView === 'recap') return renderStatsActivityAndWrappedTab(sub);
   if (!activityData) trackActivity();
@@ -8931,15 +8878,21 @@ function renderActivityTab(box) {
     t.start_date && { at: t.start_date, t: e.title, text: `${t.category}: started` },
     t.finish_date && { at: t.finish_date, t: e.title, text: `${t.category}: finished` }
   ].filter(Boolean)));
-  const events = [...(activityData || []), ...history].sort((a, b) => new Date(b.at) - new Date(a.at));
-  const groups = new Map();
+  const events = mergeDaily([...(activityData || []), ...history].sort((a, b) => new Date(b.at) - new Date(a.at)))
+    .filter(ev => activityKind === 'all' || ev.kind === activityKind);
   const fmt = { day: { day: 'numeric', month: 'short', year: 'numeric' }, month: { month: 'long', year: 'numeric' }, year: { year: 'numeric' } }[activityPeriod];
+  const groups = new Map();
   events.forEach(ev => {
     const key = new Date(ev.at).toLocaleDateString('en-US', fmt);
     groups.set(key, [...(groups.get(key) || []), ev]);
   });
+  const names = { entry: 'Entry status', parts: 'Parts & units', rating: 'Entry rating' };
   sub.innerHTML = seg([['day', 'Daily'], ['month', 'Monthly'], ['year', 'Yearly']], activityPeriod, 'setActivityPeriod')
-    + ([...groups].slice(0, activityLimit).map(([k, list], i) => `<details class="stats-card x-card" ${i ? '' : 'open'}><summary>${k} <small>${list.length} activities</small></summary>${list.map(ev => `<div class="x-row"><span><b>${escapeHtml(ev.t)}</b><small>${escapeHtml(ev.text)}</small></span></div>`).join('')}</details>`).join('') || card('Activity', ''))
+    + seg([['all', 'All activity'], ...Object.entries(names)], activityKind, 'setActivityKind')
+    + ([...groups].slice(0, activityLimit).map(([k, list]) => `<section class="sx-section"><h3>${k}</h3>${Object.entries(names).map(([kind, label]) => {
+        const rows = list.filter(ev => ev.kind === kind);
+        return rows.length ? `<h5 class="act-kind">${label}</h5>${rows.map(ev => `<div class="act-row"><b>${escapeHtml(ev.t)}</b><span>${escapeHtml(ev.text)}</span></div>`).join('')}` : '';
+      }).join('')}</section>`).join('') || '<p class="muted">No activity yet.</p>')
     + (groups.size > activityLimit ? '<button type="button" class="btn btn-ghost" onclick="moreActivity()">Show more</button>' : '');
 }
 
@@ -8984,8 +8937,7 @@ function resetSimpleFilter() {
 }
 
 function starsHtml(rating) {
-  const half = Math.round(Number(rating));
-  return `<span class="lb-stars" aria-label="${rating}/10">${'★'.repeat(Math.floor(half / 2))}${half % 2 ? '½' : ''}</span>`;
+  return `<span class="lb-score">${fmtScore(rating)}<small>/10</small></span>`;
 }
 
 function diaryDate(item) {
@@ -8994,3 +8946,21 @@ function diaryDate(item) {
   const d = new Date(`${String(last).slice(0, 10)}T00:00:00`);
   return `<span class="lb-date"><small>${d.toLocaleDateString('en-US', { month: 'short' })} ${d.getFullYear()}</small><b>${d.getDate()}</b></span>`;
 }
+
+function openSelectSheet(select) {
+  const sheet = document.createElement('div');
+  sheet.className = 'sheet-backdrop';
+  sheet.innerHTML = `<div class="sheet">${[...select.options].map((o, i) => `<button type="button" data-i="${i}" class="${i === select.selectedIndex ? 'picked' : ''}">${escapeHtml(o.text)}</button>`).join('')}</div>`;
+  sheet.onclick = e => {
+    const b = e.target.closest('button');
+    if (b) { select.selectedIndex = Number(b.dataset.i); select.dispatchEvent(new Event('change', { bubbles: true })); }
+    if (b || e.target === sheet) sheet.remove();
+  };
+  document.body.appendChild(sheet);
+}
+['mousedown', 'keydown'].forEach(type => document.addEventListener(type, e => {
+  const s = e.target.closest?.('select');
+  if (!s || s.multiple || s.disabled || (type === 'keydown' && !['Enter', ' '].includes(e.key))) return;
+  e.preventDefault();
+  openSelectSheet(s);
+}, true));
