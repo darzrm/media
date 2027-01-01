@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Lora:ital,wght@0,400;0,500;0,600;1,400&family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20270101d">
+  <link rel="stylesheet" href="style.css?v=20270101e">
   <script src="https://unpkg.com/lucide@latest"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
@@ -431,6 +431,11 @@
           <!-- TAB 1: GENERAL, APPEARANCE, LIBRARY/STATS DEFAULTS & PWA INSTALL -->
           <div id="settings-panel-general" class="settings-panel active">
             <div class="settings-card">
+              <h3>Graph display</h3>
+              <label>Layout<select id="set-graph-mode" class="input"><option value="grouped">Groups</option><option value="wrapped">All units</option></select></label>
+              <label>Size<select id="set-graph-zoom" class="input"><option value="compact">Small</option><option value="normal">Medium</option><option value="large">Large</option></select></label>
+            </div>
+            <div class="settings-card">
               <div>
                 <h3>Application &amp; Installation</h3>
                 <p class="muted">Install MediaList as a standalone desktop or mobile application</p>
@@ -812,6 +817,7 @@
     </div>
 
     <div class="batch-bar-right">
+      <button type="button" class="btn btn-ghost btn-xs" onclick="openBatchMeta()">Metadata</button>
       <button type="button" id="btn-open-batch-modal" class="btn btn-primary btn-xs" disabled onclick="toggleBatchPopover(event)">
         <i data-lucide="sliders-horizontal"></i>
         <span>Edit selected</span>
@@ -1532,6 +1538,6 @@
   <!-- TOAST -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-  <script src="app.js?v=20270101d"></script>
+  <script src="app.js?v=20270101e"></script>
 </body>
 </html>

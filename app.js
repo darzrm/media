@@ -4225,9 +4225,9 @@ function openDetailModal(id, initialTab = 'overview', preserveGraphState = false
   currentDetailEntryId = id;
   if (!preserveGraphState) {
     detailGraphState = {
-      mode: 'grouped',
+      mode: localStorage.getItem('graph-mode') || 'grouped',
       groupFilter: 'all',
-      zoom: 'compact',
+      zoom: localStorage.getItem('graph-zoom') || 'compact',
       selectedUnitLabel: '',
       selectedUnitScoreText: '',
       isFullscreen: false
@@ -6321,7 +6321,7 @@ async function quickSearch() {
     }
 
     window._searchCache = items;
-    dropdown.innerHTML = items.map((it, idx) => `
+    dropdown.innerHTML = metaChecks() + items.map((it, idx) => `
       <div class="search-item">
         <div class="search-item-left">
           <img src="${escapeHtml(it.cover || 'https://placehold.co/60x85/121215/3f3f46?text=?')}" alt="" loading="lazy" onerror="this.src='https://placehold.co/60x85/121215/3f3f46?text=?'">
@@ -6332,8 +6332,7 @@ async function quickSearch() {
           </div>
         </div>
         <div class="search-item-actions">
-          <button type="button" class="btn btn-ghost btn-xs" onclick="applySearchItem(${idx}, true)">Cover</button>
-          <button type="button" class="btn btn-primary btn-xs" onclick="applySearchItem(${idx}, false)">Fill</button>
+          <button type="button" class="btn btn-primary btn-xs" onclick="applySearchItem(${idx})">Use</button>
         </div>
       </div>
     `).join('') + errHtml;
@@ -6345,34 +6344,103 @@ async function quickSearch() {
   }
 }
 
-function applySearchItem(idx, coverOnly = false) {
+const META_FIELDS = { title: 'Title', alt: 'Alt titles', genres: 'Genres', cover: 'Cover', parts: 'Parts' };
+const metaPicked = new Set(['genres', 'cover', 'parts']);
+
+function metaChecks() {
+  return `<div class="meta-checks">${Object.entries(META_FIELDS).map(([k, v]) => `<label><input type="checkbox" ${metaPicked.has(k) ? 'checked' : ''} onchange="this.checked ? metaPicked.add('${k}') : metaPicked.delete('${k}')">${v}</label>`).join('')}</div>`;
+}
+
+function applySearchItem(idx) {
   const it = window._searchCache?.[idx];
   if (!it) return;
-
-  if (it.cover) {
-    document.getElementById('f-cover').value = it.cover;
+  const set = (id, value) => { document.getElementById(id).value = value; };
+  if (metaPicked.has('cover') && it.cover) {
+    set('f-cover', it.cover);
     document.getElementById('f-cover-preview').src = it.cover;
   }
-
-  if (!coverOnly) {
-    document.getElementById('f-title').value = it.title;
-    if (it.alt_titles) document.getElementById('f-alt-titles').value = it.alt_titles;
-    if (it.genres) document.getElementById('f-genres').value = it.genres;
-
-    const firstCard = document.querySelector('#tracks-container .track-card');
-    if (firstCard) {
-      const uid = firstCard.dataset.uid;
-      pickCSelect(`${uid}_cat`, it.category, null, it.category);
-      const uLabel = getDefaultUnitLabel(it.category);
-      pickCSelect(`${uid}_lbl`, uLabel, null, uLabel);
-      if (it.total) {
-        firstCard.querySelector('.t-total').value = it.total;
-        onTrackNumbersChanged(uid);
-      }
+  if (metaPicked.has('title')) set('f-title', it.title);
+  if (metaPicked.has('alt') && it.alt_titles) set('f-alt-titles', it.alt_titles);
+  if (metaPicked.has('genres') && it.genres) set('f-genres', it.genres);
+  const card = document.querySelector('#tracks-container .track-card');
+  if (metaPicked.has('parts') && card) {
+    const uid = card.dataset.uid;
+    pickCSelect(`${uid}_cat`, it.category, null, it.category);
+    const label = getDefaultUnitLabel(it.category);
+    pickCSelect(`${uid}_lbl`, label, null, label);
+    if (it.total) {
+      card.querySelector('.t-total').value = it.total;
+      onTrackNumbersChanged(uid);
     }
   }
   document.getElementById('api-results').style.display = 'none';
-  showToast(coverOnly ? 'Cover set.' : 'Filled.');
+  showToast('Filled.');
+}
+
+/* Batch metadata: cari per judul, tinjau, baru simpan */
+let metaPlan = [];
+
+function openBatchMeta() {
+  if (!batchSelectedIds.size) return showToast('Select entries first.');
+  const sheet = document.createElement('div');
+  sheet.className = 'sheet-backdrop';
+  sheet.id = 'meta-sheet';
+  sheet.innerHTML = `<div class="sheet"><h4>Metadata for ${batchSelectedIds.size} entries</h4>${metaChecks()}<div id="meta-results"></div>
+    <div class="meta-actions"><button type="button" class="btn btn-ghost" onclick="document.getElementById('meta-sheet').remove()">Close</button><button type="button" class="btn btn-ghost" id="meta-go" onclick="searchBatchMeta()">Search</button></div></div>`;
+  document.body.appendChild(sheet);
+}
+
+async function searchBatchMeta() {
+  const out = document.getElementById('meta-results');
+  const go = document.getElementById('meta-go');
+  const targets = allEntries.filter(e => batchSelectedIds.has(e.id));
+  go.disabled = true;
+  metaPlan = [];
+  for (const [i, entry] of targets.entries()) {
+    if (!document.body.contains(out)) return;
+    go.textContent = `Searching ${i + 1}/${targets.length}`;
+    let found = null;
+    try {
+      const { items } = await runMetaSearch(entry.title, 'auto');
+      const cats = (entry.tracks || []).map(t => t.category);
+      const same = items.filter(x => cats.includes(x.category));
+      found = same.find(x => x.title.toLowerCase() === entry.title.toLowerCase()) || same[0] || null;
+    } catch (e) { /* lanjut ke judul berikutnya */ }
+    metaPlan.push({ entry, found, use: Boolean(found) });
+    out.insertAdjacentHTML('beforeend', `<label class="meta-row"><input type="checkbox" ${found ? 'checked' : 'disabled'} onchange="metaPlan[${i}].use = this.checked">
+      <img src="${escapeHtml(found?.cover || '')}" alt=""><span><b>${escapeHtml(entry.title)}</b><small>${found ? `→ ${escapeHtml(found.title)} ${escapeHtml(String(found.year || ''))}` : 'No match'}</small></span></label>`);
+  }
+  go.disabled = false;
+  go.textContent = 'Apply';
+  go.onclick = applyBatchMeta;
+}
+
+async function applyBatchMeta() {
+  const go = document.getElementById('meta-go');
+  go.disabled = true;
+  go.textContent = 'Saving';
+  let saved = 0, failed = 0;
+  for (const { entry, found, use } of metaPlan) {
+    if (!use || !found) continue;
+    const { data, error } = await db.from('media_logs').select('metadata_json').eq('id', entry.id).single();
+    if (error) { failed++; continue; }
+    const meta = { ...(data.metadata_json || {}) };
+    const payload = { updated_at: new Date().toISOString() };
+    if (metaPicked.has('title')) payload.title = found.title;
+    if (metaPicked.has('cover') && found.cover) payload.cover_url = found.cover;
+    if (metaPicked.has('alt') && found.alt_titles) meta.alt_titles = parseCsvList(found.alt_titles);
+    if (metaPicked.has('genres') && found.genres) meta.genres = parseCsvList(found.genres);
+    const total = sanitizeTotalUnits(found.total);
+    if (metaPicked.has('parts') && total && Array.isArray(meta.tracks)) {
+      meta.tracks = meta.tracks.map(t => t.category === found.category ? { ...t, total_units: total } : t);
+      if (entry.category === found.category) payload.total_units = total;
+    }
+    payload.metadata_json = meta;
+    const res = await db.from('media_logs').update(payload).eq('id', entry.id);
+    res.error ? failed++ : saved++;
+  }
+  showToast(`${saved} updated${failed ? `, ${failed} failed` : ''}.`);
+  setTimeout(() => location.reload(), 900);
 }
 
 /* ============================================================================
@@ -8964,3 +9032,10 @@ function openSelectSheet(select) {
   e.preventDefault();
   openSelectSheet(s);
 }, true));
+
+['mode', 'zoom'].forEach(k => {
+  const el = document.getElementById(`set-graph-${k}`);
+  if (!el) return;
+  try { el.value = localStorage.getItem(`graph-${k}`) || el.value; } catch (e) {}
+  el.onchange = () => { try { localStorage.setItem(`graph-${k}`, el.value); } catch (e) {} };
+});
