@@ -9363,8 +9363,8 @@ html.kb-open #page-ai.active { top: var(--vv-top); bottom: auto; height: var(--v
   --bg:#0e0f13; --surface:#171920; --surface-2:#1e212a; --surface-3:#282c37; --surface-elevated:#1a1d25;
   --border:rgba(255,255,255,.06); --border-strong:rgba(255,255,255,.1);
   --text:#eceef4; --text-secondary:#a9adbd; --muted:#777c8f;
-  --accent:#8b8cf8; --accent-text:#0e0f13;
-  --sel-bg:rgba(139,140,248,.16); --sel-bd:transparent;
+  --accent:#2ecc8f; --accent-text:#0e0f13;
+  --sel-bg:rgba(46,204,143,.16); --sel-bd:transparent;
   --shadow-sm:none; --shadow-md:0 10px 30px rgba(0,0,0,.35); --radius:10px; --radius-lg:16px; --radius-xl:20px;
 }
 button, .btn, .quick-pill, .analytics-tab-btn, .view-toggle, .graph-mode-btn, .unit-pill, .detail-meta-chip,
@@ -9471,3 +9471,63 @@ input.input, select.input, textarea.input { border:1px solid var(--border) !impo
 .ai-bubble { overflow-wrap:anywhere; }
 .ai-table { width:100%; box-sizing:border-box; overscroll-behavior-x:contain; }
 .ai-table th, .ai-table td { overflow-wrap:normal; }
+
+/* ===== 1 Jan (3): gaya diary & poster, konsisten semua halaman ===== */
+:root, html:root.theme-obsidian {
+  --bg:#14181d; --surface:#1a1f26; --surface-2:#232a33; --surface-3:#2d3540; --surface-elevated:#1c222a;
+  --border:#2a333d; --border-strong:#3a4653; --text:#f1f4f6; --text-secondary:#b3c0cc; --muted:#7d8d9c;
+  --accent:#2ecc8f; --accent-text:#0d1512; --radius:4px; --radius-lg:4px; --radius-xl:4px;
+}
+body, .mobile-topbar, .bottom-nav { background-color:var(--bg); }
+.btn, .input, select, input, textarea, .c-trigger { border-radius:4px !important; }
+.nav-item.active, .bn-item.active, .drawer-item.active { background:none !important; color:var(--accent) !important; }
+/* judul section: huruf besar + garis */
+.page-heading h1, .page-heading h2, .sx-section h3, .home-panel-box h3, .settings-card h3 {
+  font-size:13px !important; font-weight:500; letter-spacing:.1em; text-transform:uppercase; color:var(--text-secondary);
+}
+.sx-section h3, .settings-card h3, .home-panel-box h3 { border-bottom:1px solid var(--border-strong); padding-bottom:8px; width:100%; }
+.page-heading p { display:none; }
+/* kotak jadi datar */
+.home-panel-box, .stats-card, .sx-panel, .settings-card, .stat-mini-card, .analytics-subnav {
+  background:none !important; border-width:0 !important; border-radius:0 !important; padding-left:0 !important; padding-right:0 !important;
+}
+.sx-panel, .settings-card, .stats-card { border-bottom:1px solid var(--border) !important; }
+.analytics-subnav { border-bottom:1px solid var(--border) !important; }
+.sx-donut::after { background:var(--bg); }
+.sx-kpis { border-radius:4px; }
+/* header profil ringkas */
+.profile-banner-wrap { display:none !important; }
+.profile-header { background:none !important; border:0 !important; border-radius:0 !important; padding:0 !important; }
+.profile-body { display:flex; align-items:center; gap:12px; padding:0 !important; margin:0 !important; }
+.profile-avatar { width:40px !important; height:40px !important; margin:0 !important; border-width:1px !important; }
+.profile-handle { font-size:16px !important; }
+.profile-bio { font-size:12px; margin:0; }
+/* judul serif + bintang */
+.item-title, .grid-title, .home-media-title { font-family:'Newsreader', Georgia, serif; font-weight:700; }
+.lb-stars { color:var(--accent); font-size:13px; letter-spacing:1px; }
+/* Library grid: 3 poster */
+#page-list .grid-card { background:none !important; border:0 !important; box-shadow:none !important; padding:0 !important; }
+.grid-card .grid-cover { aspect-ratio:2/3; border:1px solid var(--border-strong); border-radius:4px; overflow:hidden; }
+.grid-card .grid-badge, .grid-card .grid-status-badge, .grid-card .grid-rating-tag { display:none !important; }
+.grid-card .grid-body { padding:4px 0 0 !important; min-height:18px; }
+.grid-card .grid-body > :not(.lb-stars) { display:none !important; }
+@media (max-width:700px) { #page-list :has(> .grid-card) { grid-template-columns:repeat(3,minmax(0,1fr)) !important; gap:10px !important; } }
+/* Library list: diary */
+#page-list .list-item { background:none !important; border:0 !important; border-bottom:1px solid var(--border) !important; border-radius:0 !important; padding:12px 0 !important; margin:0 !important; }
+.list-item .list-rating { display:none; }
+.list-item .item-thumb { width:44px !important; height:66px !important; object-fit:cover; border-radius:3px; border:1px solid var(--border-strong); }
+.lb-date { width:58px; flex:none; display:flex; flex-direction:column; align-items:center; }
+.lb-date small { font-size:10px; text-transform:uppercase; color:var(--muted); text-align:center; }
+.lb-date b { font-size:22px; font-weight:300; color:var(--text-secondary); }
+/* Home: poster berjajar, notes seperti diary */
+#page-home .home-queue-list:has(.home-media-card) { display:grid !important; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
+#page-home .home-media-card { flex-direction:column; align-items:stretch; gap:6px; padding:0 !important; background:none !important; border:0 !important; }
+#page-home .home-media-thumb { width:100% !important; height:auto !important; aspect-ratio:2/3; object-fit:cover; border-radius:4px; border:1px solid var(--border-strong); }
+#page-home .home-media-top { flex-direction:column; align-items:flex-start; gap:2px; }
+#page-home .home-media-title { font-size:13px; white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+#page-home .unit-pill { background:none; padding:0; color:var(--muted); font-size:11px; }
+.home-notes-grid { gap:0; }
+.home-note-card { background:none !important; border:0 !important; border-bottom:1px solid var(--border) !important; border-radius:0 !important; padding:12px 0 !important; }
+.page-head-bar :is(h1,h2,h3) { font-size:13px !important; font-weight:500 !important; letter-spacing:.1em; text-transform:uppercase; color:var(--text-secondary); }
+.page-head-bar { border-bottom:1px solid var(--border-strong); padding-bottom:8px; }
+.bottom-nav { background:var(--bg) !important; }

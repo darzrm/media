@@ -3419,7 +3419,7 @@ function renderList() {
       const clickHandler = batchMode ? `toggleBatchSelectEntry('${item.id}')` : `openDetailModal('${item.id}')`;
 
       return `
-        <article class="grid-card ${batchMode ? 'batch-mode-card' : ''} ${isChecked ? 'batch-selected' : ''}" onclick="${clickHandler}">
+        <article title="${escapeHtml(item.title)}" class="grid-card ${batchMode ? 'batch-mode-card' : ''} ${isChecked ? 'batch-selected' : ''}" onclick="${clickHandler}">
           <div class="grid-cover">
             <img src="${escapeHtml(cover)}" alt="${escapeHtml(item.title)}" loading="lazy" onerror="this.src='${fallbackCover}'">
             <span class="grid-badge">${escapeHtml(catBadge)}</span>
@@ -3427,7 +3427,7 @@ function renderList() {
             ${item.rating != null ? `<span class="grid-rating-tag">${fmtScore(item.rating)}/10</span>` : ''}
             ${batchMode ? `<span class="batch-check-badge ${isChecked ? 'checked' : ''}"><i data-lucide="check"></i></span>` : ''}
           </div>
-          <div class="grid-body">
+          <div class="grid-body">${item.rating != null ? starsHtml(item.rating) : ''}
             <div class="grid-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</div>
           </div>
         </article>
@@ -3446,12 +3446,12 @@ function renderList() {
 
       return `
         <article class="list-item ${batchMode ? 'batch-mode-row' : ''} ${isChecked ? 'batch-selected' : ''}" onclick="${clickHandler}">
-          <div class="item-left">
+          <div class="item-left">${diaryDate(item)}
             ${batchMode ? `<span class="list-batch-check ${isChecked ? 'checked' : ''}"><i data-lucide="check"></i></span>` : ''}
             <img class="item-thumb" src="${escapeHtml(cover)}" alt="${escapeHtml(item.title)}" loading="lazy" onerror="this.src='${fallbackCover}'">
             <div class="item-info">
               <div class="item-title">${escapeHtml(item.title)}</div>
-              <div class="item-meta">${escapeHtml(summary)}</div>
+              ${item.rating != null ? starsHtml(item.rating) : ''}<div class="item-meta">${escapeHtml(summary)}</div>
             </div>
           </div>
           <span class="list-rating ${item.rating != null ? '' : 'empty'}" title="Rating">${item.rating != null ? fmtScore(item.rating) : '–'}</span>
@@ -6499,7 +6499,7 @@ function renderStats() {
 }
 
 function renderStatsOverviewTab(container) {
-  const colors = ['#8b8cf8', '#4fd1c5', '#f6c177', '#f28bb3', '#7cc4fa', '#a3d977', '#c4a7e7', '#f2946b'];
+  const colors = ['#2ecc8f', '#4fd1c5', '#f6c177', '#f28bb3', '#7cc4fa', '#a3d977', '#c4a7e7', '#f2946b'];
   const tally = (map, k, v = 1) => map.set(k, (map.get(k) || 0) + v);
   const top = map => [...map].sort((a, b) => b[1] - a[1]);
   const status = new Map(), format = new Map(), hours = new Map(), genre = new Map(), fmtRating = new Map();
@@ -8818,7 +8818,7 @@ function buildDetailStats(item) {
 }
 
 function renderEntryTab(box) {
-  const colors = ['#8b8cf8', '#4fd1c5', '#f6c177', '#f28bb3', '#7cc4fa', '#a3d977', '#c4a7e7', '#f2946b'];
+  const colors = ['#2ecc8f', '#4fd1c5', '#f6c177', '#f28bb3', '#7cc4fa', '#a3d977', '#c4a7e7', '#f2946b'];
   const stats = keysOf => {
     const map = new Map();
     allEntries.forEach(e => keysOf(e).forEach(k => {
@@ -8981,4 +8981,16 @@ function resetSimpleFilter() {
   resetAllFilters();
   fillSimpleFilter();
   applySimpleFilter();
+}
+
+function starsHtml(rating) {
+  const half = Math.round(Number(rating));
+  return `<span class="lb-stars" aria-label="${rating}/10">${'★'.repeat(Math.floor(half / 2))}${half % 2 ? '½' : ''}</span>`;
+}
+
+function diaryDate(item) {
+  const last = (item.tracks || []).map(t => t.finish_date).filter(Boolean).sort().pop();
+  if (!last) return '<span class="lb-date"><small>—</small></span>';
+  const d = new Date(`${String(last).slice(0, 10)}T00:00:00`);
+  return `<span class="lb-date"><small>${d.toLocaleDateString('en-US', { month: 'short' })} ${d.getFullYear()}</small><b>${d.getDate()}</b></span>`;
 }
