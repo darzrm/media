@@ -6292,7 +6292,7 @@ function renderStats() {
 }
 
 function renderStatsOverviewTab(container) {
-  const colors = ['#c9d1d9'];
+  const colors = ['#e6eaee', '#b4bdc7', '#8893a0', '#66717e', '#4b5561', '#a89f93', '#8d9b96', '#9a91a3'];
   const tally = (map, k, v = 1) => map.set(k, (map.get(k) || 0) + v);
   const top = map => [...map].sort((a, b) => b[1] - a[1]);
   const status = new Map(), format = new Map(), hours = new Map(), genre = new Map(), fmtRating = new Map();
@@ -6323,6 +6323,16 @@ function renderStatsOverviewTab(container) {
   });
   const panel = (title, body, wide) => `<div class="sx-panel${wide ? ' sx-wide' : ''}"><h4>${title}</h4>${body}</div>`;
   const empty = '<p class="muted">No data yet.</p>';
+  const stacked = map => {
+    const rows = top(map), total = rows.reduce((s, x) => s + x[1], 0);
+    return total ? `<div class="st-bar">${rows.map(([, v], i) => `<i style="flex:${v};background:${colors[i % 8]}"></i>`).join('')}</div><ul class="sx-legend">${rows.map(([k, v], i) => `<li><i style="background:${colors[i % 8]}"></i><span>${escapeHtml(k)}</span><b>${Math.round(v / total * 100)}%</b></li>`).join('')}</ul>` : empty;
+  };
+  const bubbles = rows => rows.length ? `<div class="bubbles">${rows.map(([k, v], i) => { const s = 58 + Math.round(v / rows[0][1] * 42); return `<div style="width:${s}px;height:${s}px;background:${colors[i % 5]}"><b>${v}</b><small>${escapeHtml(k)}</small></div>`; }).join('')}</div>` : empty;
+  const line = list => {
+    const max = Math.max(1, ...list.map(m => m.n));
+    const pts = list.map((m, i) => `${10 + i * 280 / 11},${90 - m.n / max * 75}`);
+    return `<svg viewBox="0 0 300 112" class="ln-chart"><polygon points="10,90 ${pts.join(' ')} 290,90"></polygon><polyline points="${pts.join(' ')}"></polyline>${list.map((m, i) => { const [px, py] = pts[i].split(','); return `${m.n ? `<circle cx="${px}" cy="${py}" r="2.5"></circle><text x="${px}" y="${py - 5}">${m.n}</text>` : ''}<text x="${px}" y="106">${m.label[0]}</text>`; }).join('')}</svg>`;
+  };
   const donut = map => {
     const rows = top(map), total = rows.reduce((s, x) => s + x[1], 0);
     if (!total) return empty;
@@ -6343,9 +6353,9 @@ function renderStatsOverviewTab(container) {
       ['Entries', allEntries.length], ['Units', units.toLocaleString()],
       ['Hours', Math.round(minutes / 60).toLocaleString()], ['Mean rating', ratings.length ? avg(ratings).toFixed(2) : '—']
     ].map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join('')}</div>`
-    + section('Collection', panel('Status', bars(top(status), Math.max(1, ...status.values()), v => v)) + panel('Format', bars(top(format), Math.max(1, ...format.values()), v => v)) + panel('Top genres', bars(genreRows, genreRows[0]?.[1] || 1, v => v), true))
+    + section('Collection', panel('Status', donut(status)) + panel('Format', stacked(format)) + panel('Top genres', bubbles(genreRows), true))
     + section('Rating', panel('Score distribution', columns(scores.map((v, i) => [i + 1, v]))) + panel('Mean by format', bars(ratingRows, 10, v => v.toFixed(2))))
-    + section('Time & activity', panel('Hours by format', bars(hourRows, hourRows[0]?.[1] || 1, v => `${Math.round(v)}h`)) + panel('Finished, last 12 months', columns(months.map(m => [m.label, m.n]))));
+    + section('Time & activity', panel('Hours by format', donut(new Map(hourRows.map(([k, v]) => [k, Math.round(v)])))) + panel('Finished, last 12 months', line(months)));
 }
 
 function renderStatsPeaksExplorerTab(container) {
@@ -8529,7 +8539,7 @@ function buildDetailStats(item) {
 }
 
 function renderEntryTab(box) {
-  const colors = ['#c9d1d9'];
+  const colors = ['#e6eaee', '#b4bdc7', '#8893a0', '#66717e', '#4b5561', '#a89f93', '#8d9b96', '#9a91a3'];
   const stats = keysOf => {
     const map = new Map();
     allEntries.forEach(e => keysOf(e).forEach(k => {
@@ -8551,7 +8561,23 @@ function renderEntryTab(box) {
     return section(title, panel('Entries', bars(c, c[0]?.[1] || 1)) + panel('Mean rating', bars(mean(list), 10, v => v.toFixed(2))));
   };
   const longest = allEntries.map(e => [e.title, getEntryTotalUnits(e)]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 8);
-  box.innerHTML = group('By format', stats(e => [...new Set((e.tracks || []).map(t => t.category))]))
+  const cats = [...new Set(allEntries.flatMap(e => (e.tracks || []).map(t => t.category)))].filter(Boolean);
+  const cards = cats.map((c, i) => {
+    const list = allEntries.filter(e => (e.tracks || []).some(t => t.category === c));
+    const tracks = list.flatMap(e => e.tracks.filter(t => t.category === c));
+    const units = tracks.reduce((s, t) => s + (Number(t.progress) || 0), 0);
+    const total = tracks.reduce((s, t) => s + (Number(t.total_units) || 0), 0);
+    const rated = list.map(e => sanitizeOverallRating(e.rating)).filter(v => v !== null);
+    const dist = Array(10).fill(0);
+    rated.forEach(r => dist[Math.min(9, Math.max(0, Math.round(r) - 1))]++);
+    const pct = total ? Math.min(100, Math.round(units / total * 100)) : 0;
+    const tone = colors[i % 8];
+    return `<div class="sx-panel cat" style="border-left:3px solid ${tone} !important"><div class="cat-head"><div><h4>${escapeHtml(c)}</h4><b>${list.length}</b><small> entries</small></div>
+      <div class="ring" style="background:conic-gradient(${tone} ${pct}%, var(--surface-3) 0)"><span>${pct}%</span></div></div>
+      <div class="cat-nums"><span><b>${rated.length ? average(rated).toFixed(2) : '—'}</b>rating</span><span><b>${units.toLocaleString()}</b>units</span><span><b>${Math.round(units * getMinutesPerUnit(c) / 60)}</b>hours</span></div>
+      <div class="spark">${dist.map((v, n) => `<i title="${n + 1}: ${v}" style="height:${v / Math.max(1, ...dist) * 100}%;background:${tone}"></i>`).join('')}</div><div class="spark-x"><span>1</span><span>rating</span><span>10</span></div></div>`;
+  }).join('');
+  box.innerHTML = section('By category', cards)
     + group('By genre', stats(e => e.genres || []))
     + section('Longest entries', panel('Units', bars(longest, longest[0]?.[1] || 1)))
     + section('Top 5', [['Highest rated', e => e.rating, -1], ['Lowest rated', e => e.rating, 1], ['Most rewatched', e => e.rewatch || null, -1], ['Most hours', e => Math.round(hoursOf(e)) || null, -1]]
@@ -8791,3 +8817,19 @@ async function deleteActivity(i) {
 }
 
 document.addEventListener('click', e => { if (e.target.closest?.('[data-cselect="apiSource"]') && !e.target.closest('.c-opt')) renderMetaSourceOptions(); }, true);
+
+/* Settings: tiap kartu bisa dibuka-tutup */
+document.querySelectorAll('#page-settings .settings-card').forEach(card => {
+  const head = card.querySelector('h3, h4');
+  if (!head) return;
+  card.classList.add('acc');
+  head.tabIndex = 0;
+  const toggle = () => card.classList.toggle('open');
+  head.addEventListener('click', toggle);
+  head.addEventListener('keydown', e => { if (e.key === 'Enter') toggle(); });
+});
+
+document.addEventListener('click', e => {
+  const box = document.getElementById('simple-filter');
+  if (box && box.style.display !== 'none' && !e.target.closest('#simple-filter, #btn-simple-filter, .sheet-backdrop')) box.style.display = 'none';
+});
