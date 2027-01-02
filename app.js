@@ -2403,9 +2403,9 @@ function renderHome() {
   const media = live.slice(0, shown).map(e => {
     const t = (e.tracks || []);
     const done = t.reduce((s, x) => s + (Number(x.progress) || 0), 0);
-    const total = t.reduce((s, x) => s + (Number(x.total_units) || 0), 0);
+    const total = t.length && t.every(x => Number(x.total_units) > 0) ? t.reduce((s, x) => s + Number(x.total_units), 0) : 0;
     const pct = total ? Math.min(100, Math.round(done / total * 100)) : 0;
-    return `<button type="button" class="mp-card" data-id="${escapeHtml(String(e.id))}" onclick="openDetailModal(allEntries.find(x => String(x.id) === this.dataset.id).id)"><img src="${escapeHtml(e.cover_url || '')}" alt=""><b>${escapeHtml(e.title)}</b><small><span>${done}/${total || '?'}</span><span>${total ? pct + '%' : '—'}</span></small><i><i style="width:${pct}%"></i></i></button>`;
+    return `<button type="button" class="mp-card" data-id="${escapeHtml(String(e.id))}" onclick="openDetailModal(allEntries.find(x => String(x.id) === this.dataset.id).id)"><img src="${escapeHtml(e.cover_url || '')}" alt=""><b>${escapeHtml(e.title)}</b><small><span>${done}/${total || '?'}</span><span>${total ? pct + '%' : '—'}</span></small><i class="${total ? '' : 'unknown'}"><i style="width:${total ? pct : 100}%"></i></i></button>`;
   }).join('');
   const notes = [...allNotes].sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, 5)
     .map(n => `<div class="ln-row" onclick="switchPage('notes')"><p>${escapeHtml(String(n.content || n.body || n.text || '').replace(/<[^>]*>/g, ''))}</p><time>${new Date(n.created_at).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric' })}</time></div>`).join('');
@@ -8817,17 +8817,6 @@ async function deleteActivity(i) {
 }
 
 document.addEventListener('click', e => { if (e.target.closest?.('[data-cselect="apiSource"]') && !e.target.closest('.c-opt')) renderMetaSourceOptions(); }, true);
-
-/* Settings: tiap kartu bisa dibuka-tutup */
-document.querySelectorAll('#page-settings .settings-card').forEach(card => {
-  const head = card.querySelector('h3, h4');
-  if (!head) return;
-  card.classList.add('acc');
-  head.tabIndex = 0;
-  const toggle = () => card.classList.toggle('open');
-  head.addEventListener('click', toggle);
-  head.addEventListener('keydown', e => { if (e.key === 'Enter') toggle(); });
-});
 
 document.addEventListener('click', e => {
   const box = document.getElementById('simple-filter');

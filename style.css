@@ -9625,12 +9625,8 @@ input[type=checkbox]:disabled { opacity:.35; }
 /* form edit/add lebih padat */
 #entry-modal label { font-size:11px; margin-bottom:2px; } #entry-modal .input, #entry-modal .c-trigger, #entry-modal .btn { height:36px !important; min-height:36px; font-size:13px; } #entry-modal textarea.input { height:auto !important; min-height:72px; }
 #entry-modal .form-section, #entry-modal .track-card { background:none; border:0; border-top:1px solid var(--border); padding:10px 0; }
-/* settings: daftar lipat */
-.settings-card.acc { padding:0 !important; margin:0 !important; }
-.settings-card.acc > :not(h3):not(h4):not(:has(> h3, > h4)) { display:none !important; }
-.settings-card.acc.open > :not(h3):not(h4) { display:revert !important; margin-bottom:10px; }
-.settings-card.acc :is(h3,h4) { border:0 !important; margin:0 !important; padding:14px 0 !important; cursor:pointer; display:flex; justify-content:space-between; width:100%; }
-.settings-card.acc :is(h3,h4)::after { content:"＋"; color:var(--muted); } .settings-card.acc.open :is(h3,h4)::after { content:"−"; }
 *:not(img):not(.status-dot):not(i):is(.sx-donut,.ring,.ring > span,.bubbles > div), .sx-donut::after { border-radius:50% !important; }
-.settings-card.acc :is(h3,h4) { text-align:left; align-items:center; }
-.settings-card.acc > :has(> h3, > h4) { margin:0 !important; }
+
+/* progress tanpa total pasti: garis putus-putus */
+.mp-card > i.unknown { background:none; } .mp-card > i.unknown > i { background:repeating-linear-gradient(90deg,var(--muted) 0 5px,transparent 5px 9px); }
+.settings-card button.active { border:1px solid var(--text) !important; }
